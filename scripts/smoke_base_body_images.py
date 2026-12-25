@@ -274,8 +274,10 @@ def main() -> int:
                 check(f"{view} no state modifiers", call["apply_state_modifiers"], False)
                 check(f"{view} size", (call["override_width"], call["override_height"]), (1024, 1024))
                 want_extra = {"base_signature": bsig, "base_identity": base_body.base_identity("Demo"),
-                              "prompt_fingerprint": base_body.prompt_fingerprint("Demo"),
-                              "prompt_rules": "a74a"}
+                              "prompt_fingerprint": base_body.prompt_fingerprint("Demo", picture=True),
+                              "prompt_rules": "a74a",
+                              "view_fingerprint": base_body.view_fingerprint(
+                                  "Demo", view, CALLS[0]["sidecar_extra"])}
                 if view == "front":
                     want_extra["front_reference"] = {
                         "method": "reference", "image": "Demo_1.png",

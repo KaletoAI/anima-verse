@@ -591,17 +591,51 @@ def prompt_fingerprint(character_name: str, *, profile: Optional[Dict[str, Any]]
     profile = _profile_of(character_name, profile)
     if picture is None:
         picture = front_from_picture(character_name, profile=profile)
+    if source is None:
+        from app.core import base_skin
+        source = base_skin.front_source(character_name, profile=profile) if base_skin.enabled() else ""
+    return _texts_fingerprint(character_name, BASE_VIEWS, profile, source=source, picture=picture)
+
+
+def _texts_fingerprint(character_name: str, views, profile: Dict[str, Any], *, source: str, picture: bool) -> str:
+    """12 hex over the texts of ``views``, the front's skin detail step with the front (``prompt_fingerprint``)."""
     payload: Dict[str, Any] = {view: [None if picture else
                                       _fingerprint_form(base_character(character_name, view, profile=profile)),
                                       *base_prompt(character_name, view, profile=profile, picture=picture)]
-                               for view in BASE_VIEWS}
-    from app.core import base_skin
-    if source is None and base_skin.enabled():
-        source = base_skin.front_source(character_name, profile=profile)
-    skin = base_skin.fingerprint_part(profile, source=source or "")
-    if skin is not None:
-        payload["skin_step"] = skin
+                               for view in views}
+    if "front" in views:
+        from app.core import base_skin
+        skin = base_skin.fingerprint_part(profile, source=source)
+        if skin is not None:
+            payload["skin_step"] = skin
     return hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
+
+
+def view_fingerprint(character_name: str, view: str, front: Dict[str, Any], *,
+                     profile: Optional[Dict[str, Any]] = None) -> str:
+    """12 hex over the texts of ONE base view, for a set whose front sidecar is ``front`` (``front_reference``: its
+    source and whether it is an edit of a picture). Recorded beside ``prompt_fingerprint`` in the view's sidecar: a
+    changed text ages only the views it is in — and a changed front, whose edits the others are, all of them
+    (``base_refresh_plan``)."""
+    made_from = front.get("front_reference") if isinstance(front.get("front_reference"), dict) else {}
+    return _texts_fingerprint(character_name, (view,), _profile_of(character_name, profile),
+                              source=str(made_from.get("source") or ""),
+                              picture=made_from.get("method") == FRONT_FROM_REFERENCE)
+
+
+def older_prompt_views(character_name: str, signature: str, *,
+                       profile: Optional[Dict[str, Any]] = None) -> List[str]:
+    """The stored views beside the front that were rendered with other texts than today's by their own record
+    (``view_fingerprint``). A view without that record is judged with the front (``prompts_current``). Read-only."""
+    from app.core.model_refs import find_ref_image
+    front = _front_sidecar(character_name, signature)
+    out: List[str] = []
+    for view in BASE_VIEWS[1:]:
+        path = find_ref_image(character_name, _kind(view), signature)
+        recorded = _view_sidecar(path).get("view_fingerprint") if path is not None else None
+        if recorded and recorded != view_fingerprint(character_name, view, front, profile=profile):
+            out.append(view)
+    return out
 
 
 # --- Ruling A74a carry-over --------------------------------------------------
@@ -664,13 +698,19 @@ def _view_carried(character_name: str, view: str, meta: Dict[str, Any], profile:
 def recorded_fingerprint(character_name: str, signature: str, view: str, meta: Dict[str, Any], *,
                          current: str, profile: Optional[Dict[str, Any]] = None) -> str:
     """The ``prompt_fingerprint`` a stored base view counts as rendered with:
-    its sidecar's (``meta``), or ``current`` when the Ruling A74a carry-over
+    its sidecar's (``meta``), or ``current`` when its own texts are today's
+    (``view_fingerprint``), or — in a record without that — when the Ruling A74a carry-over
     holds for it — the front by ``_view_carried``; another view by its own
     texts, with the front's recorded fingerprint (one render's global inputs,
     the skin step among them) and a front that is carried itself."""
     recorded = str(meta.get("prompt_fingerprint") or "")
     if not recorded or recorded == current:
         return recorded
+    if meta.get("view_fingerprint"):
+        # The view's own texts decide, whatever changed in another view's.
+        front = meta if view == "front" else _front_sidecar(character_name, signature)
+        own = view_fingerprint(character_name, view, front, profile=profile)
+        return current if meta["view_fingerprint"] == own else recorded
     if _full_body_skin_carried(character_name, signature, recorded, profile):
         return current
     if meta.get("prompt_rules"):
@@ -1441,6 +1481,8 @@ def generate_base_images(character_name: str, *, view: Optional[str] = None,
                      "prompt_fingerprint": fingerprint, "prompt_rules": PROMPT_RULES}
             if v == "front":
                 extra["front_reference"] = front_ref
+            extra["view_fingerprint"] = view_fingerprint(
+                character_name, v, extra if v == "front" else _front_sidecar(character_name, bsig), profile=profile)
             return expression_regen.render_character_image(
                 character_name,
                 output_stem=stem,

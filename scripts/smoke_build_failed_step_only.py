@@ -51,6 +51,10 @@ Expected orders, derived by hand (I = image job, M = mesh job, R = rig job; p = 
   [16] the face job of the PLAIN body (bald: its fresh mesh is stripped of invented hair once) is cancelled: Mp + F, one
       strip. The next automatic Build says "face + rig" = 2 jobs and orders F + Rp on the stored mesh: no mesh job, no
       second strip, the strip's record kept. The rig fails after a landed face: Rp alone.
+  [17] the plain body is outdated, the shape is stored and current (its views are made from the dressed picture, its
+      key names the base signature, which stays). The front's text: every view is an edit of the front, 4I + Mp + F +
+      Rp = 7 jobs in the plan and ordered, none for the shape. The back's text alone: I + Mp + F + Rp = 4.
+  [18] a sidecar without "view_fingerprint" is judged as before and gets it at the next start.
   [15] old code, pinned to d2ceaea6e: ``base_refresh_plan`` never reads ``rig_error``; no rig-only run, no shape memo.
 """
 import hashlib
@@ -370,7 +374,8 @@ def main() -> int:
         no_base("another back view", "model")
         check("[11] another back view: no shape", build(), ["Mp", "Rp"])
         base_front = model_refs.find_ref_image(name, "tpose", bsig).with_suffix(".json")
-        base_front.write_text(json.dumps({**json.loads(base_front.read_text()), "prompt_fingerprint": "older"}))
+        base_front.write_text(json.dumps({**json.loads(base_front.read_text()), "prompt_fingerprint": "older",
+                                          "view_fingerprint": "older"}))
         figure.invalidate()
         no_base("older prompts", "older_prompts")
         check("[11] older prompts: no shape", build(), PLAIN)
@@ -544,6 +549,52 @@ def main() -> int:
         check("[16] a refused rig after the face", build(), ["Mp", "F", "Rp"])
         FAIL["rig"] = None
         check("[16] the rig alone", build()[:1], ["Rp"])
+
+        print("[17] an outdated plain body under a stored shape")
+        check("[17] everything built", build(), [])
+        front_json = model_refs.find_ref_image(name, "tpose", bsig).with_suffix(".json")
+        back_json = model_refs.find_ref_image(name, "tpose_back", bsig).with_suffix(".json")
+
+        def older(path):
+            path.write_text(json.dumps({**json.loads(path.read_text()), "prompt_fingerprint": "older",
+                                        "view_fingerprint": "older"}))
+            figure.invalidate()
+
+        def body_steps():
+            return {s.name: s.jobs for s in figure_build.plan(name) if s.jobs}
+
+        def outdated():
+            return [c["note"] for c in figure.pending_changes(name) if c["key"] == figure.BODY_KEY]
+
+        older(front_json)
+        check("[17] the front's text: 4 views + mesh + face + rig, the shape is not counted", body_steps(),
+              {"plain_body": 7})
+        check("[17] shown", outdated(), [figure.BASE_OUTDATED])
+        check("[17] and nothing more is ordered", build(automatic=False), ["I"] * 4 + ["Mp", "F", "Rp"])
+        older(back_json)
+        check("[17] the back's text alone: 1 view + mesh + face + rig", body_steps(), {"plain_body": 4})
+        check("[17] the back is shown too", outdated(), [figure.BASE_OUTDATED])
+        check("[17] ordered", build(automatic=False), ["I", "Mp", "F", "Rp"])
+
+        back_text = base_body.BASE_VIEW_PROMPTS["back"]
+        whole = base_body.prompt_fingerprint(name)
+        base_body.BASE_VIEW_PROMPTS["back"] = back_text + ", heels together"
+        figure.invalidate()
+        check("[17] a reworded back view", (base_body.prompt_fingerprint(name) != whole, base_body.base_refresh_plan(name)["views"]),
+              (True, ["back"]))
+        base_body.BASE_VIEW_PROMPTS["back"] = back_text
+        figure.invalidate()
+
+        print("[18] a base stored before the views had their own record")
+        for path in (front_json, back_json):
+            path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "view_fingerprint"}))
+        figure.invalidate()
+        check("[18] current without it", base_body.base_refresh_plan(name)["views"], [])
+        from app.core import figure_migration
+        check("[18] stamped once", (figure_migration.stamp_base_pictures(name), figure_migration.stamp_base_pictures(name)),
+              ([bsig], []))
+        check("[18] with its own texts", json.loads(back_json.read_text())["view_fingerprint"],
+              base_body.view_fingerprint(name, "back", json.loads(front_json.read_text())))
 
         print(f"[15] old code {OLD_COMMIT}")
         old = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_COMMIT}:app/core/base_body.py"],

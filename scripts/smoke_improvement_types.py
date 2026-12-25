@@ -715,6 +715,13 @@ check("the occasion's resolved backend is what the routing reports",
       subjects.default_mesh_backend("mesh_creature"), "tr")
 check("only the character without a mesh is a candidate",
       candidates(FILL_MISSING, FILL_CHAR), [("character:demo_b", "demo_b")])
+from unittest.mock import patch  # noqa: E402
+from app.core import base_body as _base_body
+with patch.object(_base_body, "is_base_pipeline", lambda name, **kw: True):
+    check("a character on the base-body pipeline is the figure Build's: no candidate",
+          candidates(FILL_MISSING, FILL_CHAR), [])
+    check("and an open step of it is done", FILL_MISSING.is_done(
+        type("C", (), {"key": "character:demo_b:t"})(), FILL_MISSING.validate(FILL_CHAR)), True)
 MESH_CALLS.clear()
 CAND_B = FILL_MISSING.find_candidates(FILL_MISSING.validate(FILL_CHAR))[0]
 _saved = ROUTED.pop("mesh_creature")
@@ -1333,7 +1340,7 @@ with patch.object(subjects, 'clothing_image_done', return_value=False), \
                   side_effect=lambda *args, **kwargs: clothing_calls.append((args, kwargs)) or True):
     subjects.generate_clothing_image('sample_item', 'image_pick')
 check('clothing backend override reaches producer', clothing_calls,
-      [(('sample_item',), {'overrides': {'backend': 'image_pick'}, 'raise_errors': True})])
+      [(('sample_item',), {'overrides': {'backend': 'image_pick'}, 'raise_errors': True, 'track': False})])
 
 # A no-route load leaves a prop pending; a route exhausted after a producer
 # defect remains a failed attempt. Both paths must release the generation slot.

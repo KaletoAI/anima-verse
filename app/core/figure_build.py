@@ -582,7 +582,7 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     both and only an explicit plan builds on its refresh (ruling 8a, decision
     E1). ``resolved``: the ``figure._delivered``
     pair of ``profile`` when the caller holds it. Read-only."""
-    from app.core import base_body, figure, garment_refit, model3d
+    from app.core import base_body, figure, garment_refit
     profile = _profile_of(character_name, profile)
     if not base_body.is_base_pipeline(character_name, profile=profile):
         return []
@@ -594,7 +594,6 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     needs_plain = figure.needs_plain_body(wanted)
     refresh = base_body.base_refresh_plan(character_name, profile=profile, missing=True) if needs_plain else {}
     stale = bool(refresh.get("views") or refresh.get("model"))
-    rig_only = bool(refresh.get("rig"))            # the base mesh is there, its rig failed: the views stay
     # No stored front, no base model, or one without a rig — outdated besides or not.
     no_base = bool(refresh.get("unrigged")) or refresh.get("reason") == "missing"
     plain_failed = _plain_body_held(character_name, profile) if stale else None
@@ -622,17 +621,16 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
         steps.append(Step("tip_smoothing", TIP_SMOOTHING_LABEL, 0))
 
     built = _model_figure(character_name, signature)
-    set_jobs = base_body.dressed_view_jobs()
     take_out = ""
     meshed = not figure.is_plain(wanted.shape)
-    new_base = rebased and not rig_only
-    shape_stored = meshed and not new_base and figure._shape_stored(character_name, wanted.shape, bsig)
+    # A rebuilt plain body keeps its signature, and a shape's views come from the dressed picture: the shape stays
+    # (``base_body.prepare_shape`` answers ``cached``, its posture is matched on the CPU).
+    shape_stored = meshed and figure._shape_stored(character_name, wanted.shape, bsig)
     if meshed and not shape_stored:
         # Ruling C4: every view the shape needs is refreshed before it is meshed (a stale one re-made).
-        views = set_jobs if new_base else base_body.shape_view_jobs(character_name, wanted.shape, bsig)
-        stages = (model3d.mesh_hub_stages(character_name, wanted.shape) if new_base
-                  else base_body.shape_hub_stages(character_name, wanted.shape, bsig))
-        shape_failed = None if new_base else base_body.shape_failure(character_name, wanted.shape, bsig)
+        views = base_body.shape_view_jobs(character_name, wanted.shape, bsig)
+        stages = base_body.shape_hub_stages(character_name, wanted.shape, bsig)
+        shape_failed = base_body.shape_failure(character_name, wanted.shape, bsig)
         step = Step("shape", "Body shape: " + " + ".join(([f"views {views}"] if views else []) + stages)
                     + (FAILED_SUFFIX if shape_failed else ""),
                     views + len(stages), failed=shape_failed["error"] if shape_failed else "", manual=take_out)

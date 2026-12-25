@@ -318,7 +318,8 @@ def main() -> int:
         print("[9] an outdated plain body")
         bsig = figure.wanted_figure(npc).bsig
         front = model_refs.find_ref_image(npc, "tpose", bsig).with_suffix(".json")
-        front.write_text(json.dumps({**json.loads(front.read_text()), "prompt_fingerprint": "older"}))
+        front.write_text(json.dumps({**json.loads(front.read_text()), "prompt_fingerprint": "older",
+                                     "view_fingerprint": "older"}))
         figure.invalidate()
         check("[9] dressed: no step, no pending change",
               ([s.name for s in figure_build.plan(npc) if s.name == "plain_body"], body_rows()), ([], []))

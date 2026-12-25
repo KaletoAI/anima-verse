@@ -44,9 +44,9 @@ from app.core.improvements.types import subjects
 from app.imagegen.base import BackendBusyError, MediaGenerationDisabled
 
 SCOPE_WORN, SCOPE_SAVED = "worn", "saved"
-#: The occasion of the dressed front; the other views add their draft's
-#: ``base_body.DRAFT_OCCASIONS`` (the composite onto the base view is CPU work).
-FRONT_OCCASION = "outfit_front"
+#: The occasions of a shape's own views (``base_body._render_picture_views``): the dressed reference, its A-pose
+#: front, the edits of the front.
+VIEW_OCCASIONS = ("base_reference", "base_front", "base_view")
 #: The occasions of an outfit body (a meshed shape): img2mesh + rig.
 BODY_OCCASIONS = ("mesh_humanoid", "rig_humanoid")
 
@@ -111,19 +111,14 @@ def _label(name: str, sig: str, saved: str, reason: Optional[str]) -> str:
 
 
 def _require_routes(name: str, cost: Dict[str, Any]) -> None:
-    """Every occasion the rebuild renders on must resolve right now; nothing
-    available is load — the step waits."""
-    from app.core import base_body
+    """Every occasion the rebuild renders on must resolve right now; nothing available is load — the step waits. Only
+    a shape that must be meshed spends jobs (``body_needed``): the outfit's own views are copies of its shape's."""
     occasions: List[str] = []
-    if cost.get("views_needed") or cost.get("body_needed"):
-        # The outfit's views, and a shape's own views before it is meshed.
-        occasions.append(FRONT_OCCASION)
-        for view in base_body.dressed_views():
-            draft = base_body.DRAFT_OCCASIONS.get(view)
-            if draft and draft not in occasions:
-                occasions.append(draft)
     if cost.get("body_needed"):
-        occasions += list(BODY_OCCASIONS)
+        if cost.get("image_jobs"):
+            occasions += VIEW_OCCASIONS
+        # One mesh job: the shape's mesh is there, its rig failed (``rebuild_cost``).
+        occasions += BODY_OCCASIONS[1:] if cost.get("mesh_jobs") == 1 else BODY_OCCASIONS
     for occasion in occasions:
         if not subjects.default_mesh_backend(occasion, name):
             raise CandidateBusy(f"no backend available for {occasion} right now")

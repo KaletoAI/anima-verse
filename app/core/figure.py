@@ -1047,7 +1047,8 @@ def _pending(character_name: str, wanted: "Figure", delivered: "Figure",
     elif base_body.unrigged_model(character_name, wanted.bsig):
         out.append({"key": BODY_KEY, "name": "Plain body", "wanted": "built", "delivered": "missing",
                     "note": BASE_UNRIGGED})
-    elif not base_body.prompts_current(character_name, wanted.bsig, profile=profile):
+    elif (not base_body.prompts_current(character_name, wanted.bsig, profile=profile)
+            or base_body.older_prompt_views(character_name, wanted.bsig, profile=profile)):
         out.append({"key": BODY_KEY, "name": "Plain body", "wanted": "built",
                     "delivered": base_body.OLDER_PROMPTS, "note": BASE_OUTDATED})
     elif not (front_ref := base_body.front_reference_state(

@@ -1595,9 +1595,33 @@ def _move_plain_body_failure(name: str, old_id: str, identity: str, profile: Dic
         path.unlink(missing_ok=True)
 
 
-def stamp_base_pictures(name: str) -> List[str]:
-    """Carry one character's base sets made before the words left the identity over to it (section above). Returns the
+def _stamp_view_fingerprints(name: str, profile: Dict[str, Any]) -> Set[str]:
+    """Give every stored base view that is current and has no record of its own texts yet that record
+    (``base_body.view_fingerprint``), so a text changed later ages its own view alone. One set per head. Returns the
     signatures of the sets a sidecar of which was written."""
+    from app.core import base_body
+    from app.core.model_refs import find_ref_image
+    out: Set[str] = set()
+    for head_profile in _head_profiles(name, profile):
+        signature = base_body.base_signature(name, profile=head_profile)
+        front = base_body._front_sidecar(name, signature)
+        if signature in out or not front or not base_body.prompts_current(name, signature, profile=head_profile):
+            continue
+        fingerprint = str(front.get("prompt_fingerprint") or "")
+        for view in base_body.BASE_VIEWS:
+            image = find_ref_image(name, base_body._kind(view), signature)
+            meta = _read_sidecar_dict(image.with_suffix(".json")) if image is not None else {}
+            if meta and not meta.get("view_fingerprint") and meta.get("prompt_fingerprint") == fingerprint:
+                _write_json(image.with_suffix(".json"), {**meta, "view_fingerprint": base_body.view_fingerprint(
+                    name, view, front, profile=head_profile)})
+                out.add(signature)
+    return out
+
+
+def stamp_base_pictures(name: str) -> List[str]:
+    """Carry one character's base sets made before the words left the identity over to it (section above) and give
+    the views of every current set the record of their own texts. Returns the signatures of the sets a sidecar of
+    which was written."""
     from app.core import base_body, body_shape
     from app.models.character import get_character_dir, get_character_profile
     refs = get_character_dir(name) / "model_refs"
@@ -1607,7 +1631,8 @@ def stamp_base_pictures(name: str) -> List[str]:
     stamped: Set[str] = set()
     with body_shape.forced(body_shape.PICTURE):
         if not base_body.profile_image_id(name, profile)[0]:
-            return []   # made from text: the words are the prompt, the identity is what it was
+            # Made from text: the words are the prompt, the identity is what it was.
+            return sorted(_stamp_view_fingerprints(name, profile))
         moves = {_identity_with_words(name, p): (base_body.base_identity(name, profile=p), p)
                  for p in reversed(_head_profiles(name, profile))}
         for image in sorted(refs.glob("tpose_base*.png")):
@@ -1624,6 +1649,7 @@ def stamp_base_pictures(name: str) -> List[str]:
             base_body._stored_base_memo.pop(name, None)
         for old_id, (identity, head_profile) in moves.items():
             _move_plain_body_failure(name, old_id, identity, head_profile)
+        stamped |= _stamp_view_fingerprints(name, profile)
     if stamped:
         base_body._invalidate_figure()
     return sorted(stamped)

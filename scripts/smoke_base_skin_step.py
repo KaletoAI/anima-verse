@@ -599,7 +599,7 @@ def section_load(config, paths, root):
         base_body.generate_base_images("Demo", force=True)
         check("[G5] busy again: plan skin", base_body.base_refresh_plan("Demo", missing=True).get("skin"), True)
         meta = json.loads(front.with_suffix(".json").read_text())
-        meta["prompt_fingerprint"] = "000000000000"    # the front's input signature is no longer today's
+        meta["prompt_fingerprint"] = meta["view_fingerprint"] = "000000000000"    # the front's input signature is no longer today's
         front.with_suffix(".json").write_text(json.dumps(meta))
         plan = base_body.base_refresh_plan("Demo", missing=True)
         check("[G5] stale front: every view again, no skin shortcut",

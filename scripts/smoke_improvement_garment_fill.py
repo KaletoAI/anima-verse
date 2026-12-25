@@ -298,6 +298,15 @@ def main() -> int:
             svc.mesh_raise = None
 
             print("[G5] an unresolved occasion waits before any hub call")
+            from app.core.improvements.types import garment_fill
+            coat = {mode: inventory.add_item(name=f"Coat {mode}", category="outfit_piece", prompt_fragment="a coat",
+                                             outfit_piece={"slots": ["outer"], "mesh_mode": mode})["id"]
+                    for mode in ("shell", "own_mesh")}
+            mesh_route = TABLE.pop("mesh_garment")
+            check("a shell piece needs no mesh backend", garment_fill._require_routes("clothing", "Kira", coat["shell"]), None)
+            raises("an own mesh does", lambda: garment_fill._require_routes("clothing", "Kira", coat["own_mesh"]),
+                   CandidateBusy, "mesh_garment")
+            TABLE["mesh_garment"] = mesh_route
             before = svc.counts()
             saved = TABLE.pop("mesh_footwear")
             raises("CandidateBusy names the occasion", lambda: typ.apply(found[0], typ.validate({}), "t"),

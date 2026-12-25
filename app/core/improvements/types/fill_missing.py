@@ -12,7 +12,8 @@ up (skipped) — while the step of an unchanged input is not offered again
 until a scan saw it filled (``fulfilled``):
 
 * character model ``character:<name>:<t>`` — the worn outfit signature (the
-  combination the producer meshes);
+  combination the producer meshes), for characters OFF the base-body pipeline
+  (animals): a figure on it is made by its Build alone (``figure_build``);
 * building model ``location:<id>:<t>`` — the source image's file name;
 * prop model ``prop:<id>:<t>`` — the source image file (name, size, mtime);
 * prop image ``prop:<ident>:<t>`` — the variant's description and the prop's
@@ -72,7 +73,13 @@ def _outfit_token(name: str) -> str:
 
 def _missing_character_models() -> List[Candidate]:
     return [Candidate(f"character:{n}:{_outfit_token(n)}", n) for n in subjects.characters()
-            if subjects.character_model(n) is None]
+            if not _character_model_done(n)]
+
+
+def _character_model_done(name: str) -> bool:
+    """The character has its model, or the figure Build is what makes it (``base_body.is_base_pipeline``)."""
+    from app.core import base_body
+    return base_body.is_base_pipeline(name) or subjects.character_model(name) is not None
 
 
 def _missing_buildings() -> List[Candidate]:
@@ -142,7 +149,7 @@ def _missing_clothing_images() -> List[Candidate]:
 _HANDLERS: Dict[str, tuple] = {
     "character_model": (
         _missing_character_models,
-        lambda ident: subjects.character_model(ident) is not None,
+        _character_model_done,
         lambda ident: (_require_route(mesh_occasion_for_rig(model3d.required_rig(ident)),
                                       character=ident),
                        subjects.generate_character_model(ident, "")),

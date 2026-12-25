@@ -51,8 +51,9 @@ here, the figure is the plain body — so every cost is 0, note "older base: CPU
 [B3] the model stale again, ``base_body._outfit_failed[("Kira", sig)]`` set →
      outfit_info "failed" → no candidate; cleared → the candidate is back.
 [B4] ``model3d._generating`` holds Kira → apply raises CandidateBusy, no
-     producer called; the occasion ``outfit_back_draft`` resolving to nothing with
-     views needed → CandidateBusy too, no producer called.
+     producer called. Routes asked, by what ``rebuild_cost`` counts: none for views copied from the shape; a shape
+     with its views base_reference, base_front, base_view + mesh + rig; with stored views mesh + rig; a failed
+     rig the rig alone.
 [B5] views current (B2's recorder wrote them), the model stale, the build
      recorder answers ok False "worker" → through the engine: "refused", the
      step skipped + refused, attempts 1; trigger_now NOT called (views
@@ -313,11 +314,24 @@ def main() -> int:
                 with model3d._lock:
                     model3d._generating.discard("Kira")
             drop_views(sig)
-            RESOLVE["outfit_back_draft"] = ""
-            raises("outfit_back_draft unresolved → CandidateBusy", lambda: typ.apply(cands()[0], typ.validate({}), "t"),
-                   CandidateBusy)
-            RESOLVE.clear()
             check("no producer called", CALLS, [])
+            from app.core.improvements.types import outfit_rebuild
+            views, mesh = ("base_reference", "base_front", "base_view"), ("mesh_humanoid", "rig_humanoid")
+            for label, cost, needed in (
+                    ("copies of the shape's views", {"views_needed": True, "body_needed": False}, ()),
+                    ("a shape with its views", {"body_needed": True, "image_jobs": 3, "mesh_jobs": 2}, views + mesh),
+                    ("a shape, its views stored", {"body_needed": True, "image_jobs": 0, "mesh_jobs": 2}, mesh),
+                    ("its rig alone", {"body_needed": True, "image_jobs": 0, "mesh_jobs": 1}, mesh[1:])):
+                asked = []
+                for occasion in views + mesh + ("outfit_front", "outfit_back_draft"):
+                    RESOLVE[occasion] = ""
+                    try:
+                        outfit_rebuild._require_routes("Kira", cost)
+                    except CandidateBusy:
+                        asked.append(occasion)
+                    RESOLVE.clear()
+                check(f"routes asked: {label}", tuple(asked), needed)
+            write_views(sig, pieces)
 
             # --- [B5] ---------------------------------------------------------------
             print("[B5] a refused build is terminal")

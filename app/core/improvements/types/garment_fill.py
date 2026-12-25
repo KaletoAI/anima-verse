@@ -39,10 +39,16 @@ OCCASIONS: Dict[str, Tuple[str, ...]] = {KIND_CLOTHING: ("garment_worn", "garmen
                                          KIND_FOOTWEAR: ("footwear_empty", "mesh_footwear")}
 
 
-def _require_routes(kind: str, character: str) -> None:
+def _require_routes(kind: str, character: str, item_id: str) -> None:
     """Every occasion the kind's chain renders on must resolve right now;
-    nothing available is load, not a defect — the step waits."""
+    nothing available is load, not a defect — the step waits. A shell piece's
+    mesh is made from the body on the CPU: no mesh occasion."""
+    from app.core import garment_shell
+    from app.models.inventory import get_item
+    shell = garment_shell.shape_of(get_item(item_id)) == garment_shell.SHELL
     for occasion in OCCASIONS[kind]:
+        if shell and occasion == "mesh_garment":
+            continue
         if not subjects.default_mesh_backend(occasion, character):
             raise CandidateBusy(f"no backend available for {occasion} right now")
 
@@ -279,7 +285,7 @@ class GarmentFill(ImprovementType):
         if kind == KIND_CLOTHING:
             if _in_flight(name, item_id):
                 raise CandidateBusy(f"{name}: a garment run of {subjects.item_name(item_id)} is in flight")
-            _require_routes(KIND_CLOTHING, name)
+            _require_routes(KIND_CLOTHING, name, item_id)
             if not garments.may_run_automatically(name, item_id):
                 raise CandidateBusy(f"{name}: {garments.LEFT_DUE_HELD}")  # the retry budget, no hub job spent
             _judge(garments.run_garment(name, item_id))
@@ -293,7 +299,7 @@ class GarmentFill(ImprovementType):
         for name in wearers:
             if _in_flight(name, item_id):
                 raise CandidateBusy(f"{name}: a garment run of {subjects.item_name(item_id)} is in flight")
-        _require_routes(KIND_FOOTWEAR, wearers[0])
+        _require_routes(KIND_FOOTWEAR, wearers[0], item_id)
         for name in wearers:
             # ``run_queued`` re-checks ``cached_failure`` at enqueue: a refusal
             # by the first wearer's run stops the rest without a hub call.
