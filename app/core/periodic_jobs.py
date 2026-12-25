@@ -24,7 +24,7 @@ Sub-tasks that run per tick (each with its own sub-frequency):
     - pose_animation_candidates — daily (SYSTEM-time storage hygiene: generated
                                   pose-animation variants left undecided 7 days)
     - glb_delivery_cache         — daily (unused meshopt copies after 30 SYSTEM days)
-    - prop_texture_copies        — every 300s, not in the first 5 minutes (JPEG delivery copies of prop models with PNG textures)
+    - model_texture_copies        — every 300s, not in the first 5 minutes (JPEG delivery copies of stored models with PNG textures)
     - garment_mesh_view_cache    — daily (Wardrobe mesh-view entries of changed sources; LRU cap)
     - artefact_gc               — daily (derived 3D files no root reaches, app/core/artefact_graph.py)
     - build_export              — every 60s (a build export follows accepted World Dev
@@ -465,10 +465,10 @@ def _sub_glb_delivery_cache():
         logger.debug("glb_delivery_cache sub error: %s", e)
 
 
-def _sub_prop_texture_copies():
-    """Smaller textures for the prop models stored as PNG (``prop_texture_copies.tick``)."""
-    from app.core import prop_texture_copies
-    prop_texture_copies.tick()
+def _sub_model_texture_copies():
+    """Smaller textures for the models stored with PNG ones (``model_texture_copies.tick``)."""
+    from app.core import model_texture_copies
+    model_texture_copies.tick()
 
 
 def _sub_garment_mesh_view_cache():
@@ -793,7 +793,7 @@ _SUB_TASKS: List[tuple] = [
     (_sub_door_models,               86400,                 "door_models"),
     (_sub_artefact_gc,               86400,                 "artefact_gc"),
     (_sub_glb_delivery_cache,        86400,                 "glb_delivery_cache"),
-    (_sub_prop_texture_copies,       300,                   "prop_texture_copies"),
+    (_sub_model_texture_copies,       300,                   "model_texture_copies"),
     (_sub_garment_mesh_view_cache,   86400,                 "garment_mesh_view_cache"),
     (_sub_chat_retention,            86400,                 "chat_retention"),
     (_sub_screenshot_uploads,        86400,                 "screenshot_uploads"),
@@ -833,8 +833,8 @@ _SUB_TASKS: List[tuple] = [
 #: with "Run now" must go on through them. ``npc_hair_from_picture`` is no simulation: an empty
 #: hair field of a temporary NPC is filled in a frozen world too (user 2026-12-08); the re-finishing jobs its saves
 #: queue wait in the queue like any other. ``build_export`` and ``variant_sync`` are none either: admins build in a frozen world, and a
-#: sync owes the world its freeze state.
-_RUNS_WHILE_PAUSED = {"improvements", "npc_hair_from_picture", "build_export", "variant_sync"}
+#: sync owes the world its freeze state. ``model_texture_copies`` writes a cache, and a slot an admin names in a frozen world needs its copy anew.
+_RUNS_WHILE_PAUSED = {"improvements", "npc_hair_from_picture", "build_export", "variant_sync", "model_texture_copies"}
 
 #: Sub-tasks that run BESIDE the loop instead of inside it, each as its own
 #: task with a "still running -> skip" guard. ``npc_wanderers`` bakes a
@@ -846,8 +846,8 @@ _RUNS_WHILE_PAUSED = {"improvements", "npc_hair_from_picture", "build_export", "
 #: table must not wait for that. ``npc_hair_from_picture`` waits for one
 #: queued vision call per temporary NPC with an empty hair field.
 #: ``build_export`` compares every build file and may copy gigabytes, ``variant_sync`` takes that over.
-#: ``prop_texture_copies`` decodes and encodes every PNG of the prop library once, minutes of one CPU core.
-_DETACHED = {"npc_wanderers", "npc_hair_from_picture", "build_export", "variant_sync", "prop_texture_copies"}
+#: ``model_texture_copies`` decodes and encodes every PNG of the stored models once, minutes of one CPU core.
+_DETACHED = {"npc_wanderers", "npc_hair_from_picture", "build_export", "variant_sync", "model_texture_copies"}
 
 #: A sub-task running longer than this is logged as a WARNING (seconds).
 SLOW_SUB_TASK_WARN_S = 30.0
@@ -928,8 +928,8 @@ def start() -> None:
     global _tick_task
     if _tick_task is not None and not _tick_task.done():
         return
-    from app.core import prop_texture_copies
-    prop_texture_copies.start()
+    from app.core import model_texture_copies
+    model_texture_copies.start()
     _tick_task = asyncio.create_task(_world_admin_tick_loop())
     logger.info("World-Admin-Tick gestartet (interval=%ds)", _get_tick_interval())
 
@@ -938,8 +938,8 @@ async def stop() -> None:
     global _tick_task
     if _tick_task is None:
         return
-    from app.core import prop_texture_copies
-    prop_texture_copies.stop()
+    from app.core import model_texture_copies
+    model_texture_copies.stop()
     _tick_task.cancel()
     try:
         await _tick_task

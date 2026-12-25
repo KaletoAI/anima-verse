@@ -84,13 +84,20 @@ def _pictures(gltf: Dict[str, Any], glass: Collection[str]) -> Dict[int, _Pictur
     return out
 
 
-def _open(data: bytes) -> Image.Image:
-    """The decoded picture as RGB or RGBA. ValueError for one that 8 bits per channel do not hold."""
+def _read(data: bytes, *, load: bool) -> Image.Image:
+    """The embedded picture, with ``load=False`` only its header. ValueError for one Pillow cannot read."""
     try:
         image = Image.open(io.BytesIO(data))
-        image.load()
+        if load:
+            image.load()
+        return image
     except (OSError, SyntaxError, Image.DecompressionBombError) as e:
         raise ValueError(f"an embedded picture cannot be read: {e}") from e
+
+
+def _open(data: bytes) -> Image.Image:
+    """The decoded picture as RGB or RGBA. ValueError for one that 8 bits per channel do not hold."""
+    image = _read(data, load=True)
     if image.mode not in ("RGB", "RGBA", "L", "LA", "P"):
         raise ValueError(f"an embedded picture has the mode {image.mode}")
     has_alpha = image.mode in ("RGBA", "LA") or "transparency" in image.info
@@ -210,7 +217,7 @@ def for_distance(glb: bytes, *, quality: int) -> Optional[bytes]:
     """The model with pictures of the sizes in FAR_SIZE; None when there is nothing to gain."""
     def rework(one: _Picture, data: bytes, mime: str):
         limit = max(FAR_SIZE[use] for use in one.uses)
-        if mime not in _READABLE or max(Image.open(io.BytesIO(data)).size) <= limit:
+        if mime not in _READABLE or max(_read(data, load=False).size) <= limit:
             return None
         image = _smaller(_open(data), limit)
         if mime == "image/webp" or one.alpha and image.mode == "RGBA":

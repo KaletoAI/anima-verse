@@ -832,8 +832,8 @@ user acceptance; the proxy smoke checks forwarding configuration only.
 >     (§ A9) and building/room model meta append `v` last, e.g.
 >     `?variant=2&tier=low&v=<source-sha16>`. Each version is the first sixteen
 >     SHA-256 hex digits of the source selected by that URL, including tier
->     fallback — for a prop with a published texture copy (JPEG instead of PNG,
->     `app/core/prop_texture_copies.py`) of that copy, which is what is served. Missing/unreadable sources omit `v`. Only a matching version
+>     fallback — for a model with a published texture copy (JPEG instead of PNG,
+>     `app/core/model_texture_copies.py`) of that copy, which is what is served. Missing/unreadable sources omit `v`. Only a matching version
 >     with final delivery bytes (meshopt copy, delivery disabled, or a skip
 >     marker) receives `public, max-age=31536000, immutable`; pending delivery,
 >     an unusable runner, and absent/stale versions retain the route's normal

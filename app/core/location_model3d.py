@@ -467,6 +467,14 @@ def is_pending(location_id: str, room_id: str = "") -> bool:
         return any(k.startswith(prefix) for k in _generating)
 
 
+def being_worked_on(owner_id: str, room_id: str = "") -> bool:
+    """Whether a generation, a distance mesh or a surface bake of this building or room runs right now."""
+    key = f"{owner_id}:{room_id}"
+    with _lock:
+        return (key in _lod_building or key in _surface_building
+                or any(k.startswith(f"{owner_id}:{_stem(room_id)}:") for k in _generating))
+
+
 def get_building_info(location_id: str, room_id: str = "") -> Dict[str, Any]:
     """Status for the admin UI: ``{exists, pending, meta, models, backends,
     default, blender}``. ``meta`` is the ACTIVE model's sidecar, ``models``

@@ -5,8 +5,8 @@ meshopt worker builds a cache entry. Only successful deterministic skips are
 memoized on disk; crashes and timeouts may retry on a later request.
 
 The meshopt copy is lossless. Two kinds of model go into it with smaller
-textures (``glb_textures``): a prop model with a published JPEG copy
-(``prop_texture_copies``), and the distance tier of a figure, whose copy this
+textures (``glb_textures``): a stored model with a published JPEG copy
+(``model_texture_copies``), and the distance tier of a figure, whose copy this
 worker makes on the first request.
 """
 from collections import OrderedDict
@@ -15,6 +15,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import threading
 import time
@@ -28,6 +29,7 @@ _worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="glb-meshopt")
 _lock = threading.Lock()
 _pending: set[tuple[Path, str]] = set()
 _hashes: OrderedDict[Path, tuple[int, int, int, int, str]] = OrderedDict()
+_TEXTURE_FOLDER = re.compile(r"(far|models|props)-\d+")
 _CACHE_NAME = re.compile(r"[0-9a-f]{64}\.(glb|skip)\Z")
 
 
@@ -72,7 +74,7 @@ def _far_dir() -> Path:
 
 def stored_for_delivery(path: Path) -> Path:
     """The file whose bytes a client gets for this stored model: its published texture copy, else itself."""
-    from app.core.prop_texture_copies import copy_of
+    from app.core.model_texture_copies import copy_of
     try:
         return copy_of(_sha(path)) or path
     except OSError:
@@ -81,7 +83,7 @@ def stored_for_delivery(path: Path) -> Path:
 
 def source_version(path: Path | None) -> str:
     """First sixteen SHA256 digits of the source or of its published texture copy, or empty when no stable read is possible."""
-    from app.core.prop_texture_copies import version_of
+    from app.core.model_texture_copies import version_of
     try:
         if path is None:
             return ""
@@ -115,7 +117,6 @@ def _build(source: Path, cache: Path, sha: str) -> None:
             copied = work / "source.glb"
             # Capture and verify the exact bytes named by the request's hash,
             # even if the stored model was replaced while waiting for the worker.
-            import shutil
             with source.open("rb") as src, copied.open("wb") as dst:
                 shutil.copyfileobj(src, dst)
             with copied.open("rb") as stream:
@@ -206,16 +207,27 @@ def _cached(cache: Path, sha: str) -> Path | None:
     return None
 
 
+def _ready_copy(path: Path, source=None) -> Path:
+    """The meshopt copy this file already has, else the file; nothing is built."""
+    if config.get("image_generation.blender_meshopt_delivery", True) and runner.status()["usable"]:
+        sha = _sha(path, source)
+        with _lock:
+            entry = _cached(_cache_dir(), sha)
+        if entry is not None and entry.suffix == ".glb":
+            return entry
+    return path
+
+
 def delivery_path(path: Path, *, source=None) -> Path:
     """Serve a cached delivery copy, otherwise enqueue once and serve the source."""
     path = Path(path)
     if _is_far_figure(path):
         try:
             far = _far_copy(path, source)
+            if far is None:
+                return _ready_copy(path, source)
         except OSError:
             logger.debug("Far figure source/cache unavailable: %s", path)
-            return path
-        if far is None:
             return path
         if far != path:
             path, source = far, None
@@ -244,8 +256,31 @@ def delivery_path(path: Path, *, source=None) -> Path:
     return path
 
 
+def _sweep_texture_leftovers(now: float) -> int:
+    """The folders of older versions, and stage files older than a day."""
+    from app.core.model_texture_copies import _root
+    root, current = _far_dir().parent, {_far_dir().name, _root().name}
+    removed = 0
+    for folder in list(root.iterdir()) if root.is_dir() else []:
+        if folder.is_symlink() or not folder.is_dir() or not _TEXTURE_FOLDER.fullmatch(folder.name):
+            continue
+        if folder.name not in current:
+            shutil.rmtree(folder, ignore_errors=True)
+            removed += 1
+            continue
+        for stage in folder.glob(".*.tmp"):     # ``http_files.sibling_stage``
+            try:
+                if stage.stat().st_mtime < now - 86400:
+                    stage.unlink()
+                    removed += 1
+            except FileNotFoundError:
+                pass
+    return removed
+
+
 def sweep_cache(*, now: float | None = None) -> int:
-    """Remove only delivery GLBs/skip markers unused for more than 30 system days, the far figures' too."""
+    """Remove only delivery GLBs/skip markers unused for more than 30 system days, the far figures' too, and what a
+    killed server or an older version left under ``.cache/textures``."""
     cutoff = (time.time() if now is None else now) - 30*86400
     removed = 0
     # Serialize touches and deletion decisions so a just-used entry survives.
@@ -262,6 +297,7 @@ def sweep_cache(*, now: float | None = None) -> int:
                     removed += 1
             except FileNotFoundError:
                 pass
+    removed += _sweep_texture_leftovers(time.time() if now is None else now)
     if removed:
         logger.info("Meshopt delivery: removed %d unused cache entries", removed)
     return removed

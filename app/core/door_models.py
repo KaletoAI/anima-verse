@@ -104,6 +104,18 @@ def model_path(sig):
         return None
 
 
+def stored_models():
+    """The GLB of every door and window in the cache."""
+    root = _root()
+    names = sorted(entry.name for entry in root.iterdir()) if root.is_dir() else []
+    return [path for path in map(model_path, names) if path is not None]
+
+
+def being_built(sig):
+    with _lock:
+        return (_root(), sig) in _pending
+
+
 def model_version(sig, tier='full'):
     """Door/window tiers all resolve to the same generated source."""
     from app.core.glb_delivery import source_version

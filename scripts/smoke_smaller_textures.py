@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Smoke: opaque prop textures are delivered as JPEG, the far tier of a figure with 1024/512 textures.
+"""Smoke: opaque textures of props, places and doors are delivered as JPEG, the far tier of a figure with 1024/512 textures.
 
 Usage: ./.venv/bin/python scripts/smoke_smaller_textures.py
 
 Temporary storage only; no Blender, server, network or GPU. Derived by hand from the rules in
-``app/core/glb_textures.py``, ``prop_texture_copies.py`` and ``glb_delivery.py``:
+``app/core/glb_textures.py``, ``model_texture_copies.py`` and ``glb_delivery.py``:
 
 [1] A prop GLB with seven 256 x 256 noise PNGs and one 8 x 8 one. JPEG are afterwards exactly
       0 base colour RGBA of an OPAQUE material (glTF ignores its alpha there), 2 its roughness/metal map.
@@ -21,11 +21,21 @@ Temporary storage only; no Blender, server, network or GPU. Derived by hand from
     original as a download, and the old version is no longer immutable; the export set names the original. The scene
     fingerprint moves for the converted prop and stays for another one. A second pass converts nothing and tells nobody.
     One pass tells the clients once, however many props it converted (2 here).
-[4] Nothing is converted for a prop a job works on, for one a variant only carries, with "Re-encode textures
-    automatically" off, nor in the first 300 s; an unreadable GLB is tried once and delivered as it is. A replaced model is
-    delivered as itself until the next pass; copies nobody has any more go after a day.
+[4] Nothing is converted for a prop a job works on, with "Re-encode textures automatically" off, nor in the first 300 s;
+    what a variant only carries is. An unreadable GLB is tried once and delivered as it is, an unexpected error in one file
+    or one sidecar and an OSError leave the others their copies. A replaced model is delivered as itself until the next
+    pass; copies nobody has any more go after a day.
+    "wood" named as a slot after the conversion: the next pass makes another copy whose picture still is a PNG with alpha
+    (its only other picture becomes JPEG), and the address moves.
 [5] A far figure model (``model3d/low``, ``model3d/assembled/low``): the first request serves the stored file, later ones
     the copy; the stored file stays; ``model3d/x.glb`` and the ``low`` directory of anything else are left alone.
+    An embedded picture nobody can read: one try, a .skip mark, delivered as stored.
+[6] With meshopt (a stand-in that writes b"opt" + input): a far figure's first answer is the stored file and the next one
+    opt(far copy), nothing in between; one that already has opt(stored) keeps it until then. The meshopt copy of a prop is
+    made from its JPEG copy, and only then is the address immutable.
+[7] Building, room and door: the same rules, the version moves, the route's answer is the copy, the scene fingerprint
+    moves for the place that has the model and not for another place; a door's copy moves every place.
+[8] The daily sweep takes folders of other versions and stage files older than a day, nothing else.
 """
 from contextlib import ExitStack
 import hashlib
@@ -172,7 +182,7 @@ def request(version=""):
 
 def section_library(root, stack):
     from app.blender import refine, runner
-    from app.core import config, db, glb_delivery, http_files, prop_texture_copies as copies, props, scene_recipe, sync_topics
+    from app.core import config, db, glb_delivery, http_files, model_texture_copies as copies, props, scene_recipe, sync_topics
     from app.core.model_store import write_sidecar
     db.init_schema()
     stack.enter_context(patch.object(runner, "is_available", return_value=False))
@@ -222,10 +232,14 @@ def section_library(root, stack):
     check("[4] nothing with the re-encode off", props.model_version(chair), first)
     del settings["image_generation.blender_auto_retexture"]
     props._generating.add(f"{chair}|0|x|")
-    with patch.object(props, "_variant_carried", side_effect=lambda pid, variant: pid == table):
+    with patch.object(props, "_variant_carried", return_value=True):
         copies.run_pass()
-    check("[4] nothing for a busy prop and a carried one", props.model_version(chair) == first and not copies._published().copies)
+    check("[4] nothing for a busy prop, a copy for a carried one",
+          (props.model_version(chair) == first, copies.token("prop", chair), copies.token("prop", table) != ""), (True, "", True))
     props._generating.clear()
+    copies._index = None
+    for made in copies._root().iterdir():
+        made.unlink()
 
     told.clear()
     with patch.object(copies.time, "monotonic", return_value=1300.0):
@@ -276,11 +290,128 @@ def section_library(root, stack):
     os.utime(copy, (1, 1))
     copies.run_pass()
     check("[4] and goes then", copy.exists(), False)
+
+    # A slot named after the conversion.
+    alpha = glb([picture((256, 256), "RGBA", 50), picture((256, 256), "RGB", 51)], [colour(0, name="Wood"), colour(1, name="leg")], 9)
+    pane, pane_file = prop("Pane", alpha)
+    copies.run_pass()
+    before = props.model_version(pane)
+
+    def mimes():
+        gltf, _ = views_of(copies.copy_of(hashlib.sha256(alpha).hexdigest()).read_bytes())
+        return [image["mimeType"] for image in gltf["images"]]
+
+    check("[4] no slot: both pictures are JPEG", mimes(), ["image/jpeg", "image/jpeg"])
+    meta = props.read_sidecar(pane)
+    meta[props.SLOTS_KEY], meta[props.SLOTS_AUTO_KEY] = [{"name": "wood", "kind": "material"}], False
+    props._write_sidecar(pane, meta)
+    copies.run_pass()
+    check("[4] named as a slot: its picture keeps the alpha", mimes(), ["image/png", "image/jpeg"])
+    check("[4] and the address moves", props.model_version(pane) not in (before, sha16(pane_file)))
+
+    # One bad file, one bad sidecar and a full disk.
+    trouble = [prop(name, simple(seed)) for name, seed in (("A one", 20), ("B two", 21), ("Z last", 22))]
+    convert, read = copies._convert, copies._prop
+    errors = {trouble[0][1]: RuntimeError("surprise"), trouble[1][1]: OSError("no space")}
+
+    def broken(source, *args):
+        if source in errors:
+            raise errors[source]
+        return convert(source, *args)
+
+    def unreadable(pid):
+        if pid == flat:
+            raise RuntimeError("bad sidecar")
+        return read(pid)
+
+    with patch.object(copies, "_convert", side_effect=broken), patch.object(copies, "_prop", side_effect=unreadable):
+        copies.run_pass()
+    check("[4] errors leave the others alone", [copies.token("prop", pid) != "" for pid, _ in trouble], [False, False, True])
+    copies.run_pass()
+    check("[4] an OSError is tried again, another error is not", [copies.token("prop", pid) != "" for pid, _ in trouble], [False, True, True])
+    section_places(sha16)
+    section_meshopt_prop(settings, trouble[2])
     glb_delivery._hashes.clear()
+    return settings
 
 
-def section_figures(root, source):
-    from app.core import glb_delivery
+def section_places(sha16):
+    from app.core import door_models, http_files, location_model3d as models, model_texture_copies as copies, scene_recipe
+    from app.core.model_store import write_sidecar
+    from app.models import world
+    house = world.add_location(name="House", description="", rooms=[{"id": "hall", "name": "Hall"}])["id"]
+    other = world.add_location(name="Other", description="", rooms=[])["id"]
+
+    def model(room_id, seed):
+        gallery = models._gallery(house, room_id)
+        gallery.dir.mkdir(parents=True, exist_ok=True)
+        target = gallery.new_path()
+        target.write_bytes(simple(seed))
+        write_sidecar(target, {"format": "glb", "tier": "full"})
+        gallery.select(target.name, "full")
+        return target
+
+    def prints():
+        return [scene_recipe._fingerprint_parts(world.get_location_by_id(ident), ident)[-2:] for ident in (house, other)]
+
+    building, hall = model("", 30), model("hall", 31)
+    before = prints()
+    models._surface_building.add(f"{house}:hall")
+    copies.run_pass()
+    check("[7] the building has a copy, the busy room not yet",
+          (models.model_version(house) != sha16(building), models.model_version(house, room_id="hall")), (True, sha16(hall)))
+    models._surface_building.clear()
+    copies.run_pass()
+    version = models.model_version(house, room_id="hall")
+    copy = copies.copy_of(hashlib.sha256(hall.read_bytes()).hexdigest())
+    check("[7] now the room too", version, sha16(copy))
+    answer = http_files.glb_file_response(hall, request(version))
+    check("[7] the route answers the copy, for good", (Path(answer.path), "immutable" in answer.headers["cache-control"]), (copy, True))
+    after = prints()
+    check("[7] the scene of this place moves, the other's does not", (after[0][0] != before[0][0], after[1] == before[1]), (True, True))
+    sig = "0123456789abcdef"
+    door = door_models._root() / sig / "model.glb"
+    door.parent.mkdir(parents=True)
+    door.write_bytes(simple(32))
+    door_models._pending.add((door_models._root(), sig))
+    copies.run_pass()
+    check("[7] nothing for a door being built", door_models.model_version(sig), sha16(door))
+    door_models._pending.clear()
+    copies.run_pass()
+    last = prints()
+    check("[7] a door has a copy and moves every scene",
+          (door_models.model_version(sig) != sha16(door), last[0][1] != after[0][1], last[1][1] != after[1][1]), (True, True, True))
+
+
+def stand_in(script, *, inputs, out_dir, **more):
+    """The meshopt run: b"opt" + input."""
+    assert script == "meshopt", script
+    target = Path(out_dir) / "meshopt.glb"
+    target.write_bytes(b"opt" + Path(inputs["model"]).read_bytes())
+    return {"ok": True, "data": {}, "outputs": {"model": str(target)}}
+
+
+def section_meshopt_prop(settings, prop):
+    from app.blender import runner
+    from app.core import glb_delivery, http_files, model_texture_copies as copies, props
+    pid, stored = prop
+    copy = copies.copy_of(hashlib.sha256(stored.read_bytes()).hexdigest())
+    settings["image_generation.blender_meshopt_delivery"] = True
+    with patch.object(runner, "status", return_value={"usable": True}), patch.object(runner, "run", side_effect=stand_in):
+        version = props.model_version(pid)
+        answer = http_files.glb_file_response(stored, request(version))
+        check("[6] first the JPEG copy, not for good", (Path(answer.path), "immutable" in answer.headers["cache-control"]), (copy, False))
+        glb_delivery._worker.submit(lambda: None).result(timeout=60)
+        answer = http_files.glb_file_response(stored, request(version))
+        check("[6] then its meshopt copy, for good", (Path(answer.path).read_bytes() == b"opt" + copy.read_bytes(),
+                                                     "immutable" in answer.headers["cache-control"], props.model_version(pid) == version),
+              (True, True, True))
+    settings["image_generation.blender_meshopt_delivery"] = False
+
+
+def section_figures(root, source, settings):
+    from app.blender import runner
+    from app.core import glb_delivery, glb_textures, model_texture_copies
     base = root / "world" / "characters" / "demo" / "model3d"
     for folder in (base / "low", base / "assembled" / "low", root / "world" / "other" / "low"):
         folder.mkdir(parents=True)
@@ -308,6 +439,48 @@ def section_figures(root, source):
     os.utime(marker, (1, 1))
     check("[5] the sweep takes an unused copy", (glb_delivery.sweep_cache(), served.exists()), (1, False))
 
+    broken = base / "low" / "broken.glb"
+    broken.write_bytes(glb([b"no picture at all"], [colour(0, name="skin")]))
+    tries, shrink = [], glb_textures.for_distance
+    with patch.object(glb_textures, "for_distance", side_effect=lambda *a, **kw: tries.append(1) or shrink(*a, **kw)):
+        for _ in range(3):
+            check("[5] an unreadable picture: as stored", glb_delivery.delivery_path(broken), broken)
+            drain()
+    check("[5] and tried once", (len(tries), len(list(glb_delivery._far_dir().glob("*.skip")))), (1, 1))
+
+    settings["image_generation.blender_meshopt_delivery"] = True
+    with patch.object(runner, "status", return_value={"usable": True}), patch.object(runner, "run", side_effect=stand_in):
+        for name, ready in (("new", False), ("old", True)):
+            figure = base / "low" / f"{name}.glb"
+            figure.write_bytes(glb([picture((2048, 2048), "RGB", 60 + ready)], [colour(0, name="skin")], 5))
+            sha = hashlib.sha256(figure.read_bytes()).hexdigest()
+            first = figure
+            if ready:
+                first = glb_delivery._cache_dir() / f"{sha}.glb"
+                first.parent.mkdir(parents=True, exist_ok=True)
+                first.write_bytes(b"opt" + figure.read_bytes())
+            check(f"[6] {name}: what there is while the far copy is made", glb_delivery.delivery_path(figure), first)
+            drain()
+            far = glb_delivery._far_dir() / f"{sha}.glb"
+            check(f"[6] {name}: then the meshopt copy of the far copy",
+                  glb_delivery.delivery_path(figure).read_bytes() == b"opt" + far.read_bytes())
+            check(f"[6] {name}: nothing is made of the stored file", (glb_delivery._cache_dir() / f"{sha}.glb").exists(), ready)
+    settings["image_generation.blender_meshopt_delivery"] = False
+
+    current = glb_delivery._far_dir()
+    textures = current.parent
+    for name in ("far-0", "props-1", "models-0", "something"):
+        (textures / name).mkdir()
+        (textures / name / "x.glb").write_bytes(b"x")
+    old_stage, new_stage = current / ".a.glb.1.tmp", current / ".a.glb.2.tmp"
+    old_stage.write_bytes(b"x")
+    new_stage.write_bytes(b"x")
+    os.utime(old_stage, (1, 1))
+    kept = {p.name for p in current.iterdir()} - {old_stage.name}
+    check("[8] three folders and one stage file go", glb_delivery.sweep_cache(), 4)
+    check("[8] the rest stays", ({p.name for p in textures.iterdir()}, {p.name for p in current.iterdir()}),
+          ({current.name, model_texture_copies._root().name, "something"}, kept))
+
 
 def main():
     with tempfile.TemporaryDirectory(prefix="smaller-textures-") as tmp, ExitStack() as stack:
@@ -319,8 +492,8 @@ def main():
         section_convert()
         far = far_glb()
         section_far(far)
-        section_library(root, stack)
-        section_figures(root, far)
+        settings = section_library(root, stack)
+        section_figures(root, far, settings)
     print(f"{len(FAILED)} failed" if FAILED else "all passed")
     return 1 if FAILED else 0
 

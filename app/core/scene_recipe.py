@@ -5127,14 +5127,14 @@ def invalidate_prop_lib_token() -> None:
 def prop_lib_token() -> str:
     """Stat fingerprint with a five-second system-clock TTL for polling."""
     global _prop_token_cache
-    from app.core import prop_texture_copies
+    from app.core import model_texture_copies
     from app.core.props import _props_dir
     directory = _props_dir()
     with _prop_token_lock:
         now = time.monotonic()
         if _prop_token_cache[0] != directory or now >= _prop_token_cache[1]:
             _prop_token_cache = (directory, now + 5.0,
-                                 _dir_stat_sig(directory, depth=1) + prop_texture_copies.library_token())
+                                 _dir_stat_sig(directory, depth=1) + model_texture_copies.library_token())
         return _prop_token_cache[2]
 
 
@@ -5210,7 +5210,7 @@ def _fingerprint_parts(location: Dict[str, Any], location_id: str) -> List[str]:
     def _models() -> str:
         from app.core.location_model3d import _model_dir, _owner_id
         owner = _owner_id(location_id) if location_id else ""
-        return _dir_stat_sig(_model_dir(owner)) if owner else ""
+        return _dir_stat_sig(_model_dir(owner)) + token(PLACE, owner) if owner else ""
 
     def _storage() -> str:
         # The world this answer belongs to: two worlds may hold a location of
@@ -5218,7 +5218,11 @@ def _fingerprint_parts(location: Dict[str, Any], location_id: str) -> List[str]:
         from app.core.paths import get_storage_dir
         return str(get_storage_dir())
 
-    from app.core.door_models import generation as door_generation
+    def _doors() -> str:
+        from app.core.door_models import generation
+        return f"{generation()}{token(DOORS)}"
+
+    from app.core.model_texture_copies import DOORS, PLACE, token
 
     return [
         str(SCENE_RECIPE_VERSION),
@@ -5231,7 +5235,7 @@ def _fingerprint_parts(location: Dict[str, Any], location_id: str) -> List[str]:
         _fp_safe(_place_types),
         _fp_safe(_pack_actions),
         _fp_safe(_models),
-        _fp_safe(door_generation),
+        _fp_safe(_doors),
     ]
 
 
@@ -5293,6 +5297,9 @@ def scene_fingerprint(location: Dict[str, Any], location_id: str) -> str:
     ``door_models``
         ``door_models.generation()`` changes after a background door build,
         so a completed model replaces the flat leaf on the next poll.
+    ``model_texture_copies.token()``
+        in the entries of the props, the models and the doors: a published
+        texture copy is another address for the same stored file.
     ``models``
         the same, for ``<storage>/locations/<owner>/model3d/``: the building
         and room meshes, their sidecars (orientation fix, ``width_m``,
@@ -5393,10 +5400,10 @@ def _prop_dir_sig(prop_id: str) -> str:
     library walk of :func:`prop_lib_token` gives it (its own files, no
     subdirectories) and its delivered texture copies; ``""`` for a prop
     that has no directory."""
-    from app.core.prop_texture_copies import prop_token
+    from app.core.model_texture_copies import PROP, token
     from app.core.props import _props_dir
     sig = _dir_stat_sig(_props_dir() / prop_id)
-    return sig and sig + prop_token(prop_id)
+    return sig and sig + token(PROP, prop_id)
 
 
 def _library_prop_sigs() -> Dict[str, str]:
