@@ -4,8 +4,7 @@
  * - `StepLight` — the traffic light of a step (green current · yellow due · red failed · grey nothing to do ·
  *   blue running);
  * - `StepRowView` — one step: light, name, state on the right in the light's colour, the reason in plain words
- *   under it (the numbers on mouse-over), its single button(s) as children, the button's disabled reason under it;
- * - `SubTabs` — the sub-tab bar of a tab's right-hand panel (sub-tabs instead of scrolling).
+ *   under it (the numbers on mouse-over), its single button(s) as children, the button's disabled reason under it.
  * Their colours and the panel frame: stepStyle.ts.
  */
 import type { ReactNode } from 'react'
@@ -56,24 +55,5 @@ export function StepRowView({ row, aside, children }: { row: StepRowData; aside?
       {children}
       {row.button?.disabled ? <div className="ga-hint">{row.button.disabled}</div> : null}
     </div>
-  )
-}
-
-/** The sub-tab bar of a right-hand panel. */
-export function SubTabs<T extends string>({ tabs, value, onChange }: {
-  tabs: ReadonlyArray<{ id: T; label: string; title?: string }>
-  value: T
-  onChange: (id: T) => void
-}) {
-  return (
-    <nav className="ga-subtabs" style={{ margin: 0 }}>
-      {tabs.map((tab) => (
-        <button key={tab.id} type="button" title={tab.title}
-          className={`ga-btn ga-btn-sm${value === tab.id ? ' ga-btn-primary' : ''}`}
-          onClick={() => onChange(tab.id)}>
-          {tab.label}
-        </button>
-      ))}
-    </nav>
   )
 }

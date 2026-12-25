@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Field } from '@anima/player-ui'
+import { Field, SubTabs } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { SortableList } from '../../components/SortableList'
 import { fetchLanguages } from './api'
@@ -462,18 +462,11 @@ export function TemplateForm({
   return (
     <div className="ga-quest-form">
       <div className="ga-form-row" style={{ alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 8 }}>
-        <nav className="ga-subtabs" style={{ marginBottom: 0 }} aria-label={t('Quest template')}>
-          {SECTIONS.map((s) => {
+        <SubTabs inline label={t('Quest template')} value={section} onChange={setSection}
+          tabs={SECTIONS.map((s) => {
             const count = s.paths.reduce((n, p) => n + issuesAt(issues, p).length, 0)
-            return (
-              <button key={s.id} type="button" aria-pressed={section === s.id}
-                className={`ga-btn ga-btn-sm${section === s.id ? ' ga-btn-primary' : ''}`}
-                onClick={() => setSection(s.id)}>
-                {t(s.label)}{count ? <span className="ga-tag ga-tag-missing">{count}</span> : null}
-              </button>
-            )
-          })}
-        </nav>
+            return { id: s.id, label: <>{t(s.label)}{count ? <span className="ga-tag ga-tag-missing">{count}</span> : null}</> }
+          })} />
         <Field label={t('Text language')} compact>
           <select className="ga-input" value={textLang} onChange={(e) => setTextLang(e.target.value)}>
             <option value="">{t('Original')}</option>

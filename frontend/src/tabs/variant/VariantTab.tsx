@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ConfirmDialog, Field } from '@anima/player-ui'
+import { ConfirmDialog, Field, SubTabs } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { formatDateTime, useClockSettings } from '../../lib/clockFormat'
@@ -338,10 +338,8 @@ export function VariantTab() {
       {t('These have changed since you decided about them. Your decisions about them are dropped; decide anew:')}<Names names={outdated} />
     </div>}
 
-    <nav className="ga-subtabs" aria-label={t('Variant')}>
-      {subs.map((one) => <button key={one.id} type="button" aria-pressed={sub === one.id} onClick={() => { setSub(one.id); setWanted(null) }}
-        className={`ga-btn ga-btn-sm${sub === one.id ? ' ga-btn-primary' : ''}`}>{t(one.label)}{one.count ? ` (${one.count})` : ''}</button>)}
-    </nav>
+    <SubTabs label={t('Variant')} value={sub} onChange={(id) => { setSub(id); setWanted(null) }}
+      tabs={subs.map((one) => ({ id: one.id, label: `${t(one.label)}${one.count ? ` (${one.count})` : ''}` }))} />
     {previewError && previewError !== answer?.text(t) && <p role="alert" className="ga-status-danger">{previewError}</p>}
     {stale && preview && sub !== 'characters' && sub !== 'parked' && <p className="ga-field-warn">{t('The lists are those of an earlier comparison and not up to date. If decisions contradict each other, take one of them back; the lists are then loaded again.')}</p>}
     {!stale && previewed !== decisions && (sub === 'changes' || sub === 'overview') && decisions.size + previewed.size > 0

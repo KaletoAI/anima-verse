@@ -12,6 +12,7 @@ export * from './usePolling';
 export * from './EmptyState';
 export * from './icons';
 export * from './Toast';
+export * from './SubTabs';
 export * from './Lightbox';
 export * from './ZoomButton';
 export * from './thumbs';

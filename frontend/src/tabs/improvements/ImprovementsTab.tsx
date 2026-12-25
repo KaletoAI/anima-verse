@@ -6,6 +6,7 @@
  * produce those steps. The queue is the default because it answers the
  * question the tab is opened with: is anything happening.
  */
+import { SubTabs } from '@anima/player-ui'
 import { useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
@@ -19,22 +20,11 @@ export function ImprovementsTab() {
   const { t } = useI18n()
   const [view, setView] = useState<View>('queue')
   const { scope, guard, dialog } = useUnsavedScope()
-  const show = (next: View) => { if (next !== view) guard(() => setView(next)) }
 
   return (
     <>
-      <div className="ga-imp-segments">
-        <button type="button" onClick={() => show('queue')}
-          className={'ga-btn ga-btn-sm'
-            + (view === 'queue' ? ' ga-btn-primary' : '')}>
-          {t('Queue')}
-        </button>
-        <button type="button" onClick={() => show('entries')}
-          className={'ga-btn ga-btn-sm'
-            + (view === 'entries' ? ' ga-btn-primary' : '')}>
-          {t('Entries')}
-        </button>
-      </div>
+      <SubTabs value={view} onChange={(next) => guard(() => setView(next))}
+        tabs={[{ id: 'queue', label: t('Queue') }, { id: 'entries', label: t('Entries') }]} />
       <UnsavedScopeProvider scope={scope}>
         {view === 'queue' ? <QueueView /> : <EntriesView />}
       </UnsavedScopeProvider>

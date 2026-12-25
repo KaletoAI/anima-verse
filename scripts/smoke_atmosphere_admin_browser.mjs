@@ -87,7 +87,7 @@ ready = {"meadow": meadow, "pond": pond["id"], "ring": pond["polygon"]}
   // 1 — no zones
   await openSetup({ 'ga-setup-subtab': 'atmosphere' })
   await page.getByText('How the 3D world looks').waitFor()
-  assert.deepEqual(await tab(0).locator('..').getByRole('button').allTextContents(), ['World', 'Zones (0)', 'Backdrop'])
+  assert.deepEqual(await tab(0).locator('..').getByRole('tab').allTextContents(), ['World', 'Zones (0)', 'Backdrop'])
   assert.equal(await page.locator('.ga-atm-zones').count(), 0)
   assert.equal(await page.locator('.ga-atm-field small', { hasText: 'World' }).count(), 0)
   assert.equal(await unsaved(), 0)
@@ -134,7 +134,7 @@ ready = {"meadow": meadow, "pond": pond["id"], "ring": pond["polygon"]}
   await page.reload()
   await page.getByRole('button', { name: 'Setup', exact: true }).or(page.getByRole('tab', { name: 'Setup', exact: true })).first().click()
   await loaded()
-  assert.equal(await tab(1).getAttribute('aria-pressed'), 'true', 'the last tab is remembered')
+  assert.equal(await tab(1).getAttribute('aria-selected'), 'true', 'the last tab is remembered')
   step('1 a world without zones')
 
   // 2 — draw
@@ -270,7 +270,7 @@ ready = {"meadow": meadow, "pond": pond["id"], "ring": pond["polygon"]}
   await tab(1).click()
   assert.equal(await save(), 400)
   await page.getByText(/Error: atmosphere: 'fog.start_m'/).waitFor()
-  assert.equal(await tab(1).getAttribute('aria-pressed'), 'true')
+  assert.equal(await tab(1).getAttribute('aria-selected'), 'true')
   assert.equal(await page.locator('.ga-atm-zone .ga-atm-refused').count(), 0)
   await tab(0).click()
   await end.getByText('own ×').click()

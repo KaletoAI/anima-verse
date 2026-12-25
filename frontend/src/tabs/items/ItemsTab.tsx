@@ -11,7 +11,7 @@ import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { ExportButton, ImportButton, PublishButton } from '../../components/ImportExport'
 import { Silhouette } from '../../components/Silhouette'
-import { ConfirmDialog, syncHub } from '@anima/player-ui'
+import { ConfirmDialog, SubTabs, syncHub } from '@anima/player-ui'
 import { FilterChipRow } from '../../components/FilterChipRow'
 import { ImageGenDialog, type ImageGenSubmit } from '../../components/ImageGenDialog'
 import { useEnlarge } from '../../components/ZoomButton'
@@ -687,26 +687,8 @@ export function ItemsTab() {
                 message={t('This item was changed elsewhere since you opened it. Reload it to continue; your edits here are lost.')} />
             ) : null}
             {!draft.isNew ? (
-              <nav className="ga-subtabs" role="tablist" aria-label={t('Item editor')} style={{ margin: '0 0 10px' }}>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={editorTab === 'details'}
-                  className={`ga-btn ga-btn-sm${editorTab === 'details' ? ' ga-btn-primary' : ''}`}
-                  onClick={() => setEditorTab('details')}
-                >
-                  {t('Details')}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={editorTab === 'mesh'}
-                  className={`ga-btn ga-btn-sm${editorTab === 'mesh' ? ' ga-btn-primary' : ''}`}
-                  onClick={() => setEditorTab('mesh')}
-                >
-                  {t('Mesh')}
-                </button>
-              </nav>
+              <SubTabs label={t('Item editor')} value={editorTab} onChange={setEditorTab}
+                tabs={[{ id: 'details', label: t('Details') }, { id: 'mesh', label: t('Mesh') }]} />
             ) : null}
             {!draft.isNew && editorTab === 'mesh' && items.find((it) => it.id === draft.id) ? (
               <ItemMeshTab

@@ -15,7 +15,7 @@ import {
   type LocationRef,
   type RoomRef,
 } from '../../lib/refs'
-import { SoulEditor } from '@anima/player-ui'
+import { SoulEditor, SubTabs } from '@anima/player-ui'
 import { ImagegenOverrideFields } from './ImagegenOverrideFields'
 import { GalleryTab } from './GalleryTab'
 import { ExpressionsTab } from './ExpressionsTab'
@@ -1125,18 +1125,8 @@ export function CharactersTab() {
                 </>
               }
             />
-            <nav className="ga-subtabs">
-              {subTabs.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  className={`ga-btn ga-btn-sm${subTab === tab.id ? ' ga-btn-primary' : ''}`}
-                  onClick={() => selectSubTab(tab.id)}
-                >
-                  {tab.translated ? tab.label : t(tab.label)}
-                </button>
-              ))}
-            </nav>
+            <SubTabs value={subTab} onChange={selectSubTab}
+              tabs={subTabs.map((tab) => ({ id: tab.id, label: tab.translated ? tab.label : t(tab.label) }))} />
             </div>
 
             <UnsavedScopeProvider scope={panels}>

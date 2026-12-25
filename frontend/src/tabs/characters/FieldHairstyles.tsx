@@ -39,6 +39,7 @@
  * Without a figure the list and the settings stay, no step runs (a temporary NPC has no Hairstyles tab at all: its
  * hair is part of its body, Ruling A13b).
  */
+import { SubTabs } from '@anima/player-ui'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { STRAND_RECORD_VERSION } from '@anima/scene-render'
@@ -761,15 +762,10 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
         alignItems: 'start' }}>
         <div className="ga-model3d-fit" style={{ minWidth: 0 }}>{preview}</div>
         <div style={PANEL}>
-          <nav className="ga-subtabs" style={{ margin: 0 }}>
-            {(['steps', 'settings', ...(fitted3d ? ['images'] as const : [])] as const).map((id) => (
-              <button key={id} type="button" className={`ga-btn ga-btn-sm${sub === id ? ' ga-btn-primary' : ''}`}
-                onClick={() => setSub(id)}>
-                {id === 'steps' ? t('Steps') : id === 'settings' ? t('Settings')
-                  : safehair ? t('SAFE-Hair variants') : mode === 'haar' ? t('HAAR variants') : t('HairDeck images')}
-              </button>
-            ))}
-          </nav>
+          <SubTabs<'steps' | 'settings' | 'images'> inline value={sub} onChange={setSub} tabs={[
+            { id: 'steps', label: t('Steps') }, { id: 'settings', label: t('Settings') },
+            ...(fitted3d ? [{ id: 'images' as const, label: safehair ? t('SAFE-Hair variants')
+              : mode === 'haar' ? t('HAAR variants') : t('HairDeck images') }] : [])]} />
 
           {sub === 'steps' ? (
             <>

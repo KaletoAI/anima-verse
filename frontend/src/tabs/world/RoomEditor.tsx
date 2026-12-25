@@ -5,7 +5,7 @@ import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
 import { useDropGoneFields, useRecordDraft, useUnsavedScope, type SaveResult } from '../../lib/useDraft'
-import { Field } from '@anima/player-ui'
+import { Field, SubTabs } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { type ItemRef } from '../../lib/refs'
@@ -154,24 +154,11 @@ export function RoomEditor({ location, room, items, onChanged, onDeleted }: Room
           {t('The corridor of a storey is brought by the server. Name it, describe it — it has no layout of its own.')}
         </p>
       ) : null}
-      <nav className="ga-subtabs">
-        {/* The yard has no diorama: its floor IS the terrain and its
-            furnishing are props (contract § A13a), so the room 3D tab has
-            nothing to offer there (user finding 2026-08-20). */}
-        {([
-          { id: 'general', label: 'General' },
-          ...(isReserved ? [] : [{ id: '3d', label: '3D world' }]),
-        ] as Array<{ id: 'general' | '3d'; label: string }>).map((tb) => (
-          <button
-            key={tb.id}
-            type="button"
-            className={`ga-btn ga-btn-sm${tab === tb.id ? ' ga-btn-primary' : ''}`}
-            onClick={() => { if (tb.id !== tab) guardTab(() => setTab(tb.id)) }}
-          >
-            {t(tb.label)}
-          </button>
-        ))}
-      </nav>
+      {/* The yard has no diorama: its floor IS the terrain and its
+          furnishing are props (contract § A13a), so the room 3D tab has
+          nothing to offer there (user finding 2026-08-20). */}
+      <SubTabs<'general' | '3d'> value={tab} onChange={(id) => guardTab(() => setTab(id))}
+        tabs={[{ id: 'general', label: t('General') }, ...(isReserved ? [] : [{ id: '3d' as const, label: t('3D world') }])]} />
       <UnsavedScopeProvider scope={tabScope}>
       {tab === '3d' && !isReserved ? (
         <div className="ga-form">

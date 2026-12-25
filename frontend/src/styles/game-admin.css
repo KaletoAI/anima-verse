@@ -2684,13 +2684,6 @@ select.ga-input optgroup {
 /* Improvements tab — the idle worker's queue. The head carries the engine
    switch, the idle threshold and the gate line on one wrapping row; the list
    itself reuses .ga-list, so only the tab's own bits live here. */
-.ga-imp-segments {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 8px;
-  flex: 0 0 auto;
-}
-
 .ga-imp-head {
   display: flex;
   align-items: center;
@@ -3157,25 +3150,6 @@ select.ga-input optgroup {
 .prop-workspace p { margin: 4px 0 10px; max-width: 76ch; }
 .prop-workspace h3 { font-size: 16px; line-height: 1.4; margin: 0 0 8px; }
 .prop-workspace .ga-form-section-label { font-size: 16px; line-height: 1.4; }
-.prop-workspace-tabs {
-  display: flex;
-  gap: 2px;
-  flex: 0 0 auto;
-  border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-}
-.prop-workspace-tab {
-  border: 0;
-  border-bottom: 3px solid transparent;
-  background: transparent;
-  color: var(--text-muted);
-  padding: 12px 10px;
-  font: inherit;
-  font-size: 14px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.prop-workspace-tab.is-active { border-bottom-color: var(--accent, var(--primary)); color: var(--text); }
 .prop-workspace-context { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; }
 .prop-variant-buttons { display: flex; flex: 1 1 220px; flex-wrap: nowrap; min-width: 0; max-width: 100%; gap: 6px; overflow-x: auto; padding: 3px; }
 .prop-variant-buttons > button { flex: 0 0 auto; white-space: nowrap; }
@@ -3260,7 +3234,6 @@ select.ga-input optgroup {
   .prop-mobile-switch { display: flex; gap: 6px; padding-bottom: 8px; }
   .prop-mobile-switch button { flex: 1; min-height: 36px; }
   .prop-mobile-switch button[aria-pressed="true"] { border-color: var(--accent, var(--primary)); background: var(--bg-hover); }
-  .prop-workspace-tab { padding: 10px 8px; }
   .prop-area-content .ga-marker-axis { flex-wrap: wrap; row-gap: 5px; }
   .prop-area-content .ga-marker-axis input[type="range"] { min-width: 60px; }
 }
@@ -3333,10 +3306,6 @@ select.ga-input optgroup {
   margin-left: auto; display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px;
 }
 .ga-pp-sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--border, #30363d); }
-.ga-pp-tabs {
-  display: flex; gap: 2px; overflow-x: auto; border-bottom: 1px solid var(--border, #30363d);
-}
-.ga-pp-tabs .ga-tab { padding: 6px 12px; }
 .ga-pp-tab-bad { color: #d29922; }
 .ga-pp-tabhint {
   font-size: 12px; color: var(--text-muted, #8b949e); margin-top: 5px;
@@ -3651,7 +3620,6 @@ select.ga-input optgroup {
 .ga-quest-run-actions > .ga-btn + .ga-btn { margin-left: 4px; }
 .ga-quest-start { max-width: 560px; }
 .ga-quest-start .ga-form-row > select { flex: 1 1 0; min-width: 0; }
-.ga-subtabs .ga-tag-missing { margin-left: 6px; }
 
 /* Setup → Atmosphere: short fields in a grid, one fieldset per group. */
 .ga-atm-section { margin: 10px 0; }

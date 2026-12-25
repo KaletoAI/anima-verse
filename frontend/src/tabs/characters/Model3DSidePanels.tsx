@@ -1,3 +1,4 @@
+import { SubTabs } from '@anima/player-ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -8,7 +9,6 @@ import { ExtensionBonesBox } from './ExtensionBonesBox'
 import { FieldModelRefs } from './FieldModelRefs'
 import { hasExtensionSection } from './model3dModel'
 import { publishModel3DTargets, useModel3DPanel } from './model3dPanel'
-import { SubTabs } from './StepRows'
 import { PANEL } from './stepStyle'
 
 export function Model3DAnimations({ character }: { character: string }) {
@@ -119,7 +119,7 @@ export function Model3DDetails({ character }: { character: string }) {
   ]
   return (
     <div className="ga-model3d-side" style={PANEL}>
-      <SubTabs tabs={tabs} value={current} onChange={(next) => guard(() => setSub(next))} />
+      <SubTabs inline tabs={tabs} value={current} onChange={(next) => guard(() => setSub(next))} />
       <div ref={steps} style={current === 'steps' ? undefined : HIDDEN} />
       <div style={current === 'model' ? { display: 'flex', flexDirection: 'column', gap: 8 } : HIDDEN}>
         {panel && !panel.st.pipeline ? <Model3DGeneration character={character} /> : null}

@@ -90,6 +90,7 @@
  * …/images/front?variant=neutral serves it), GET …/model3d (useModel3DStatus), POST …/model3d/options (the
  * settings).
  */
+import { SubTabs } from '@anima/player-ui'
 import { cpuProgressText } from '../../lib/cpuProgress'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
@@ -138,7 +139,7 @@ import type { BaseLight, BaseRunAll, PickedStateMotion, TipDots } from './baseBo
 import { FullBodyReferenceTile, ReferenceArrow, ReferenceSourceTile } from './FullBodyReferenceTile'
 import { baseFollowup, fullBodyBuildNote, fullBodyRow } from './fullBodyReferenceModel'
 import type { BaseFullBodyInfo } from './fullBodyReferenceModel'
-import { StepLight, StepRowView, SubTabs } from './StepRows'
+import { StepLight, StepRowView } from './StepRows'
 import { LIGHT_COLOR, PANEL } from './stepStyle'
 
 const TILE_HEIGHT = 150
@@ -897,7 +898,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
       </div>
 
       <div className="ga-split-col" style={PANEL}>
-        <SubTabs tabs={tabs} value={tab} onChange={(next) => { if (next !== tab) guardPanels(() => setSub(next)) }} />
+        <SubTabs inline tabs={tabs} value={tab} onChange={(next) => guardPanels(() => setSub(next))} />
         {leavePanelDialog}
         <UnsavedScopeProvider scope={panels}>
         {tab === 'shape' && shape && shapeValues ? (

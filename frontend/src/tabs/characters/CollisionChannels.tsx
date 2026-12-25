@@ -22,6 +22,7 @@
  *   the same Save (`saveTeeth`, `model3d_opts.mouth_teeth`) — stored only; the extension step becomes due and the
  *   Build applies it (local, 0 jobs). With teeth the readout beside Open names the free height between them.
  */
+import { SubTabs } from '@anima/player-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChannelOverride, CollisionPayload } from '@anima/scene-render'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -29,7 +30,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useRecordDraft } from '../../lib/useDraft'
 import type { ModelStep } from './ModelSteps'
-import { StepLight, SubTabs } from './StepRows'
+import { StepLight } from './StepRows'
 import { LIGHT_COLOR } from './stepStyle'
 import { CONE_MAX, TILT_MAX, CONE_MIN, OFFSET_MM_MAX, SCALE_MAX, SCALE_MIN, TEETH_DEFAULTS, TEETH_SHADES, TEETH_SIZE_MAX,
   TEETH_SIZE_MIN, channelLabel, collisionStepLine, declarationDetail, declarationLine, overrideOf, overridesToSave,
@@ -177,7 +178,7 @@ export function CollisionChannels({ character, collision, overrides, declaration
             )
           })}
           {declarations.length > 1 ? (
-            <SubTabs tabs={declarations.map(d => ({ id: d.id, label: channelLabel(d.id), title: d.id }))}
+            <SubTabs inline tabs={declarations.map(d => ({ id: d.id, label: channelLabel(d.id), title: d.id }))}
               value={current?.id ?? ''} onChange={setTab} />
           ) : null}
           {current && draft ? (

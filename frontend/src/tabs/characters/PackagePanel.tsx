@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, ConfirmDialog } from '@anima/player-ui'
+import { ApiError, ConfirmDialog, SubTabs } from '@anima/player-ui'
 import { PromptDialog } from '../../components/PromptDialog'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -370,15 +370,7 @@ export function PackagePanel({
       ) : null}
 
       {view.sections.length >= 2 ? (
-        <div className="ga-pp-tabs" role="tablist">
-          {view.sections.map((x) => (
-            <button key={x.id} type="button" role="tab" aria-selected={x.id === view.cur?.id}
-              className={'ga-tab' + (x.id === view.cur?.id ? ' is-active' : '')}
-              onClick={() => openSection(x.id)}>
-              {x.label}
-            </button>
-          ))}
-        </div>
+        <SubTabs tabs={view.sections} value={view.cur?.id ?? ''} onChange={openSection} />
       ) : null}
       {view.cur && (view.cur.hint || headButtons) ? (
         <div className="ga-pp-top">
@@ -639,18 +631,12 @@ function CardForm({
 
       {current ? (
         <div>
-          <div className="ga-pp-tabs" role="tablist">
-            {usedTabs.map((x) => (
-              <button key={x.id} type="button" role="tab" aria-selected={x.id === current.id}
-                className={'ga-tab' + (x.id === current.id ? ' is-active' : '')}
-                onClick={() => onTab(x.id)}>
-                {x.label}
-                {badTabs.has(x.id)
-                  ? <span className="ga-pp-tab-bad" title={t('A required field is empty.')}> ●</span>
-                  : null}
-              </button>
-            ))}
-          </div>
+          <SubTabs value={current.id} onChange={onTab} tabs={usedTabs.map((x) => ({ id: x.id, label: <>
+            {x.label}
+            {badTabs.has(x.id)
+              ? <span className="ga-pp-tab-bad" title={t('A required field is empty.')}>●</span>
+              : null}
+          </> }))} />
           {current.hint ? <div className="ga-pp-tabhint" title={current.hint}>{current.hint}</div> : null}
         </div>
       ) : null}

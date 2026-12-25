@@ -884,7 +884,7 @@ await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town',
   await page.getByText('1 hidden here').waitFor()
   await list.filter({ hasText: 'Place' }).click()
   await page.route(url => url.pathname.startsWith('/thumbs/'), one => one.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }))   // the pictures here are words
-  await page.getByRole('button', { name: '2D world' }).click()
+  await page.getByRole('tab', { name: '2D world' }).click()
   await page.route(url => url.pathname.endsWith('/background/upload'), one => one.fulfill({ status: 422, json: { detail: 'The picture is too large.' } }))
   const quiet = asked.length
   await page.locator('.ga-gallery-generate input[type="file"]').first().setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: Buffer.from('big') })

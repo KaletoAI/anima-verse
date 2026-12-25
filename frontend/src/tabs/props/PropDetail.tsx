@@ -1,3 +1,4 @@
+import { SubTabs } from '@anima/player-ui'
 import { useState } from 'react'
 import { ExportButton, PublishButton } from '../../components/ImportExport'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -187,20 +188,8 @@ export function PropDetail(props: PropDetailProps) {
         ))}
       </div>}
     </div>
-    <nav className="prop-workspace-tabs" role="tablist" aria-label={t("Prop areas")}>
-      {areas.map((item, index) => <button key={item.id} type="button" role="tab"
-        id={`prop-tab-${item.id}`} aria-controls="prop-workspace-editor"
-        aria-selected={area === item.id} tabIndex={area === item.id ? 0 : -1}
-        className={`prop-workspace-tab${area === item.id ? ' is-active' : ''}`}
-        onClick={() => openArea(item.id)} onKeyDown={(event) => {
-          const next = event.key === 'ArrowRight' ? (index + 1) % areas.length
-            : event.key === 'ArrowLeft' ? (index + areas.length - 1) % areas.length
-            : event.key === 'Home' ? 0 : event.key === 'End' ? areas.length - 1 : -1
-          if (next < 0) return
-          event.preventDefault()
-          openArea(areas[next].id)
-        }}>{t(item.label)}</button>)}
-    </nav>
+    <SubTabs label={t('Prop areas')} idPrefix="prop-tab-" panel="prop-workspace-editor" value={area} onChange={openArea}
+      tabs={areas.map((item) => ({ id: item.id, label: t(item.label) }))} />
     {(saveError || conflicts.length > 0) && <section className="prop-workspace-conflicts" role="alert">
       <strong>{t("Draft is retained")}</strong>
       {saveError && <p>{saveError}</p>}

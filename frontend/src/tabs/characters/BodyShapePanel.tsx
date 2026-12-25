@@ -14,13 +14,12 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ConfirmDialog } from '@anima/player-ui'
+import { ConfirmDialog, SubTabs } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { useRecordDraft } from '../../lib/useDraft'
-import { SubTabs } from './StepRows'
 import { HEAD_GROUPS, pictureShape, pictureTexture, positionOf, sameValues, shownValue, skinColour, valueAt, valueOf, withPicture, withValue } from './bodyShapeModel'
 import type { BodyShapeInfo, OwnPreset, PictureHead, PictureRun, ReadySkin, ShapeValues, SkinColour, SkinValues } from './bodyShapeModel'
 
@@ -110,7 +109,7 @@ export function BodyShapePanel({ character, shape, draft, group, disabled, onGro
       <HeadRow known={known} head={draft.head ?? null} disabled={disabled || !!picture.running} running={picture.running}
         face={draft.skin.face ?? ''} onHead={onHead} onTake={(part) => picture.start(part, draft)} />
       <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
-        <SubTabs tabs={[...shape.groups.map((g) => ({ id: g.id, label: t(g.label) })), { id: SKIN_GROUP, label: t('Skin') },
+        <SubTabs inline tabs={[...shape.groups.map((g) => ({ id: g.id, label: t(g.label) })), { id: SKIN_GROUP, label: t('Skin') },
           { id: FACE_GROUP, label: t('Face texture') }]} value={group} onChange={onGroup} />
         {group === FACE_GROUP ? null : <button type="button" className="ga-btn ga-btn-sm" style={{ marginLeft: 'auto', flexShrink: 0 }}
           disabled={off || !!picture.running} aria-busy={picture.running === group}

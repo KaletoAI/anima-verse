@@ -59,6 +59,7 @@
  * NO_BASE_BODY_NOTE_MANUAL under it. Polls GET
  * …/figure while a Build runs (useFigure); the tab re-reads on the push topic `generation`.
  */
+import { SubTabs } from '@anima/player-ui'
 import { AccessoryPieceControls } from './WardrobeAccessory'
 import { ModeSwitchButton } from './WardrobeGarment'
 import { cpuProgressText } from '../../lib/cpuProgress'
@@ -80,7 +81,7 @@ import { fullBodyBuildNote } from './fullBodyReferenceModel'
 import { VIEWS_BY_BUILD } from './dressedViewsModel'
 import { GenerationPausePanel, GenerationPauseSwitch } from './GenerationPausePanel'
 import { AttemptLines, BuildProblemView, FailureDetails } from './BuildProblem'
-import { StepLight, StepRowView, SubTabs } from './StepRows'
+import { StepLight, StepRowView } from './StepRows'
 import type { StepRowData } from './StepRows'
 import { jobsLabel } from './hairstylesModel'
 import { LIGHT_COLOR, PANEL } from './stepStyle'
@@ -255,7 +256,7 @@ export function FieldFigure({ character, onOpenWardrobe, onOpenBaseBody,
             ) : null}
             <ServedStateNote state={data.served_state} />
           </FigureNotices>
-          <SubTabs tabs={tabs} value={shown} onChange={setSub} />
+          <SubTabs inline tabs={tabs} value={shown} onChange={setSub} />
           {shown === 'outfit' ? (
             <FreeTextOutfit data={data} onOpenWardrobe={onOpenWardrobe} />
           ) : shown === 'worn' ? (

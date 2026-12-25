@@ -19,7 +19,7 @@
  * render prompts changes the contract; old images remain historical until
  * explicitly previewed cleanup. Pose/animation editing is independent.
  */
-import { ConfirmDialog } from '@anima/player-ui'
+import { ConfirmDialog, SubTabs } from '@anima/player-ui'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { registerUnsavedGuard } from '../../lib/unsavedGuard'
 import { PoseAnimationDialog } from './PoseAnimationDialog'
@@ -997,34 +997,25 @@ export function PosesTab() {
   )
 
   const viewSwitch = (
-    <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
-      {(['entries', 'library', 'catalog', 'inbox', 'transitions'] as View[]).map((v) => (
-        <button
-          key={v}
-          type="button"
-          className={`ga-btn ga-btn-sm${view === v ? ' ga-btn-primary' : ''}`}
-          onClick={() => {
-            const go = () => {
-              // Every other surface is about POSE animations — pinning the axis
-              // here keeps "create pose entry" (and the Library's "Used by")
-              // from landing on the expression catalog, and out of reach of the
-              // axis-change reset.
-              if (v !== 'entries') setAxis('pose')
-              setView(v)
-            }
-            if (v === view) go()
-            // Pinning the axis drops an expression draft (the axis-change reset); the Library and the
-            // other views only ever run on the pose axis, so that question never meets the Library's.
-            else if (view === 'transitions') guardEditors(go)
-            else if (v !== 'entries' && axis !== 'pose') guardEntry(() => guardEditors(go))
-            else guardLeaveLibrary(go)
-          }}
-        >
-          {t(VIEW_LABELS[v])}
-        </button>
-      ))}
+    <>
+      <SubTabs value={view} tabs={(['entries', 'library', 'catalog', 'inbox', 'transitions'] as View[]).map((v) => ({ id: v, label: t(VIEW_LABELS[v]) }))}
+        onChange={(v) => {
+          const go = () => {
+            // Every other surface is about POSE animations — pinning the axis
+            // here keeps "create pose entry" (and the Library's "Used by")
+            // from landing on the expression catalog, and out of reach of the
+            // axis-change reset.
+            if (v !== 'entries') setAxis('pose')
+            setView(v)
+          }
+          // Pinning the axis drops an expression draft (the axis-change reset); the Library and the
+          // other views only ever run on the pose axis, so that question never meets the Library's.
+          if (view === 'transitions') guardEditors(go)
+          else if (v !== 'entries' && axis !== 'pose') guardEntry(() => guardEditors(go))
+          else guardLeaveLibrary(go)
+        }} />
       {leaveEditorsDialog}
-    </div>
+    </>
   )
 
   if (view === 'library') {
@@ -1068,13 +1059,11 @@ export function PosesTab() {
       <div className="ga-poses-sub" style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
         {viewSwitch}
         <div className="ga-poses-inner" style={{ alignItems: 'center' }}>
-          {(['rules', 'suggested', 'jobs'] as const).map((tab) => (
-            <button key={tab} type="button" className={`ga-btn ga-btn-sm${transitionTab === tab ? ' ga-btn-primary' : ''}`}
-              onClick={() => { if (tab !== transitionTab) guardEditors(() => setTransitionTab(tab)) }}>
-              {tab === 'rules' ? t('Rules') : tab === 'suggested'
-                ? `${t('Suggested')} (${missCount ?? '…'})` : `${t('Jobs')} (${transitionJobs.length}${openJobs ? `, ${openJobs} ${t('open')}` : ''})`}
-            </button>
-          ))}
+          <SubTabs<'rules' | 'suggested' | 'jobs'> inline value={transitionTab} onChange={(tab) => guardEditors(() => setTransitionTab(tab))} tabs={[
+            { id: 'rules', label: t('Rules') },
+            { id: 'suggested', label: `${t('Suggested')} (${missCount ?? '…'})` },
+            { id: 'jobs', label: `${t('Jobs')} (${transitionJobs.length}${openJobs ? `, ${openJobs} ${t('open')}` : ''})` },
+          ]} />
           <span style={{ flex: 1 }} />
           <button type="button" className="ga-btn ga-btn-sm" onClick={() => guardEditors(() => { setTransitionPrefill(null); setTransitionOpen(true) })}>
             {t('Generate transition…')}</button>
@@ -1474,12 +1463,8 @@ export function PosesTab() {
         </ListPane>
 
         <section className="ga-twocol-right">
-          <div className="ga-poses-inner">
-            <button type="button" className={`ga-btn ga-btn-sm${entryTab === 'entry' ? ' ga-btn-primary' : ''}`}
-              onClick={() => setEntryTab('entry')}>{t('Entry')}</button>
-            <button type="button" className={`ga-btn ga-btn-sm${entryTab === 'candidates' ? ' ga-btn-primary' : ''}`}
-              onClick={() => setEntryTab('candidates')}>{t('Candidates')} ({candidates.length})</button>
-          </div>
+          <SubTabs value={entryTab} onChange={setEntryTab}
+            tabs={[{ id: 'entry', label: t('Entry') }, { id: 'candidates', label: `${t('Candidates')} (${candidates.length})` }]} />
           {entryTab === 'candidates' ? (
           <div
             style={{

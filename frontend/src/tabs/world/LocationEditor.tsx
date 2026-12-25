@@ -7,7 +7,7 @@ import { FacadeSignsEditor } from './FacadeSigns'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
 import { useRecordDraft, useUnsavedScope, type SaveResult } from '../../lib/useDraft'
-import { Field } from '@anima/player-ui'
+import { Field, SubTabs } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { ExportButton, PublishButton } from '../../components/ImportExport'
@@ -796,21 +796,12 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDel
             />
           </>
         }
-        tabs={([
-          { id: 'general', label: 'General' },
-          { id: '2d', label: '2D world' },
-          { id: '3d', label: '3D world' },
-          { id: 'floor', label: 'Floor plan' },
-        ] as Array<{ id: LocTab; label: string }>).map((tb) => (
-          <button
-            key={tb.id}
-            type="button"
-            className={`ga-btn ga-btn-sm${tab === tb.id ? ' ga-btn-primary' : ''}`}
-            onClick={() => { if (tb.id !== tab) guardTab(() => setTab(tb.id)) }}
-          >
-            {t(tb.label)}
-          </button>
-        ))}
+        tabs={<SubTabs<LocTab> inline value={tab} onChange={(id) => guardTab(() => setTab(id))} tabs={[
+          { id: 'general', label: t('General') },
+          { id: '2d', label: t('2D world') },
+          { id: '3d', label: t('3D world') },
+          { id: 'floor', label: t('Floor plan') },
+        ]} />}
       />
       <StalePlaceNotice stale={revision.stale} onReload={reloadPlace} />
       <PromptChangedBadge

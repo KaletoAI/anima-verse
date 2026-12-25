@@ -1,6 +1,8 @@
+import { SubTabs, type SubTab } from '@anima/player-ui'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
+import { useStoredSubTab } from '../../lib/useStoredSubTab'
 import { WorldLightsPanel } from '../world/LightEditors'
 import { AtmosphereFields } from './AtmosphereFields'
 import { AtmospherePreset } from './AtmospherePreset'
@@ -12,8 +14,6 @@ import { deleteAt, getAt, setAt, type Json } from './schemaValues'
 
 const PATH = 'atmosphere.settings'
 const ZONES_PATH = 'atmosphere.zones'
-/** The sub-tab last used, remembered like the one of Setup itself. */
-const TAB_KEY = 'ga-atmosphere-subtab'
 const TABS = ['world', 'zones', 'backdrop'] as const
 type Tab = typeof TABS[number]
 
@@ -35,9 +35,7 @@ export function AtmosphereSetup({ values, loaded, refusal, onChange, onReset }: 
   const { t } = useI18n()
   const [cat, setCat] = useState<Catalog | null>(null)
   const [error, setError] = useState('')
-  const [tab, setTab] = useState<Tab>(() => {
-    try { return TABS.find(id => id === localStorage.getItem(TAB_KEY)) ?? 'world' } catch { return 'world' }
-  })
+  const [tab, setTab] = useStoredSubTab<Tab>('ga-atmosphere-subtab', 'world', TABS)
   const [visited, setVisited] = useState<ReadonlySet<Tab>>(() => new Set([tab]))
   useEffect(() => {
     let live = true
@@ -51,8 +49,7 @@ export function AtmosphereSetup({ values, loaded, refusal, onChange, onReset }: 
   const show = useCallback((next: Tab) => {
     setTab(next)
     setVisited(old => new Set(old).add(next))
-    try { localStorage.setItem(TAB_KEY, next) } catch { /* Storage can be disabled. */ }
-  }, [])
+  }, [setTab])
   // A refused save that names a zone leads to it; one about the world leaves the tab alone.
   const zoneRefused = cat !== null && refusedZones(cat, refusal, zones.map(zone => (isObj(zone) ? zone : {}))).at.length > 0
   const backdropRefused = refusedBackdrop(refusal) !== null
@@ -77,12 +74,10 @@ export function AtmosphereSetup({ values, loaded, refusal, onChange, onReset }: 
     else onChange(SECTIONS_PATH, got.values)
   }
   const store = (next: Obj) => onChange(PATH, setAt(values, PATH, next))
-  const tabs: Array<[Tab, string]> = [['world', t('World')], ['zones', `${t('Zones')} (${zones.length})`], ['backdrop', t('Backdrop')]]
+  const tabs: Array<SubTab<Tab>> = [{ id: 'world', label: t('World') }, { id: 'zones', label: `${t('Zones')} (${zones.length})` },
+    { id: 'backdrop', label: t('Backdrop') }]
   return <>
-    <nav className="ga-subtabs" aria-label={t('Atmosphere')}>
-      {tabs.map(([id, label]) => <button type="button" key={id} aria-pressed={tab === id}
-        className={`ga-btn ga-btn-sm${tab === id ? ' ga-btn-primary' : ''}`} onClick={() => show(id)}>{label}</button>)}
-    </nav>
+    <SubTabs label={t('Atmosphere')} tabs={tabs} value={tab} onChange={show} />
     {visited.has('world') && <div hidden={tab !== 'world'}><div className="ga-form">
       <p className="ga-hint">{t('How the 3D world looks — pure optics: the game clock, schedules and prompts keep the real time. Changes are saved with Save at the top.')}</p>
       <p className="ga-hint">{t('Preview: the native client shows a saved change with its next world poll (about 3 seconds). Offline before/after pictures: dump the world with native/tools/dump_payloads.py and run the client with --offline=DIR --shot=OUT (sets -no-atmosphere and -no-bloom for comparison; with weather also -no-rain and -dry).')}</p>

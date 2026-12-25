@@ -49,7 +49,7 @@
  *   DELETE /assets/animation-clips/{library}/{rel}
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ConfirmDialog } from '@anima/player-ui'
+import { ConfirmDialog, SubTabs, type SubTab } from '@anima/player-ui'
 import { bendLimitsOf, clipHeightGroup, ALIGN_TURN_DEG_DEFAULT, type ClipHeightOffsetsCm } from '@anima/scene-render'
 import { targetWordOf } from './contactWords'
 import { BendLimitsEditor, ContactRelations, RootAngleEditor } from './ContactRelations'
@@ -1444,10 +1444,10 @@ export function ClipLibrary({
   const dialLabel = (text: string) => <span style={DIAL_LABEL} title={text}>{text}</span>
   // A165: the column's tabs — a solo clip has only its own dials; a pair/group adds partner, contacts, bend, check.
   const multi = isPairTarget || isGroupTarget
-  const alignTabs: [AlignTab, string][] = [['clip', t('Clip')],
-    ...(multi ? [['partner', t('Roles')], ['contacts', t('Contacts')],
-      ['bend', t('Bend & root angle')], ['check', t('Check')]] as [AlignTab, string][] : [])]
-  const shownAlignTab: AlignTab = alignTabs.some(([id]) => id === alignTab) ? alignTab : 'clip'
+  const alignTabs: SubTab<AlignTab>[] = [{ id: 'clip', label: t('Clip') },
+    ...(multi ? [{ id: 'partner', label: t('Roles') }, { id: 'contacts', label: t('Contacts') },
+      { id: 'bend', label: t('Bend & root angle') }, { id: 'check', label: t('Check') }] as SubTab<AlignTab>[] : [])]
+  const shownAlignTab: AlignTab = alignTabs.some(({ id }) => id === alignTab) ? alignTab : 'clip'
   // The 3D view and the column fit the window, so the view stays in sight while a dial moves (A165).
   const previewH = Math.max(300, Math.min(600, viewH - PAGE_CHROME_PX))
   const colMaxH = Math.max(320, viewH - COL_TOP_PX)
@@ -1624,21 +1624,13 @@ export function ClipLibrary({
               <div className="ga-form-hint" style={{ color: 'var(--danger, #f85149)', margin: 0 }}>{error}</div>
             ) : null}
 
-            <nav className="ga-subtabs" style={{ display: 'flex', gap: 4 }}>
-              {([
-                ['places', t('Places')],
-                ['clip', t('Clip')],
-                ['files', `${t('Files')} (${fileCount})`],
-                ['used', `${t('Used by')} (${usedCount})`],
-              ] as const).map(([id, label]) => (
-                <button key={id} type="button" data-testid={`inner-tab-${id}`}
-                  className={`ga-btn ga-btn-sm${innerTab === id ? ' ga-btn-primary' : ''}`}
-                  aria-pressed={innerTab === id}
-                  onClick={() => { setInnerTab(id); if (id !== 'places') setPlaceReadout(null) }}>
-                  {label}
-                </button>
-              ))}
-            </nav>
+            <SubTabs<InnerTab> value={innerTab} onChange={(id) => { setInnerTab(id); if (id !== 'places') setPlaceReadout(null) }}
+              tabs={[
+                { id: 'places', label: t('Places') },
+                { id: 'clip', label: t('Clip') },
+                { id: 'files', label: `${t('Files')} (${fileCount})` },
+                { id: 'used', label: `${t('Used by')} (${usedCount})` },
+              ]} />
 
             {row.missing ? (
               <div className="ga-form-hint" style={{ color: 'var(--warn, #d29922)' }}>
@@ -1725,14 +1717,7 @@ export function ClipLibrary({
                       {unsaved ? t('draft — the viewer shows it live') : t('saved state')}
                     </span>
                   </div>
-                  <nav className="ga-subtabs" data-testid="align-tabs" style={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-                    {alignTabs.map(([id, label]) => (
-                      <button key={id} type="button" data-testid={`align-tab-${id}`}
-                        className={`ga-btn ga-btn-sm${alignTab === id ? ' ga-btn-primary' : ''}`}
-                        aria-pressed={alignTab === id}
-                        onClick={() => setAlignTab(id)}>{label}</button>
-                    ))}
-                  </nav>
+                  <SubTabs inline value={shownAlignTab} onChange={setAlignTab} tabs={alignTabs} />
                   {shownAlignTab === 'clip' ? (<>
                   <div style={COL_HEAD}>{t('Rotation')}</div>
                   <SliderInput label={dialLabel(t('Turn'))} unit="°"

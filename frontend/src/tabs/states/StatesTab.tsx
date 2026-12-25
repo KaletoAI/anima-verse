@@ -1,9 +1,10 @@
 import { ValuesPane } from './ValuesPane'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
+import { useStoredSubTab } from '../../lib/useStoredSubTab'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { Field } from '@anima/player-ui'
+import { Field, SubTabs } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
@@ -117,22 +118,10 @@ const OVERRIDE = 'world override'
 export function StatesTab() {
   const { t } = useI18n()
   const { scope, guard, dialog } = useUnsavedScope()
-  const [subtab, setSubtab] = useState(() => {
-    try { return localStorage.getItem('ga-states-subtab') === 'values' ? 'values' : 'states' }
-    catch { return 'states' }
-  })
+  const [subtab, setSubtab] = useStoredSubTab<'states' | 'values'>('ga-states-subtab', 'states', ['states', 'values'])
   return <>
-    <nav className="ga-subtabs" aria-label={t('States')}>
-      {(['states', 'values'] as const).map(id => <button type="button" key={id}
-        className={`ga-btn ga-btn-sm${subtab === id ? ' ga-btn-primary' : ''}`}
-        aria-pressed={subtab === id} onClick={() => {
-          if (id === subtab) return
-          guard(() => {
-            setSubtab(id)
-            try { localStorage.setItem('ga-states-subtab', id) } catch { /* Storage can be disabled. */ }
-          })
-        }}>{id === 'states' ? t('States') : t('Values')}</button>)}
-    </nav>
+    <SubTabs label={t('States')} value={subtab} onChange={(id) => guard(() => setSubtab(id))}
+      tabs={[{ id: 'states', label: t('States') }, { id: 'values', label: t('Values') }]} />
     <UnsavedScopeProvider scope={scope}>{subtab === 'values' ? <ValuesPane /> : <StatesPane />}</UnsavedScopeProvider>
     {dialog}
   </>

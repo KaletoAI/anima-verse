@@ -19,6 +19,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useI18n } from './I18nProvider'
 import { ApiError, apiGet, apiPost } from './api'
+import { SubTabs } from './SubTabs'
 import { TemplateTab } from './character/TemplateTab'
 import { BodyEditor } from './character/BodyEditor'
 import { type DynamicData } from './character/TemplateField'
@@ -334,18 +335,7 @@ export function AvatarSettingsPanel({ avatar }: { avatar: string }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <nav className="ga-subtabs" style={{ flex: '0 0 auto' }}>
-        {tabs.map((tb) => (
-          <button
-            key={tb.id}
-            type="button"
-            className={`ga-btn ga-btn-sm${sub === tb.id ? ' ga-btn-primary' : ''}`}
-            onClick={() => setSub(tb.id)}
-          >
-            {t(tb.label)}
-          </button>
-        ))}
-      </nav>
+      <SubTabs value={sub} onChange={setSub} tabs={tabs.map((tb) => ({ id: tb.id, label: t(tb.label) }))} />
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', paddingTop: 8 }}>
         {expressionSets.error && <div role="alert">
           {expressionSets.error}

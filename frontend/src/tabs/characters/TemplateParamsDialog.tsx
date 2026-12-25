@@ -30,7 +30,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { thumbUrl, thumbWidth } from '@anima/player-ui'
+import { SubTabs, thumbUrl, thumbWidth } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut, apiUpload } from '../../lib/api'
@@ -443,17 +443,12 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
         <div className="ga-modal-header" style={{ gap: 12, flexWrap: 'wrap' }}>
           <h3 style={{ margin: 0 }}>{title}</h3>
           {data && draft ? (
-            <nav className="ga-subtabs" aria-label={t('Template sections')} style={{ display: 'flex', gap: 4 }}>
-              {tabs.map((tb) => (
-                <button key={tb.id} type="button" aria-pressed={tab === tb.id} data-template-tab={tb.id}
-                  className={`ga-btn ga-btn-sm${tab === tb.id ? ' ga-btn-primary' : ''}`} title={tb.tip}
-                  onClick={() => setTab(tb.id)} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span className={`ga-model3d-status-dot ga-model3d-status-${tb.light}`}
-                    style={{ width: 8, height: 8, flex: '0 0 8px', boxShadow: '0 0 0 1px rgba(255,255,255,0.55)', ...(tb.light === 'blue' ? { background: 'var(--accent, #6aa9ff)' } : {}) }} />
-                  {tb.label}
-                </button>
-              ))}
-            </nav>
+            <SubTabs inline label={t('Template sections')} value={tab} onChange={setTab}
+              tabs={tabs.map((tb) => ({ id: tb.id, title: tb.tip, label: <>
+                <span className={`ga-model3d-status-dot ga-model3d-status-${tb.light}`}
+                  style={{ width: 8, height: 8, flex: '0 0 8px', boxShadow: '0 0 0 1px rgba(255,255,255,0.55)', ...(tb.light === 'blue' ? { background: 'var(--accent, #6aa9ff)' } : {}) }} />
+                {tb.label}
+              </> }))} />
           ) : null}
         </div>
         <div className="ga-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, flex: 1, minHeight: 0 }}>
