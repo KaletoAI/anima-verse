@@ -295,6 +295,7 @@ public sealed partial class WeatherLayer : Node3D
     // ---- the dry mask ----
     private void Scan(WorldBuilder b, Vector3 focus)
     {
+        using var hitch = AnimaNative.Ui.HitchLog.Time("WeatherLayer.Scan");
         var mask = new DryMask(focus.X, focus.Z);
         var footprints = new Dictionary<ulong, (Transform3D, (double, double)[]?, double)>();
         void Footprint(Node3D node)

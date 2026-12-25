@@ -121,6 +121,7 @@ public sealed partial class WorldBuilder
     public void TickProps(double dt, Camera3D? camera, Vector3 focus, double night, Vector3? avatar = null, string avatarRoom = "", string groundRoom = "",
                           string? insideLoc = null, double motion = 0, bool embodied = false)
     {
+        using var hitch = AnimaNative.Ui.HitchLog.Time("WorldBuilder.TickProps");
         if (PropLights is { Visible: true } pool) pool.Tick(dt, focus, night, VisibleLightRooms(), ViewOf(camera));
         foreach (var slot in _slots.Values)
         {

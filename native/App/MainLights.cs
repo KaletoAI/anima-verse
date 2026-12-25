@@ -251,6 +251,7 @@ public partial class Main : Node3D
     private void TickLights(double delta)
     {
         if (_builder is null || _camera is null) return;
+        using var hitch = Ui.HitchLog.Time("Main.TickLights");
         var focus = Embodied && AvatarFigure() is { } avatar ? avatar.GlobalPosition : _camera.Target;
         var map = _figures?.LatestMap ?? _builder.FirstMap;
         string room = Embodied ? _playerSteering?.RoomId ?? "" : map is { } m ? AvatarRoomOf(m) : "";

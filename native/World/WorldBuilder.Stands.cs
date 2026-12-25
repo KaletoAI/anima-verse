@@ -25,6 +25,7 @@ public sealed partial class WorldBuilder
     public void DeriveStands(LocationSlot slot)
     {
         if (slot.Scene is not { } scene) return;
+        using var hitch = AnimaNative.Ui.HitchLog.Time("WorldBuilder.DeriveStands");
         var st = slot.Stands;
         var g = slot.Group.Position;
         st.Frame = new TileFrame(new Overview.Vec3(g.X, g.Y, g.Z), slot.Group.Rotation.Y);

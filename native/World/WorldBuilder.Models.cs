@@ -58,6 +58,7 @@ public sealed partial class WorldBuilder
     /// </summary>
     public ModelTickResult TickModels(Vector3 camera)
     {
+        using var hitch = AnimaNative.Ui.HitchLog.Time("WorldBuilder.TickModels");
         var result = new ModelTickResult();
         bool heightMoved = Height is not null && Height.Revision != _heightRevision;
         if (heightMoved) { _heightRevision = Height!.Revision; WorldProps?.Redrape(); Viaducts?.Redrape(); }

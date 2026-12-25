@@ -321,7 +321,10 @@ C# continuations with their three costliest names, viewport render CPU/GPU,
 scale and focus. Godot drains its C# continuation queue after rendering, outside
 the node probes: this time also remains in `rest`. Signal awaiters run inline
 at their signal site, in the enclosing phase or `rest`. These attributions can
-overlap; `rest` is logged without interpretation. Frame length is the wall
+overlap; `rest` is logged without interpretation. Named steps inside each other are
+all listed (`Main._Process` holds `WorldBuilder.TickView` with `LocationFade`, `Storeys.Apply`,
+`WorldBuilder.TickModels` and `model mounts`, then `Main.TickLights` with `WorldBuilder.TickProps` and
+`WeatherLayer.Scan`; `WorldBuilder.DeriveStands` belongs to a mount or a tier swap). Frame length is the wall
 interval between successive first probes, including waits and the scheduler.
 The 60 s summary covers hitch frames only: medians of frame/process/continuations/
 render CPU/GPU and the most frequent top step names (each name once per hitch).

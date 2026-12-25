@@ -1009,30 +1009,35 @@ public sealed partial class WorldBuilder
         using var hitch = AnimaNative.Ui.HitchLog.Time("WorldBuilder.TickView");
         LocationSlot? open = null;
         LocationSlot? basement = null;
-        foreach (var slot in _slots.Values)
-        {
-            if (!GodotObject.IsInstanceValid(slot.Group)) continue;
-            if (slot.Openable)
+        // One mark over all locations each: a mark below 2 ms is not kept, and many small ones make a hitch too.
+        using (AnimaNative.Ui.HitchLog.Time("LocationFade"))
+            foreach (var slot in _slots.Values)
             {
+                if (!slot.Openable || !GodotObject.IsInstanceValid(slot.Group)) continue;
                 slot.Fade.Step(dt, slot.Open);
                 if (slot.Open && slot.Fade.Fade > 0.4) open = slot;
                 // The ground opens over a basement only while a storey below ground is the displayed one.
                 if (StoreyView.BasementOpen(slot.Storeys.HasBasement, slot.Fade.Fade, slot.LevelFilter)) basement = slot;
             }
-            // applyLevelDisplay / applyWallCulling (openable, fade > 0.03), applyRoomVisibility and the door marks (all).
-            slot.Storeys.Apply(slot.LevelFilter, slot.Openable ? slot.Fade.Fade : 0, slot.Openable, slot.Fade);
-            slot.Items?.SyncVisibility();
-        }
+        using (AnimaNative.Ui.HitchLog.Time("Storeys.Apply"))
+            foreach (var slot in _slots.Values)
+            {
+                if (!GodotObject.IsInstanceValid(slot.Group)) continue;
+                // applyLevelDisplay / applyWallCulling (openable, fade > 0.03), applyRoomVisibility and the door marks (all).
+                slot.Storeys.Apply(slot.LevelFilter, slot.Openable ? slot.Fade.Fade : 0, slot.Openable, slot.Fade);
+                slot.Items?.SyncVisibility();
+            }
         Ground?.SetHole(basement is null ? null : BasementHoleOf(basement, camera));
         var cam = new Scatter.P2(camera.X, camera.Z);
-        foreach (var slot in _slots.Values)
-        {
-            if (!GodotObject.IsInstanceValid(slot.Group)) continue;
-            bool hide = open is not null && SceneView.NeighbourOccludes(cam,
-                new Scatter.P2(open.Group.Position.X, open.Group.Position.Z),
-                new Neighbour(slot.Group.Position.X, slot.Group.Position.Z, slot.Width, slot.Height), slot == open);
-            slot.Fade.StepOcclusion(slot.Group, hide, dt);
-        }
+        using (AnimaNative.Ui.HitchLog.Time("LocationFade"))
+            foreach (var slot in _slots.Values)
+            {
+                if (!GodotObject.IsInstanceValid(slot.Group)) continue;
+                bool hide = open is not null && SceneView.NeighbourOccludes(cam,
+                    new Scatter.P2(open.Group.Position.X, open.Group.Position.Z),
+                    new Neighbour(slot.Group.Position.X, slot.Group.Position.Z, slot.Width, slot.Height), slot == open);
+                slot.Fade.StepOcclusion(slot.Group, hide, dt);
+            }
         _residencyTimers?.Pump();
         StepModelClock(dt, camera);
         using (AnimaNative.Ui.HitchLog.Time("model mounts")) _models?.Mounts.Pump();

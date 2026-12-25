@@ -25,6 +25,10 @@ namespace AnimaNative.Check;
 /// of two distant locations. R15 switches the frame budget of the mounts on (<see cref="MountQueue"/>, as MainWorld does
 /// after the boot): held-detail needs two turns, one to generate its lamp's GLB and one to place it (its template was freed
 /// with the other world, so it is a new load); without a pumped frame neither happens, with TickView the location gets ready.
+/// Directly after that TickView, before the engine's next frame, the granted load has generated its model: what a turn starts
+/// runs inside the pump that measures it.
+/// R17 on a clock that moves 3 ms with every reading, one TickView with the once-a-second model pass and one DeriveStands leave a
+/// hitch mark for each of their steps.
 /// R16 frees the templates while such a mount waits for its turn: it drains without leaving a node. R14 removes the placement fixture's stool/cot and therefore their sit/lie spots.
 /// Expected order is checked per id, because the two independent queue slots may interleave their commits.
 /// </summary>
@@ -160,7 +164,7 @@ public static class ResidencyCheck
             await Shutdown(host, fixtures);
             await Budget(host, fixtures, shutdown: false);
             await Budget(host, fixtures, shutdown: true);
-            return "residency R1-R16 ok (order, pins, hysteresis, rollback, ownership, reveal epoch, storey/close rebuild, shutdown, mount budget)";
+            return "residency R1-R17 ok (order, pins, hysteresis, rollback, ownership, reveal epoch, storey/close rebuild, shutdown, mount budget)";
         }
         finally { builder.StopResidency(); await builder.WhenResidencyIdle(); builder.Models?.FreeAll(); world.Free(); }
     }
@@ -213,11 +217,37 @@ public static class ResidencyCheck
                     && !builder.Slots.ContainsKey("held-detail"));
                 return;
             }
+            builder.TickView(0, new Vector3(0, 10, 10));
+            Need("R15 the granted load has gone on within the frame's pump", builder.Models.Loaded == loaded + 1);
             await Wait(host, () => { builder.TickView(0, new Vector3(0, 10, 10)); return reveal.IsCompleted; });
             Need("R15 the frames mount it", builder.Slots["held-detail"].Ready && builder.Models.Loaded == loaded + 1
                 && builder.Slots["held-detail"].Placements.Single().Node is not null && mounts.Waiting == 0);
+            Marks(host.GetViewport(), builder);
         }
         finally { builder.StopResidency(); builder.Models?.FreeAll(); if (GodotObject.IsInstanceValid(world)) world.Free(); }
+    }
+
+    private static void Marks(Viewport viewport, WorldBuilder builder)
+    {
+        double now = 0;
+        string line = "";
+        string Hitch(Action step)
+        {
+            AnimaNative.Ui.HitchLog.Init(viewport, () => now += 3, () => (0, 0));
+            AnimaNative.Ui.HitchLog.Armed = true;
+            step();
+            AnimaNative.Ui.HitchLog.EndFrame(100, l => line = l);
+            return line;
+        }
+        try
+        {
+            var view = Hitch(() => builder.TickView(1.1, new Vector3(0, 10, 10)));
+            Need("R17 the steps of TickView are marked: " + view, new[] { "WorldBuilder.TickView ", "LocationFade ", "Storeys.Apply ",
+                "WorldBuilder.TickModels ", "model mounts " }.All(m => view.Contains(m)));
+            var stands = Hitch(() => builder.DeriveStands(builder.Slots["held-detail"]));
+            Need("R17 DeriveStands is marked: " + stands, stands.Contains("WorldBuilder.DeriveStands "));
+        }
+        finally { AnimaNative.Ui.HitchLog.Init(viewport); }
     }
 
     private static async Task Shutdown(Node3D host, string fixtures)
