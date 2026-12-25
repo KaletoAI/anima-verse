@@ -5,7 +5,7 @@ consumes.  Every decision lives in ``app/core/improvements`` — the engine owns
 the gates and the order, the store owns the rows, the registry owns the types.
 This module never names an improvement type.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -42,8 +42,9 @@ class OrderBody(BaseModel):
 
 
 class SettingsBody(BaseModel):
-    enabled: bool
-    idle_minutes: int
+    """A value that is not sent stays as it is."""
+    enabled: Optional[bool] = None
+    idle_minutes: Optional[int] = None
 
 
 # ---------------------------------------------------------------------------

@@ -72,9 +72,9 @@ export function setOrder(ids: string[]): Promise<unknown> {
   return apiPatch('/improvements/order', { ids })
 }
 
-export function saveSettings(enabled: boolean, idleMinutes: number): Promise<Settings> {
-  return apiPut<Settings>('/improvements/settings',
-    { enabled, idle_minutes: idleMinutes })
+/** Only what is sent changes: the switch leaves the minutes alone, and the minutes never switch the engine. */
+export function saveSettings(change: Partial<Settings>): Promise<Settings> {
+  return apiPut<Settings>('/improvements/settings', change)
 }
 
 export function clearFinished(): Promise<{ removed: number }> {

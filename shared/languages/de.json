@@ -8298,6 +8298,7 @@
     "Not saved": "Nicht gespeichert",
     "The size of a version must be above 0 and at most 100 m.": "Die Größe einer Version muss über 0 und höchstens 100 m sein.",
     "Save first: the prompt of a new version takes the saved text.": "Erst speichern: Der Prompt einer neuen Version nimmt den gespeicherten Text.",
+    "Idle minutes must be a whole number": "Die Ruhe-Minuten müssen eine ganze Zahl sein",
     "Not everything was saved — the rest is still marked as unsaved": "Nicht alles wurde gespeichert — der Rest ist weiter als ungespeichert markiert",
     "Transition (m)": "Übergang (m)",
     "no own values": "keine eigenen Werte",

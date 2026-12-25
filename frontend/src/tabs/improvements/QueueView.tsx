@@ -10,18 +10,19 @@
  * entries still owe, so what the idle engine is about to spend is on screen
  * before it spends it.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useToast } from '../../lib/Toast'
+import { useRecordDraft } from '../../lib/useDraft'
 import { usePoll } from '@anima/player-ui'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { FilterChipRow } from '../../components/FilterChipRow'
 import { clockSettings, formatDateTime, formatTime,
   useClockSettings } from '../../lib/clockFormat'
 import { fetchQueue, fetchStatus, fetchTypes, saveSettings } from './api'
 import { STEP_STATUS_LABELS, hubJobsText, stepStatus } from './types'
 import type {
-  EngineStatus, ImprovementType, QueueSnapshot, Settings,
+  EngineStatus, ImprovementType, QueueSnapshot,
 } from './types'
 
 const POLL_INTERVAL_MS = 5000
@@ -70,6 +71,33 @@ function clockDateTime(iso: string | null | undefined): string {
   return formatDateTime(iso, clockSettings(), { dateStyle: 'short' })
 }
 
+/** How long nobody may have used the game before the engine starts: a stored value with its own Save, which leaves the
+ *  switch beside it alone. */
+function IdleMinutes({ status, onSaved }: { status: EngineStatus; onSaved: () => void }) {
+  const { t } = useI18n()
+  const stored = useMemo(() => ({ minutes: String(status.idle_minutes) }), [status])
+  const { draft, set, dirty, saving, save, discard } = useRecordDraft({
+    id: 'idle-minutes', stored,
+    save: async ({ minutes }) => {
+      const wanted = Number(minutes)
+      if (!minutes?.trim() || !Number.isInteger(wanted)) throw new Error(t('Idle minutes must be a whole number'))
+      await saveSettings({ idle_minutes: wanted })
+      return {}
+    },
+  })
+  return (
+    <>
+      <label className="ga-imp-idle">
+        {t('Idle minutes')}
+        <input type="number" min={1} max={1440} className="ga-input" value={draft.minutes} disabled={saving}
+          onChange={(e) => set({ minutes: e.target.value })} />
+      </label>
+      <DetailToolbar inline dirty={dirty} saving={saving} onDiscard={discard}
+        onSave={() => { void save().then(onSaved) }} />
+    </>
+  )
+}
+
 export function QueueView() {
   // Subscribe to the shared clock settings so the stamps above re-render
   // once the server-configured format and timezone arrive.
@@ -78,29 +106,8 @@ export function QueueView() {
   const { toast } = useToast()
   const [types, setTypes] = useState<ImprovementType[]>([])
   const [entryFilter, setEntryFilter] = useState('')
-  const [idleInput, setIdleInput] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [editingIdle, setEditingIdle] = useState(false)
-
-  /**
-   * The client's ONE source of truth for the two settings. The polled status
-   * only SEEDS it: afterwards it changes on a PUT answer, and on a poll only
-   * while nothing is in flight and the user is not typing. Two controls used to
-   * read `status` independently, so a blur (idle minutes) plus a click (engine)
-   * one second apart each sent the other's five-second-old value and the last
-   * PUT to land undid the first one.
-   */
-  const [settings, setSettings] = useState<Settings | null>(null)
-  /** The same value readable SYNCHRONOUSLY — a handler must not wait for a render. */
-  const settingsRef = useRef<Settings | null>(null)
-  /** One PUT at a time; a commit made during a save waits here and replaces it. */
-  const savingRef = useRef(false)
-  const pendingRef = useRef<Settings | null>(null)
-
-  const applySettings = useCallback((next: Settings) => {
-    settingsRef.current = next
-    setSettings(next)
-  }, [])
+  /** What the switch was set to, while its request runs. */
+  const [switchedTo, setSwitchedTo] = useState<boolean | null>(null)
 
   const { data: snapshot, error: queueError, refresh: refreshQueue } =
     usePoll<QueueSnapshot>('improvements-queue', fetchQueue,
@@ -115,27 +122,6 @@ export function QueueView() {
   useEffect(() => {
     fetchTypes().then(setTypes).catch(() => setTypes([]))
   }, [])
-
-  // The field follows the server until the user types into it — the poll would
-  // otherwise overwrite half-entered digits every five seconds.
-  const serverIdle = status ? String(status.idle_minutes) : ''
-  useEffect(() => {
-    setIdleInput((current) => (current === '' ? serverIdle : current))
-  }, [serverIdle])
-
-  // Seed from the first status, and keep following the server afterwards — but
-  // never while our own PUT is in flight or the user is mid-edit, or the poll
-  // would hand back the very value the user just changed.
-  useEffect(() => {
-    if (!status) return
-    if (savingRef.current || editingIdle) return
-    const current = settingsRef.current
-    if (current && current.enabled === status.enabled
-      && current.idle_minutes === status.idle_minutes) return
-    applySettings({
-      enabled: status.enabled, idle_minutes: status.idle_minutes,
-    })
-  }, [applySettings, editingIdle, status])
 
   const typeLabel = useCallback((typeId: string) => {
     const found = types.find((x) => x.id === typeId)
@@ -164,66 +150,18 @@ export function QueueView() {
     ? queue.filter((row) => row.improvement_id === entryFilter)
     : queue
 
-  /**
-   * Takes the FULL pair, applies it locally before awaiting anything (so the
-   * next handler in the same blur+click pair already reads the new value) and
-   * sends exactly one PUT at a time.
-   */
-  const commitSettings = useCallback(async (next: Settings) => {
-    applySettings(next)
-    if (savingRef.current) {
-      pendingRef.current = next
-      return
-    }
-    savingRef.current = true
-    setSaving(true)
+  const switchEngine = useCallback(async (enabled: boolean) => {
+    setSwitchedTo(enabled)
     try {
-      let send: Settings | null = next
-      while (send) {
-        const stored = await saveSettings(send.enabled, send.idle_minutes)
-        // The stored answer wins over the optimistic value — unless another
-        // commit came in meanwhile, which is sent next and wins in turn.
-        send = pendingRef.current
-        pendingRef.current = null
-        if (!send) {
-          applySettings({
-            enabled: stored.enabled, idle_minutes: stored.idle_minutes,
-          })
-          setIdleInput(String(stored.idle_minutes))
-        }
-      }
+      await saveSettings({ enabled })
       await refreshStatus()
       await refreshQueue()
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     } finally {
-      pendingRef.current = null
-      savingRef.current = false
-      setSaving(false)
+      setSwitchedTo(null)
     }
-  }, [applySettings, refreshQueue, refreshStatus, t, toast])
-
-  const toggleEngine = useCallback(() => {
-    const current = settingsRef.current
-    if (!current) return
-    commitSettings({ ...current, enabled: !current.enabled })
-  }, [commitSettings])
-
-  const commitIdle = useCallback(() => {
-    setEditingIdle(false)
-    const current = settingsRef.current
-    if (!current) return
-    const minutes = parseInt(idleInput, 10)
-    if (!Number.isFinite(minutes) || minutes === current.idle_minutes) {
-      setIdleInput(String(current.idle_minutes))
-      return
-    }
-    commitSettings({ ...current, idle_minutes: minutes })
-  }, [commitSettings, idleInput])
-
-  const onIdleKey = useCallback((e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') e.currentTarget.blur()
-  }, [])
+  }, [refreshQueue, refreshStatus, t, toast])
 
   // A failing feed must not leave the tab on "Loading…" forever — the poll
   // hub keeps retrying, so the message says what is wrong and stays put.
@@ -254,11 +192,6 @@ export function QueueView() {
     }
   })()
 
-  // Until the seeding effect has run once, the freshly polled status IS the
-  // local state — the switch is never rendered without a value.
-  const shown: Settings = settings
-    ?? { enabled: status.enabled, idle_minutes: status.idle_minutes }
-
   const estimateHours = status.estimate_s
     ? (status.estimate_s / 3600).toFixed(1)
     : ''
@@ -271,24 +204,14 @@ export function QueueView() {
         <div className="ga-imp-error">{t('Error')}: {errorText(pollError)}</div>
       ) : null}
       <div className="ga-imp-head">
-        {/* A switch, not a state-labelled button: the old label read as a
-            status ("Engine off") and nobody clicked it. It stays clickable
-            while a save runs — the reported flow is "type minutes → click the
-            switch", where the blur's save is still in flight and a disabled
-            checkbox would swallow the click; `commitSettings` queues it. */}
+        {/* A switch for something that is running, so it acts at once — not a state-labelled button: the old label
+            read as a status ("Engine off") and nobody clicked it. */}
         <label className="ga-imp-switch">
-          <input type="checkbox" checked={shown.enabled}
-            onChange={toggleEngine} />
+          <input type="checkbox" checked={switchedTo ?? status.enabled} disabled={switchedTo !== null}
+            onChange={(e) => { void switchEngine(e.target.checked) }} />
           {' '}{t('Engine')}
         </label>
-        <label className="ga-imp-idle">
-          {t('Idle minutes')}
-          <input type="number" min={1} max={1440} className="ga-input"
-            value={idleInput} disabled={saving}
-            onFocus={() => setEditingIdle(true)}
-            onChange={(e) => setIdleInput(e.target.value)}
-            onBlur={commitIdle} onKeyDown={onIdleKey} />
-        </label>
+        <IdleMinutes status={status} onSaved={() => { void refreshStatus() }} />
         <span className="ga-form-hint">
           {t('Idle since')} {mmss(status.idle_seconds)} · {gate}
         </span>

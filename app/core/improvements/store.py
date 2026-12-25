@@ -453,9 +453,12 @@ def get_settings() -> Dict[str, Any]:
     }
 
 
-def set_settings(enabled: bool, idle_minutes: int) -> None:
-    set_world_setting(SETTING_ENABLED, "1" if enabled else "0")
-    set_world_setting(SETTING_IDLE_MINUTES, str(_clamp_idle(idle_minutes)))
+def set_settings(enabled: Optional[bool], idle_minutes: Optional[int]) -> None:
+    """Store the switch and the idle minutes; None leaves a value as it is."""
+    if enabled is not None:
+        set_world_setting(SETTING_ENABLED, "1" if enabled else "0")
+    if idle_minutes is not None:
+        set_world_setting(SETTING_IDLE_MINUTES, str(_clamp_idle(idle_minutes)))
 
 
 def _clamp_idle(minutes: int) -> int:

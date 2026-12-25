@@ -53,7 +53,9 @@ recorded from a run.  A mini FastAPI app carries only this router, and
   9. ``GET /improvements/status`` is the panel head: the settings, the gate
      reason and the pending total.  With the engine off the reason is
      "disabled".  ``PUT /improvements/settings`` writes both values and answers
-     with what was STORED, so idle_minutes 0 comes back clamped to 1.
+     with what was STORED, so idle_minutes 0 comes back clamped to 1.  What is
+     not sent stays: after (on, 1) the minutes alone give (on, 30), the switch
+     alone (off, 30).
 
  10. Unknown ids are 404 on every id-addressed endpoint, and an unknown type is
      400 on create — the tab must never see a 500 for either.
@@ -381,6 +383,13 @@ check("settings answer with what was STORED, so 0 is clamped up",
       r.json(), {"enabled": True, "idle_minutes": 1})
 check("…and status agrees",
       client.get("/improvements/status").json()["idle_minutes"], 1)
+check("the minutes alone leave the switch",
+      client.put("/improvements/settings", json={"idle_minutes": 30}).json(),
+      {"enabled": True, "idle_minutes": 30})
+check("the switch alone leaves the minutes",
+      client.put("/improvements/settings", json={"enabled": False}).json(),
+      {"enabled": False, "idle_minutes": 30})
+client.put("/improvements/settings", json={"enabled": True, "idle_minutes": 1})
 
 # ── 10. unknown ids and types ────────────────────────────────────────────────
 print("\n10. unknown id → 404, unknown type → 400")
