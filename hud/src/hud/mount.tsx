@@ -80,6 +80,7 @@ export function mountHud(opts: { username: string; avatar: string; role: string 
   root = createRoot(host);
   // ToastProvider is mandatory: ScenePanel calls useToast() and throws on
   // mount without it.
+  // An error leaves by itself here: over the game nobody comes to close it.
   // LightboxProvider mounts the ONE host the package's `openLightbox`
   // singleton hands its item to — without it every call is silently a no-op
   // (ScenePanel opens chat images through it). It portals to document.body,
@@ -89,7 +90,7 @@ export function mountHud(opts: { username: string; avatar: string; role: string 
   // only an administrator may use is only offered to one.
   root.render(
     <I18nProvider>
-      <ToastProvider>
+      <ToastProvider errorMs={8000}>
         <LightboxProvider>
           <Hud avatar={opts.avatar} username={opts.username} role={opts.role} />
         </LightboxProvider>

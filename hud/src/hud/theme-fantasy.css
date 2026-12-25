@@ -414,6 +414,13 @@
   border-color: rgba(242, 205, 110, 0.6);
   color: var(--hud-gold);
 }
+/* What cannot be taken back must not look like the Cancel beside it. */
+#hud ~ .ga-modal-backdrop .ga-btn-danger,
+#hud ~ .ga-modal-backdrop .ga-btn-danger:hover:not(:disabled) {
+  border-color: #e05656;
+  background: rgba(224, 86, 86, 0.28);
+  color: #ffd9d9;
+}
 
 /* ---- Game menu: brass rails and pressed keys (E4-T4) ------------------
  * The section headings take the gold small-caps of the panel heads, so the

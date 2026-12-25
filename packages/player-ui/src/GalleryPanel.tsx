@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from './I18nProvider'
+import { ConfirmDialog } from './character/ConfirmDialog'
 import { apiGet, apiPost, apiDelete } from './api'
 import { usePoll } from './usePolling'
 import { Icon } from './icons'
@@ -106,12 +107,15 @@ export function GalleryPanel({ regenDialog }: GalleryPanelProps = {}) {
   const [selected, setSelected] = useState<string>('')
   const [data, setData] = useState<Gallery | null>(null)
   const [zoom, setZoom] = useState<Img | null>(null)
-  const [confirmDel, setConfirmDel] = useState(false)  // inline confirmation inside the detail box
+  /** What the open question would delete. */
+  const [asking, setAsking] = useState<'image' | 'animation' | null>(null)
   const [deleting, setDeleting] = useState(false)
+  /** Why it was not deleted; said in the question, a message at the edge would lie under the picture. */
+  const [refused, setRefused] = useState('')
 
   // Deleting is offered ONLY for the own gallery (server enforces the same
   // rule with 403). Optimistically remove from the list and close the detail
-  // box. confirmDel resets on image change.
+  // box.
   const deleteImage = async (img: Img) => {
     if (deleting || !selected) return
     setDeleting(true)
@@ -119,11 +123,9 @@ export function GalleryPanel({ regenDialog }: GalleryPanelProps = {}) {
       await apiDelete(`/play/gallery/${encodeURIComponent(selected)}/image/${encodeURIComponent(img.name)}`)
       setData((d) => (d ? { ...d, images: d.images.filter((i) => i.name !== img.name) } : d))
       setZoom(null)
-      setConfirmDel(false)
-    } catch { /* ignore – the poll fetches the real state */ } finally { setDeleting(false) }
+      setAsking(null)
+    } catch (e) { setRefused((e as Error).message) } finally { setDeleting(false) }
   }
-  // Drop the confirmation as soon as another image is opened/closed.
-  useEffect(() => { setConfirmDel(false) }, [zoom?.name])
 
   // Regenerate (own gallery only): detect characters, hand the prepared state
   // to the host's dialog through the `regenDialog` slot, post to the
@@ -167,13 +169,15 @@ export function GalleryPanel({ regenDialog }: GalleryPanelProps = {}) {
   }, [regenImg, selected])
 
   // Delete only the animation (video) of an image — the image stays.
-  const deleteAnimation = useCallback(async (img: Img) => {
-    if (!selected || !img.video) return
+  const deleteAnimation = async (img: Img) => {
+    if (deleting || !selected || !img.video) return
+    setDeleting(true)
     try {
       await apiDelete(`/characters/${encodeURIComponent(selected)}/images/${encodeURIComponent(img.name)}/animation`)
-    } catch { /* gallery poll picks up the result */ }
-    setZoom(null)
-  }, [selected])
+      setZoom(null)  // the gallery poll picks up the result
+      setAsking(null)
+    } catch (e) { setRefused((e as Error).message) } finally { setDeleting(false) }
+  }
 
   // Group images by creation time: fixed buckets first (Today → This month),
   // then month-year buckets newest-first, "Older" last. Mirrors the old UI.
@@ -218,9 +222,9 @@ export function GalleryPanel({ regenDialog }: GalleryPanelProps = {}) {
     })
   }, [flat])
 
-  // Arrow keys page, Escape closes — as long as the detail view is open.
+  // Arrow keys page, Escape closes — as long as the detail view is open and no question stands above it.
   useEffect(() => {
-    if (!zoom) return
+    if (!zoom || asking) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight') step(1)
       else if (e.key === 'ArrowLeft') step(-1)
@@ -228,7 +232,7 @@ export function GalleryPanel({ regenDialog }: GalleryPanelProps = {}) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [zoom, step])
+  }, [zoom, step, asking])
 
   // Load the set of galleries the avatar may browse (own + shared). Slow poll.
   const { data: galleriesData } = usePoll<{ avatar: string; galleries: GalleryRef[] }>(
@@ -367,7 +371,7 @@ export function GalleryPanel({ regenDialog }: GalleryPanelProps = {}) {
                     opacity: 0.7, display: 'inline-flex', alignItems: 'center', fontSize: '1em' }}>🔄</button>
               ) : null}
               {selected === self && zoom.video ? (
-                <button onClick={() => deleteAnimation(zoom)} title={t('Delete animation')} aria-label={t('Delete animation')}
+                <button onClick={() => { setRefused(''); setAsking('animation') }} title={t('Delete animation')} aria-label={t('Delete animation')}
                   style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer',
                     opacity: 0.7, display: 'inline-flex', alignItems: 'center', fontSize: '1em' }}>
                   <span style={{ position: 'relative', display: 'inline-block', lineHeight: 1 }}>
@@ -378,29 +382,13 @@ export function GalleryPanel({ regenDialog }: GalleryPanelProps = {}) {
                 </button>
               ) : null}
               {selected === self ? (
-                <button onClick={() => setConfirmDel(true)} title={t('Delete image')} aria-label={t('Delete image')}
+                <button onClick={() => { setRefused(''); setAsking('image') }} title={t('Delete image')} aria-label={t('Delete image')}
                   style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer',
                     opacity: 0.7, display: 'inline-flex', alignItems: 'center' }}>
                   <Icon name="trash" size={16} />
                 </button>
               ) : null}
             </div>
-            {confirmDel && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 6,
-                background: 'rgba(224,86,86,0.14)', border: '1px solid rgba(224,86,86,0.4)' }}>
-                <span style={{ flex: 1 }}>{t('Delete this image permanently?')}</span>
-                <button onClick={() => deleteImage(zoom)} disabled={deleting}
-                  style={{ border: '1px solid #e05656', background: '#e05656', color: '#fff',
-                    borderRadius: 6, padding: '3px 10px', cursor: 'pointer' }}>
-                  {deleting ? t('Deleting…') : t('Delete')}
-                </button>
-                <button onClick={() => setConfirmDel(false)}
-                  style={{ border: '1px solid var(--border,#30363d)', background: 'transparent', color: 'inherit',
-                    borderRadius: 6, padding: '3px 10px', cursor: 'pointer' }}>
-                  {t('Cancel')}
-                </button>
-              </div>
-            )}
             {selected === self && (
               <ShowPhotoButton filename={zoom.name} onShown={() => setZoom(null)} />
             )}
@@ -427,6 +415,13 @@ export function GalleryPanel({ regenDialog }: GalleryPanelProps = {}) {
         </div>,
         document.body,
       )}
+
+      <ConfirmDialog open={!!zoom && asking !== null} danger busy={deleting}
+        title={asking === 'animation' ? t('Delete animation') : t('Delete image')}
+        message={refused ? `${t('Error')}: ${refused}` : asking === 'animation' ? t('Delete this animation? The image stays.') : t('Delete this image permanently?')}
+        confirmLabel={deleting ? t('Deleting…') : t('Delete')}
+        onConfirm={() => { if (zoom) void (asking === 'animation' ? deleteAnimation(zoom) : deleteImage(zoom)) }}
+        onClose={() => setAsking(null)} />
 
       {regenImg && regenDialog?.({
         prompt: regenImg.info?.prompt || '',

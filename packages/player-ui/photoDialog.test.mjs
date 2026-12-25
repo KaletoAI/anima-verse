@@ -53,7 +53,7 @@ function findButton(node, text) {
   if (!node || typeof node !== 'object') return null;
   if (Array.isArray(node)) return node.map(child => findButton(child, text)).find(Boolean);
   if (node.type === 'button' && node.props.children === text) return node;
-  return findButton(node.props?.children, text);
+  return findButton(node.props?.children, text) || findButton(node.props?.footer, text);
 }
 let submitted;
 render({ referenceImageId: 'abc.jpg', referenceImageUrl: '/chat/me/upload-image/abc.jpg', onSubmit: payload => { submitted = payload; } });
@@ -86,7 +86,8 @@ function interactiveDialog(extra) {
   const previous = dispatcher.current;
   cursor = 0;
   dispatcher.current = hooks;
-  try { PlayerPhotoDialog({ ...props, ...extra, onSubmit: payload => { submitted = payload; } }); }
+  // Its frame is an element here, not executed: the controls are its children and its footer.
+  try { portal = PlayerPhotoDialog({ ...props, ...extra, onSubmit: payload => { submitted = payload; } }); }
   finally { dispatcher.current = previous; }
 }
 function findSecret(node) {
@@ -117,6 +118,8 @@ assert.match(resultMarkup, /Show in chat/);
 nodes.findLast(node => node.type === 'button' && node.props.children === 'Open gallery').props.onClick();
 assert.equal(opened, true);
 let posted;
+// apiPost announces every write to the window.
+globalThis.window = { dispatchEvent() {}, location: { href: 'http://localhost/?lang=en' } };
 globalThis.fetch = async (url, options) => {
   posted = { url, body: JSON.parse(options.body), credentials: options.credentials };
   return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json' } });

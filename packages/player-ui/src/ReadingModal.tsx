@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { apiPost } from './api'
 import { useI18n } from './I18nProvider'
+import { Modal } from './Modal'
 import { useToast } from './Toast'
 import { PlayerPhotoDialog, type BackendOptions } from './PlayerPhotoDialog'
 import type { ScenePhotoSubmit } from './ScenePanel'
@@ -53,7 +53,7 @@ const admittedImageJobs = new Map<string, QueuedImage>()
 const imageJobKey = (avatar: string, itemId: string, pageRef: string) =>
   JSON.stringify([avatar, itemId, pageRef])
 
-/** Shared by the 2D inventory and 3D HUD; escape transformed panel bounds. */
+/** The book over the game or the inventory. */
 export function ReadingModal({ itemId, onClose }: { itemId: string; onClose: () => void }) {
   const { t } = useI18n()
   const { toast } = useToast()
@@ -83,7 +83,6 @@ export function ReadingModal({ itemId, onClose }: { itemId: string; onClose: () 
   const imagePending = imageJob !== null && imageJob.page_ref === pageRef
   const regenerateButton = useRef<HTMLButtonElement>(null)
   const pageLocked = busy || imagePreparing || preparedImage !== null
-  const dialog = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
@@ -272,17 +271,10 @@ export function ReadingModal({ itemId, onClose }: { itemId: string; onClose: () 
     if (content.current) content.current.scrollTop = 0
   }, [reading?.index])
 
-  useEffect(() => {
-    const previous = document.activeElement
-    dialog.current?.focus()
-    return () => { if (previous instanceof HTMLElement) previous.focus() }
-  }, [])
-
   function closeImageDialog() {
     setPreparedImage(null)
     requestAnimationFrame(() => {
       if (regenerateButton.current && !regenerateButton.current.disabled) regenerateButton.current.focus()
-      else dialog.current?.focus()
     })
   }
 
@@ -434,123 +426,94 @@ export function ReadingModal({ itemId, onClose }: { itemId: string; onClose: () 
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
-      // The book's capture handler must not steal keys or focus from overlays.
+      // Leafing belongs to the book alone, not to a dialog or a picture above it.
       if (preparedImage || document.querySelector('.lb-overlay')?.contains(document.activeElement)) return
-      if (['Escape', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        if (event.key === 'Escape') close()
-        else if (!closed.current && !pageLocked && reading) {
-          const index = reading.index + (event.key === 'ArrowLeft' ? -1 : 1)
-          if (index >= 0 && index < reading.total) {
-            stopAudio()
-            pageRequestVersion.current += 1
-            setBusy(true)
-            setRequest({ index, opening: false })
-          }
-        }
-      }
-      if (event.key === 'Tab') {
-        const buttons = dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [role="button"][tabindex="0"]')
-        if (!buttons?.length) return
-        const first = buttons[0]
-        const last = buttons[buttons.length - 1]
-        if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) {
-          event.preventDefault()
-          last.focus()
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault()
-          first.focus()
-        }
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (closed.current || pageLocked || !reading) return
+      const index = reading.index + (event.key === 'ArrowLeft' ? -1 : 1)
+      if (index >= 0 && index < reading.total) {
+        stopAudio()
+        pageRequestVersion.current += 1
+        setBusy(true)
+        setRequest({ index, opening: false })
       }
     }
     window.addEventListener('keydown', keydown, true)
     return () => window.removeEventListener('keydown', keydown, true)
-  }, [pageLocked, preparedImage, reading, close, stopAudio])
+  }, [pageLocked, preparedImage, reading, stopAudio])
 
-  return createPortal(
+  return (
     <>
-    <div className="ga-modal-backdrop" onMouseDown={close}>
-      <style>{`
-        @keyframes reading-page-turn {
-          from { opacity: 0.4; transform: perspective(800px) rotateY(-5deg); }
-          to { opacity: 1; transform: perspective(800px) rotateY(0); }
-        }
-        .reading-page { animation: reading-page-turn 160ms ease-out; transform-origin: left center; }
-        @media (prefers-reduced-motion: reduce) { .reading-page { animation: none; } }
-      `}</style>
-      <div ref={dialog} className="ga-modal" role="dialog" aria-modal="true"
-        aria-label={reading?.item_name || t('Read')} tabIndex={-1}
+      <Modal title={reading?.item_name || t('Loading…')} label={reading?.item_name || t('Read')} onClose={close}
         style={{ maxWidth: 620, maxHeight: 'calc(100dvh - 48px)', minWidth: 0, minHeight: 0, overflow: 'hidden' }}
-        onMouseDown={(event) => event.stopPropagation()}>
-        <div className="ga-modal-header" style={{ flexShrink: 0, minWidth: 0, gap: 8 }}>
-          <span title={reading?.item_name}
-            style={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {reading?.item_name || t('Loading…')}
-          </span>
-          <button className="ga-modal-close" style={{ flexShrink: 0 }} aria-label={t('Close')} onClick={close}>×</button>
-        </div>
-        <div className="ga-modal-body" aria-busy={busy}
-          style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, minWidth: 0, overflow: 'hidden', gap: 16 }}>
-          {reading ? <>
-            {reading.page && reading.total > 0 && <div style={{ flexShrink: 0, minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
-                <h3 title={reading.page.heading}
-                  style={{ margin: 0, minWidth: 0, flex: '1 1 auto', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {reading.page.heading}
-                </h3>
-                {reading.can_speak && <button type="button" className="ga-btn"
-                  style={{ flexShrink: 0, padding: '2px 8px', lineHeight: 1.2 }}
-                  title={speakState === 'idle' ? t('Read aloud') : t('Stop reading aloud')}
-                  aria-label={speakState === 'idle' ? t('Read aloud') : t('Stop reading aloud')}
-                  aria-busy={speakState === 'loading'}
-                  onClick={() => { void toggleSpeak() }}>
-                  {speakState === 'playing' ? '⏹' : speakState === 'loading' ? '⏳' : '🔊'}
-                </button>}
-              </div>
-              {reading.page.date_label && <div style={{ marginTop: 4, color: 'var(--text-muted, #8b949e)', overflowWrap: 'anywhere' }}>
-                {reading.page.date_label}
-              </div>}
+        bodyStyle={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, minWidth: 0, overflow: 'hidden', gap: 16 }}>
+        {reading ? <>
+          {reading.page && reading.total > 0 && <div style={{ flexShrink: 0, minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
+              <h3 title={reading.page.heading}
+                style={{ margin: 0, minWidth: 0, flex: '1 1 auto', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {reading.page.heading}
+              </h3>
+              {reading.can_speak && <button type="button" className="ga-btn"
+                style={{ flexShrink: 0, padding: '2px 8px', lineHeight: 1.2 }}
+                title={speakState === 'idle' ? t('Read aloud') : t('Stop reading aloud')}
+                aria-label={speakState === 'idle' ? t('Read aloud') : t('Stop reading aloud')}
+                aria-busy={speakState === 'loading'}
+                onClick={() => { void toggleSpeak() }}>
+                {speakState === 'playing' ? '⏹' : speakState === 'loading' ? '⏳' : '🔊'}
+              </button>}
+            </div>
+            {reading.page.date_label && <div style={{ marginTop: 4, color: 'var(--text-muted, #8b949e)', overflowWrap: 'anywhere' }}>
+              {reading.page.date_label}
             </div>}
-            <div ref={content} key={reading.index} className="reading-page"
-              style={{ flex: '1 1 auto', minHeight: 0, minWidth: 0, overflowY: 'auto', overflowX: 'hidden', lineHeight: 1.6 }}>
-              {reading.total === 0 ? <p>{t('The pages are empty.')}</p> : reading.page && <>
-                {(reading.page.image || reading.page.image_regenerable) && <div style={{ position: 'relative', marginBottom: 16 }}>
-                  {reading.page.image ? <img src={reading.page.image} alt={reading.page.heading}
-                    {...enlarge({ src: reading.page.image, alt: reading.page.heading }, {
-                      display: 'block', width: '100%', maxWidth: '100%', height: 'auto',
-                    })} /> : <div aria-hidden="true" style={{ minHeight: 160, display: 'grid',
-                      placeItems: 'center', border: '1px dashed var(--border, #30363d)',
-                      borderRadius: 4, color: 'var(--text-muted, #8b949e)', fontSize: 32 }}>🖼</div>}
-                  {reading.page.image_regenerable && <button ref={regenerateButton} type="button"
-                    title={t('Regenerate image')} aria-label={t('Regenerate image')}
-                    aria-busy={imagePreparing || imagePending} disabled={pageLocked || imagePending}
-                    style={{ position: 'absolute', right: 8, bottom: 8, display: 'inline-flex',
-                      alignItems: 'center', justifyContent: 'center', border: 'none', borderRadius: 4,
-                      background: 'rgba(20,22,28,0.7)', color: '#fff', padding: 6, fontSize: '1em',
-                      lineHeight: 1, cursor: pageLocked || imagePending ? 'default' : 'pointer' }}
-                    onClick={(event) => { event.stopPropagation(); void prepareImage() }}>
-                    {imagePreparing || imagePending ? '⏳' : '🔄'}
-                  </button>}
-                </div>}
-                <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{reading.page.text}</div>
-              </>}
-            </div>
-            <div style={{ display: 'flex', flexShrink: 0, alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <button className="ga-btn" disabled={pageLocked || reading.index <= 0 || reading.total === 0}
-                onClick={() => flip(reading.index - 1)}>{t('‹ Previous')}</button>
-              <span aria-live="polite" style={{ flexShrink: 0 }}>{reading.total ? reading.index + 1 : 0} / {reading.total}</span>
-              <button className="ga-btn" disabled={pageLocked || reading.index >= reading.total - 1}
-                onClick={() => flip(reading.index + 1)}>{t('Next ›')}</button>
-            </div>
-          </> : <div>{t('Loading…')}</div>}
-        </div>
-      </div>
-    </div>
-    {preparedImage && <PlayerPhotoDialog {...preparedImage}
-      title="Regenerate image" occasion="scene_view" hideSceneControls error={imageError}
-      backendOptions={preparedImage.backend_options}
-      onSubmit={regenerateImage} onClose={closeImageDialog} />}
-    </>, document.body,
+          </div>}
+          <div ref={content} key={reading.index} className="reading-page"
+            style={{ flex: '1 1 auto', minHeight: 0, minWidth: 0, overflowY: 'auto', overflowX: 'hidden', lineHeight: 1.6 }}>
+            {reading.total === 0 ? <p>{t('The pages are empty.')}</p> : reading.page && <>
+              {(reading.page.image || reading.page.image_regenerable) && <div style={{ position: 'relative', marginBottom: 16 }}>
+                {reading.page.image ? <img src={reading.page.image} alt={reading.page.heading}
+                  {...enlarge({ src: reading.page.image, alt: reading.page.heading }, {
+                    display: 'block', width: '100%', maxWidth: '100%', height: 'auto',
+                  })} /> : <div aria-hidden="true" style={{ minHeight: 160, display: 'grid',
+                    placeItems: 'center', border: '1px dashed var(--border, #30363d)',
+                    borderRadius: 4, color: 'var(--text-muted, #8b949e)', fontSize: 32 }}>🖼</div>}
+                {reading.page.image_regenerable && <button ref={regenerateButton} type="button"
+                  title={t('Regenerate image')} aria-label={t('Regenerate image')}
+                  aria-busy={imagePreparing || imagePending} disabled={pageLocked || imagePending}
+                  style={{ position: 'absolute', right: 8, bottom: 8, display: 'inline-flex',
+                    alignItems: 'center', justifyContent: 'center', border: 'none', borderRadius: 4,
+                    background: 'rgba(20,22,28,0.7)', color: '#fff', padding: 6, fontSize: '1em',
+                    lineHeight: 1, cursor: pageLocked || imagePending ? 'default' : 'pointer' }}
+                  onClick={(event) => { event.stopPropagation(); void prepareImage() }}>
+                  {imagePreparing || imagePending ? '⏳' : '🔄'}
+                </button>}
+              </div>}
+              <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{reading.page.text}</div>
+            </>}
+          </div>
+          <div style={{ display: 'flex', flexShrink: 0, alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <button className="ga-btn" disabled={pageLocked || reading.index <= 0 || reading.total === 0}
+              onClick={() => flip(reading.index - 1)}>{t('‹ Previous')}</button>
+            <span aria-live="polite" style={{ flexShrink: 0 }}>{reading.total ? reading.index + 1 : 0} / {reading.total}</span>
+            <button className="ga-btn" disabled={pageLocked || reading.index >= reading.total - 1}
+              onClick={() => flip(reading.index + 1)}>{t('Next ›')}</button>
+          </div>
+        </> : <div>{t('Loading…')}</div>}
+      </Modal>
+      <style>{`
+          @keyframes reading-page-turn {
+            from { opacity: 0.4; transform: perspective(800px) rotateY(-5deg); }
+            to { opacity: 1; transform: perspective(800px) rotateY(0); }
+          }
+          .reading-page { animation: reading-page-turn 160ms ease-out; transform-origin: left center; }
+          @media (prefers-reduced-motion: reduce) { .reading-page { animation: none; } }
+        `}</style>
+      {preparedImage && <PlayerPhotoDialog {...preparedImage}
+        title="Regenerate image" occasion="scene_view" hideSceneControls error={imageError}
+        backendOptions={preparedImage.backend_options}
+        onSubmit={regenerateImage} onClose={closeImageDialog} />}
+    </>
   )
 }

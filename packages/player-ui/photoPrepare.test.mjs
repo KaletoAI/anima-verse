@@ -61,13 +61,15 @@ function instance(Component) {
 function find(node, predicate) {
   if (!node || typeof node !== 'object') return null;
   if (Array.isArray(node)) return node.map(n => find(n, predicate)).find(Boolean) ?? null;
-  return predicate(node) ? node : find(node.props?.children, predicate);
+  return predicate(node) ? node : find(node.props?.children, predicate) ?? find(node.props?.footer, predicate);
 }
 globalThis.document = { body: {} };
 globalThis.window = { addEventListener() {}, removeEventListener() {} };
 const { ScenePanel } = load(resolve('packages/player-ui/src/ScenePanel.tsx'));
 const { PlayerPhotoDialog } = load(resolve('packages/player-ui/src/PlayerPhotoDialog.tsx'));
-let panel = instance(ScenePanel), dialog = instance(PlayerPhotoDialog);
+// The dialog's frame is an element here, not executed: its controls are its children and its footer.
+const photoDialog = () => { const run = instance(PlayerPhotoDialog); return p => { portal = run(p); }; };
+let panel = instance(ScenePanel), dialog = photoDialog();
 const props = { data: { capability_actions: { scene_photo: 'camera' }, present: [] }, avatar: 'Ann',
   hasCapability: () => true, refreshScene: async () => {}, onEnterRoom() {},
   photoDialog: ctl => { control = ctl; return React.createElement('div', { role: 'dialog' }); } };
@@ -85,7 +87,7 @@ assert.equal(generate().props.disabled, true);
 requests[0].resolve(ready()); await flush(); render(); dialog(control); dialog(control);
 assert.equal(input().props.value, 'Server prompt');
 assert.ok(find(portal, n => n.type === 'button' && n.props.children === 'Bob' && n.props['aria-pressed']));
-control.onClose(); tree = render(); camera(tree).props.onClick(); render(); dialog = instance(PlayerPhotoDialog); dialog(control);
+control.onClose(); tree = render(); camera(tree).props.onClick(); render(); dialog = photoDialog(); dialog(control);
 input().props.onChange({ target: { value: 'My own prompt' } }); render(); dialog(control);
 assert.equal(generate().props.disabled, false, 'typed prompt can submit during prepare');
 requests[1].resolve(ready('Do not overwrite', 'Cid')); await flush(); render(); dialog(control); dialog(control);
@@ -97,7 +99,7 @@ const a = shot('a'), b = shot('b');
 render({ screenshotPhoto: a }); render({ screenshotPhoto: a }); const old = requests.at(-1);
 render({ screenshotPhoto: b }); render({ screenshotPhoto: b }); const newest = requests.at(-1);
 assert.equal(control.referenceImageId, 'b');
-dialog = instance(PlayerPhotoDialog); dialog(control);
+dialog = photoDialog(); dialog(control);
 assert.equal(find(portal, n => n.type === 'img').props.src, '/shot/b');
 assert.equal(input().props.placeholder, 'Describing the scene…');
 assert.equal(generate().props.disabled, true);
@@ -111,7 +113,7 @@ assert.equal(find(render(), n => n.props?.role === 'dialog'), null, 'close inval
 camera(render()).props.onClick(); render(); const failed = requests.at(-1);
 failed.reject(new Error('Describe failed')); await flush(); render();
 assert.equal(control.error, 'Describe failed');
-dialog = instance(PlayerPhotoDialog); dialog(control);
+dialog = photoDialog(); dialog(control);
 assert.ok(find(portal, n => n.props?.role === 'alert' && n.props.children === 'Describe failed'));
 input().props.onChange({ target: { value: 'Manual retry' } }); render(); dialog(control);
 await generate().props.onClick();
@@ -124,10 +126,10 @@ panel = instance(ScenePanel); render({ screenshotPhoto: c }); render({ screensho
 assert.equal(requests.length, count); assert.equal(control.dialogId, stableId);
 held.resolve(ready('After remount')); await flush(); render({ screenshotPhoto: c });
 assert.equal(control.prompt, 'After remount');
-dialog = instance(PlayerPhotoDialog); dialog(control);
+dialog = photoDialog(); dialog(control);
 input().props.onChange({ target: { value: 'Keep across remount' } });
 panel = instance(ScenePanel); render({ screenshotPhoto: c });
-dialog = instance(PlayerPhotoDialog); dialog(control);
+dialog = photoDialog(); dialog(control);
 assert.equal(input().props.value, 'Keep across remount');
 assert.equal(control.dialogId, stableId);
 control.onClose(); render();

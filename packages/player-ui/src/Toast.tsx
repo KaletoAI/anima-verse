@@ -9,10 +9,15 @@ interface ToastValue {
 const ToastContext = createContext<ToastValue | null>(null)
 
 /**
- * The messages at the edge of the screen. They stack; an error stays until it is closed (it often carries the reason
- * of a refusal, which must be readable and copyable), a note or a success goes by itself. Rules: `toastStack.ts`.
+ * The messages at the edge of the screen. They stack; a note or a success goes by itself. An error stays until it is
+ * closed (it often carries the reason of a refusal, which must be readable and copyable), unless the host gives it a
+ * time with `errorMs`: over a running game nobody comes to close it. Rules: `toastStack.ts`.
  */
-export function ToastProvider({ children }: { children: ReactNode }) {
+export function ToastProvider({ children, errorMs }: {
+  children: ReactNode
+  /** How long an error stays; without it, until it is closed. */
+  errorMs?: number
+}) {
   const { t } = useI18n()
   const [list, setList] = useState<ToastEntry[]>([])
   const nextId = useRef(0)
@@ -24,8 +29,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const toast = useCallback((msg: string, kind: ToastKind = 'info') => {
     const id = ++nextId.current
     setList((prev) => addToast(prev, msg, kind, id))
-    if (kind !== 'error') setTimeout(() => close(id), NOTE_MS)
-  }, [close])
+    const stays = kind === 'error' ? errorMs : NOTE_MS
+    if (stays) setTimeout(() => close(id), stays)
+  }, [close, errorMs])
 
   const value = useMemo(() => ({ toast }), [toast])
   const { shown, waiting } = visibleToasts(list)

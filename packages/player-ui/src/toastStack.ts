@@ -10,7 +10,7 @@ export interface ToastEntry {
 
 /** How many are shown at once; older ones wait until there is room. */
 export const TOASTS_VISIBLE = 4
-/** How long a note stays; an error stays until it is closed. */
+/** How long a note stays. How long an error does is the host's choice (`ToastProvider`). */
 export const NOTE_MS = 3000
 
 /** The list with one more message, the newest last. The same words again are one entry that counts. */

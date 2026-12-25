@@ -9,7 +9,7 @@
  *
  * Expected checks (derived by hand from Task 9):
  * [1] hud/src/hud/ItemMenu.tsx and hud/src/hud/ItemLookModal.tsx exist.
- * [2] ItemLookModal.tsx portals to document.body via createPortal(.
+ * [2] ItemLookModal.tsx is built from the common Modal, which stands in document.body.
  * [3] Neither file calls native browser dialogs (window.alert / window.confirm /
  *     window.prompt or bare alert( / confirm( / prompt( — expected 0 hits).
  * [4] No bare English text in JSX: />[A-Za-z][^<{]*</ matches 0 times in both files.
@@ -52,8 +52,8 @@ if (!menuExists || !modalExists) {
 const menuSrc = readFileSync(ITEM_MENU_PATH, 'utf8');
 const modalSrc = readFileSync(LOOK_MODAL_PATH, 'utf8');
 
-// [2] ItemLookModal.tsx contains createPortal(
-check('[2] ItemLookModal.tsx contains createPortal(', modalSrc.includes('createPortal('));
+// [2] ItemLookModal.tsx is built from Modal
+check('[2] ItemLookModal.tsx is built from Modal', modalSrc.includes('<Modal '));
 
 // [3] Neither file contains native dialog calls
 const forbiddenDialogs = [

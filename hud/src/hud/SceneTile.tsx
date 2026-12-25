@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { apiPost, Icon, useI18n, type SceneData } from '@anima/player-ui';
+import { apiPost, Icon, Modal, useI18n, type SceneData } from '@anima/player-ui';
 import { backgroundUrl, exprUrl, renderedSig, renderOutcome, sceneKey, tileFigures, tileHidden, type RenderAnswer } from './sceneTile';
 
 export function SceneTile({ scene, collapsed, tabsEl }: { scene: SceneData | null; collapsed: boolean; tabsEl: HTMLElement | null }) {
@@ -15,12 +15,6 @@ export function SceneTile({ scene, collapsed, tabsEl }: { scene: SceneData | nul
   const bg = scene ? backgroundUrl(scene) : '';
   const eligible = !!scene && !tileHidden(scene);
   const hidden = !eligible || bg === failedFor;
-  useEffect(() => {
-    if (!big || hidden) return;
-    const close = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setBig(false); } };
-    document.addEventListener('keydown', close, true);
-    return () => document.removeEventListener('keydown', close, true);
-  }, [big, hidden]);
   // Probe even in icon/rendered mode: a missing background hides every surface.
   useEffect(() => {
     if (!eligible) return;
@@ -80,12 +74,11 @@ export function SceneTile({ scene, collapsed, tabsEl }: { scene: SceneData | nul
         <button className="hud-scene-image-area" aria-label={t('Scene')} onClick={() => setBig(true)}>{content}</button>
         {controls}{message && <div className="hud-scene-status" role="status">{message}</div>}
       </div>}
-    {big && createPortal(<div className="ga-modal-backdrop hud-scene-big" onClick={() => setBig(false)}>
-      <div className="hud-scene-large" role="dialog" aria-modal="true" aria-label={t('Scene')} onClick={e => e.stopPropagation()}>
+    {big && <Modal title={t('Scene')} onClose={() => setBig(false)} className="hud-scene-modal">
+      <div className="hud-scene-large">
         {content}{controls}
-        <button className="hud-scene-close" title={t('Close')} aria-label={t('Close')} autoFocus onClick={() => setBig(false)}>×</button>
         {message && <div className="hud-scene-status" role="status">{message}</div>}
       </div>
-    </div>, document.body)}
+    </Modal>}
   </>;
 }

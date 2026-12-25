@@ -17,8 +17,8 @@
  * from the avatar, so the row sends nothing but the item id.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
 import { useI18n } from './I18nProvider'
+import { Modal } from './Modal'
 import { apiGet, apiPost } from './api'
 import { usePoll } from './usePolling'
 import { SYNC_ENDPOINTS } from './syncEndpoints'
@@ -179,92 +179,84 @@ function ItemDetailModal({ itemId, slotLabels, onClose, onChanged }: {
       : item.equipped ? t('You are wearing this — take it off first.')
         : present.length === 0 ? t('Nobody else is here.') : ''
 
-  return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={onClose}>
-      <div className="ga-modal" style={{ maxWidth: 520 }} onMouseDown={(e) => e.stopPropagation()}>
-        <div className="ga-modal-header">
-          <span>{item ? item.name : t('Loading…')}</span>
-          <button className="ga-modal-close" onClick={onClose}>×</button>
-        </div>
-        {item && (
-          <div className="ga-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'flex', gap: 12 }}>
-              {item.image_url && (
-                <img src={thumbUrl(item.image_url, DETAIL_W)} alt="" {...enlarge({ src: item.image_url, alt: item.name }, {
-                  width: 110, height: 110, objectFit: 'cover', borderRadius: 8,
-                  flex: '0 0 auto', background: 'rgba(255,255,255,0.06)',
-                })} />
-              )}
-              <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3, fontSize: '0.86em' }}>
-                <Fact label={t('Category')} value={item.category} />
-                <Fact label={t('Rarity')} value={item.rarity} />
-                <Fact label={t('Quantity')} value={String(item.quantity)} />
-                <Fact label={t('Slots')}
-                  value={(item.slots || []).map((s) => t(slotLabels[s] || s)).join(', ')} />
-                <Fact label={t('Incantation')} value={item.incantation} />
-              </div>
-            </div>
-
-            {item.description && (
-              <div style={{ lineHeight: 1.4, fontSize: '0.9em' }}>{item.description}</div>
+  return (
+    <Modal title={item ? item.name : t('Loading…')} busy={busy} onClose={onClose} style={{ maxWidth: 520 }}
+      bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {item && (<>
+          <div style={{ display: 'flex', gap: 12 }}>
+            {item.image_url && (
+              <img src={thumbUrl(item.image_url, DETAIL_W)} alt="" {...enlarge({ src: item.image_url, alt: item.name }, {
+                width: 110, height: 110, objectFit: 'cover', borderRadius: 8,
+                flex: '0 0 auto', background: 'rgba(255,255,255,0.06)',
+              })} />
             )}
-
-            {effects.length > 0 && (
-              <div>
-                <div style={{ fontSize: '0.74em', opacity: 0.55, letterSpacing: 0.4 }}>{t('Effects')}</div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 3 }}>
-                  {effects.map(([k, v]) => (
-                    <span key={k} style={{
-                      fontSize: '0.76em', border: '1px solid rgba(255,255,255,0.2)',
-                      borderRadius: 9, padding: '1px 8px',
-                    }}>{k.replace(/_/g, ' ')}: {String(v)}</span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* ── Actions ───────────────────────────────────────────── */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8,
-                          borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 10 }}>
-              {item.is_spell && (
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <span style={{ flex: '0 0 auto', fontSize: '0.8em', opacity: 0.7 }}>{t('Cast on')}</span>
-                  <select className="ga-input" style={{ flex: 1, minWidth: 0 }} value={castTarget}
-                    onChange={(e) => setCastTarget(e.target.value)}>
-                    <option value="">{t('Yourself')}</option>
-                    {present.map((n) => <option key={n} value={n}>{n}</option>)}
-                  </select>
-                  <button className="ga-btn" disabled={busy || !!item.cast_blocked}
-                    title={item.cast_blocked || undefined}
-                    style={item.cast_blocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
-                    onClick={() => run('/play/cast', { item_id: item.item_id, target: castTarget },
-                      t('Spell cast'), true)}>{t('Cast')}</button>
-                </div>
-              )}
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <span style={{ flex: '0 0 auto', fontSize: '0.8em', opacity: 0.7 }}>{t('Give to')}</span>
-                <select className="ga-input" style={{ flex: 1, minWidth: 0 }} value={recipient}
-                  disabled={!canGive} onChange={(e) => setRecipient(e.target.value)}>
-                  {present.length === 0 && <option value="">{t('-- none --')}</option>}
-                  {present.map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
-                <button className="ga-btn" disabled={busy || !canGive}
-                  onClick={() => run('/play/give', { item_id: item.item_id, target: recipient },
-                    t('Handed over'))}>{t('Give')}</button>
-              </div>
-              {giveHint && <div style={{ fontSize: '0.76em', opacity: 0.55 }}>{giveHint}</div>}
-              <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                <button className="ga-btn" disabled={busy}
-                  onClick={() => run('/play/drop', { item_id: item.item_id }, t('Put down'))}>
-                  {t('Drop')}
-                </button>
-              </div>
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3, fontSize: '0.86em' }}>
+              <Fact label={t('Category')} value={item.category} />
+              <Fact label={t('Rarity')} value={item.rarity} />
+              <Fact label={t('Quantity')} value={String(item.quantity)} />
+              <Fact label={t('Slots')}
+                value={(item.slots || []).map((s) => t(slotLabels[s] || s)).join(', ')} />
+              <Fact label={t('Incantation')} value={item.incantation} />
             </div>
           </div>
-        )}
-      </div>
-    </div>,
-    document.body,
+
+          {item.description && (
+            <div style={{ lineHeight: 1.4, fontSize: '0.9em' }}>{item.description}</div>
+          )}
+
+          {effects.length > 0 && (
+            <div>
+              <div style={{ fontSize: '0.74em', opacity: 0.55, letterSpacing: 0.4 }}>{t('Effects')}</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 3 }}>
+                {effects.map(([k, v]) => (
+                  <span key={k} style={{
+                    fontSize: '0.76em', border: '1px solid rgba(255,255,255,0.2)',
+                    borderRadius: 9, padding: '1px 8px',
+                  }}>{k.replace(/_/g, ' ')}: {String(v)}</span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ── Actions ───────────────────────────────────────────── */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8,
+                        borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 10 }}>
+            {item.is_spell && (
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <span style={{ flex: '0 0 auto', fontSize: '0.8em', opacity: 0.7 }}>{t('Cast on')}</span>
+                <select className="ga-input" style={{ flex: 1, minWidth: 0 }} value={castTarget}
+                  onChange={(e) => setCastTarget(e.target.value)}>
+                  <option value="">{t('Yourself')}</option>
+                  {present.map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+                <button className="ga-btn" disabled={busy || !!item.cast_blocked}
+                  title={item.cast_blocked || undefined}
+                  style={item.cast_blocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+                  onClick={() => run('/play/cast', { item_id: item.item_id, target: castTarget },
+                    t('Spell cast'), true)}>{t('Cast')}</button>
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <span style={{ flex: '0 0 auto', fontSize: '0.8em', opacity: 0.7 }}>{t('Give to')}</span>
+              <select className="ga-input" style={{ flex: 1, minWidth: 0 }} value={recipient}
+                disabled={!canGive} onChange={(e) => setRecipient(e.target.value)}>
+                {present.length === 0 && <option value="">{t('-- none --')}</option>}
+                {present.map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+              <button className="ga-btn" disabled={busy || !canGive}
+                onClick={() => run('/play/give', { item_id: item.item_id, target: recipient },
+                  t('Handed over'))}>{t('Give')}</button>
+            </div>
+            {giveHint && <div style={{ fontSize: '0.76em', opacity: 0.55 }}>{giveHint}</div>}
+            <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+              <button className="ga-btn" disabled={busy}
+                onClick={() => run('/play/drop', { item_id: item.item_id }, t('Put down'))}>
+                {t('Drop')}
+              </button>
+            </div>
+          </div>
+      </>)}
+    </Modal>
   )
 }
 
