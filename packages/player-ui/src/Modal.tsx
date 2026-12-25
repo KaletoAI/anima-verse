@@ -18,9 +18,9 @@ type ModalTitle = { title: string; label?: string } | { title: ReactNode; label:
  * `onClose`; while `busy` none of them does. The focus goes into the dialog, stays there and returns when it closes.
  * Of several open dialogs only the last one opened answers the keyboard.
  *
- * A dialog that holds edits asks before they are lost, by the same guard as every editor of Game-Admin:
+ * A dialog that holds edits asks before they are lost (`useDiscardQuestion`; in Game-Admin `useDiscardGuard(dirty)`):
  *
- *   const { guard, dialog } = useDiscardGuard(dirty)
+ *   const { guard, dialog } = useDiscardQuestion(() => dirty)
  *   <><Modal … onClose={() => guard(onClose)}>…</Modal>{dialog}</>
  *
  * A control inside that needs Escape for itself (an open list, an armed tool) calls `preventDefault()` on the key.

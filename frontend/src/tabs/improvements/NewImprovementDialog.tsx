@@ -247,7 +247,7 @@ export function NewImprovementDialog({
         style={{ maxWidth: 520 }}
         footer={
           <>
-            <button type="button" className="ga-btn ga-btn-sm" onClick={() => guard(onClose)}>
+            <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={() => guard(onClose)}>
               {t('Cancel')}
             </button>
             <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"

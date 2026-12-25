@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ConfirmDialog } from '@anima/player-ui'
+import { useDiscardQuestion } from '@anima/player-ui'
 import { useI18n } from '../i18n/I18nProvider'
 import {
   changedFields, discardRecord, openRecord, recordDirty, recordLoaded, savedRecord, setFields, syncRecord, takingRecord,
@@ -144,24 +144,6 @@ export function useUnsavedGuard(dirty: boolean) {
   return dirtyRef
 }
 
-/** `guard(fn)` runs `fn` at once while `unsaved()` is false, otherwise after the user confirmed. */
-function useQuestion(unsaved: () => boolean) {
-  const { t } = useI18n()
-  const [pending, setPending] = useState<(() => void) | null>(null)
-  const guard = useCallback((fn: () => void) => {
-    if (unsaved()) setPending(() => fn)
-    else fn()
-  }, [unsaved])
-  const dialog = (
-    <ConfirmDialog open={pending !== null} title={t('Discard unsaved changes?')}
-      message={t('The open entry has changes that were never saved. Continuing discards them.')}
-      confirmLabel={t('Discard')} danger
-      onConfirm={() => { const fn = pending; setPending(null); fn?.() }}
-      onClose={() => setPending(null)} />
-  )
-  return { guard, dialog, asking: pending !== null }
-}
-
 /**
  * The question "discard the unsaved changes?" before something replaces the
  * open draft — another row, a new entry, or another tab.
@@ -176,7 +158,7 @@ function useQuestion(unsaved: () => boolean) {
  */
 export function useDiscardGuard(dirty: boolean) {
   const dirtyRef = useUnsavedGuard(dirty)
-  return useQuestion(useCallback(() => dirtyRef.current, [dirtyRef]))
+  return useDiscardQuestion(() => dirtyRef.current)
 }
 
 /**
@@ -195,5 +177,5 @@ export function useUnsavedScope(dirty = false) {
   const dirtyRef = useRef(dirty)
   dirtyRef.current = dirty
   useEffect(() => scope.register(() => dirtyRef.current), [scope])
-  return { scope, ...useQuestion(scope.hasUnsaved) }
+  return { scope, ...useDiscardQuestion(scope.hasUnsaved) }
 }

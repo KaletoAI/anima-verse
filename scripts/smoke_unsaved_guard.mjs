@@ -33,6 +33,9 @@
  *   and the reload after that keeps edits again.
  *   The key press that opened a question (time stamp 5, opened later) does not answer it, nor does its repeat; the next
  *   Esc closes it, once. The old dialog closed at the first one.
+ *   The question itself: clean -> leaves at once; dirty -> asks and stays; the state gone clean (its dialog closed) -> the
+ *   question is gone and does not come back with the next edit; confirmed -> leaves once.
+ *   Start run, a role: as proposed or left empty -> no change; chosen, a proposal cleared, only the place of a room -> change.
  *   Hair settings of a hairstyle (saved: shift 0.01 m, colour #112233, stiffness 1, no cut): nothing dragged -> clean; each
  *   dragged alone -> dirty; dragged back to the saved value -> clean.
  *   Users dialog and sampler preset (source, note): untouched -> a reload and Cancel / another model do not ask; edited ->
@@ -166,7 +169,7 @@ try {
       + 'export const useMemo = (f) => f(); export const useCallback = (f) => f;'
       + 'export const useEffect = (f) => { if (!globalThis.__off) globalThis.__off = f(); };',
     'react/jsx-runtime': 'export const jsx = () => null; export const jsxs = jsx;',
-    '@anima/player-ui': 'export const ConfirmDialog = null;',
+    '@anima/player-ui': 'export const useDiscardQuestion = () => ({});',
     '../i18n/I18nProvider': 'export const useI18n = () => ({ t: (s) => s });',
     './Toast': 'export const useToast = () => ({ toast() {} });',
   };
@@ -242,9 +245,11 @@ try {
     setup(build) {
       const live = { ...stubs, react: liveReact, 'react-dom': 'export const createPortal = (n) => n;',
         'react/jsx-runtime': 'export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx; export const Fragment = "f";',
-        '../I18nProvider': stubs['../i18n/I18nProvider'], '../../i18n/I18nProvider': stubs['../i18n/I18nProvider'],
+        './I18nProvider': stubs['../i18n/I18nProvider'], '../I18nProvider': stubs['../i18n/I18nProvider'], '../../i18n/I18nProvider': stubs['../i18n/I18nProvider'],
         '../../lib/api': 'export const apiPost = async () => {};', '../../lib/Toast': 'export const useToast = () => ({ toast() {} });',
         './HairstyleParts': 'export const Swatch = null;' };
+      // The question itself is the real one.
+      build.onResolve({ filter: /^@anima\/player-ui$/ }, () => ({ path: join(ROOT, 'packages/player-ui/src/useDiscardQuestion.tsx') }));
       build.onResolve({ filter: /.*/ }, (a) => (a.path in live ? { path: a.path, namespace: 'live' } : null));
       build.onLoad({ filter: /.*/, namespace: 'live' }, (a) => ({ contents: live[a.path], loader: 'js' }));
     },
@@ -315,6 +320,24 @@ try {
     eq('… and the reload after it', look().draft.n, 7);
   }
 
+  // ── 6b. the question goes with what it was about ──────────────────────────
+  const questionEntry = join(dir, 'question.ts');
+  await writeFile(questionEntry, 'export { useDiscardGuard } from ' + JSON.stringify(join(SRC, 'lib/useDraft.tsx')) + ';');
+  const { useDiscardGuard } = await load(questionEntry, [livePlugin]);
+  mount();
+  let left = 0;
+  const asked = (unsaved) => render(() => useDiscardGuard(unsaved));
+  const leave = (unsaved) => asked(unsaved).guard(() => { left += 1; });
+  leave(false);
+  eq('question, clean: leaves at once', [left, asked(false).asking].join(), '1,false');
+  leave(true);
+  eq('question, dirty: asks and stays', [left, asked(true).asking].join(), '1,true');
+  asked(false);   // the dialog that asked closed, or its save was answered
+  eq('question, its dialog closed: gone, also at the next opening', [left, asked(true).asking].join(), '1,false');
+  leave(true);
+  asked(true).dialog.props.onConfirm();
+  eq('question, confirmed: leaves once', [left, asked(true).asking].join(), '2,false');
+
   mount();
   const hairEntry = join(dir, 'hair.ts');
   await writeFile(hairEntry, [['HairLiveControls', 'tabs/characters/HairLiveControls.tsx'], ['useRecordDraft', 'lib/useDraft.tsx'],
@@ -364,6 +387,14 @@ try {
     && !/loadDraft|setDraft/.test(reloadBody), true);
   eq('Move asks first', /const move = useCallback\(\s*\(target: [^)]*\) => guard\(async/.test(itemsTab), true);
 
+  // ── 6d. Start run: what counts as a change of a role ──────────────────────
+  const { pickChanged } = await load(join(SRC, 'tabs/quests/questsModel.ts'));
+  for (const [name, kind, pick, opened, want] of [['untouched', 'character', { name: 'Ann' }, { name: 'Ann' }, false],
+    ['nothing proposed, nothing chosen', 'character', { name: '' }, undefined, false], ['chosen', 'character', { name: 'Ann' }, undefined, true],
+    ['cleared', 'character', { name: '' }, { name: 'Ann' }, true], ['only the place of a room', 'room', { location_id: 'a', room_id: '' }, undefined, true]]) {
+    eq('role, ' + name, pickChanged(kind, pick, opened), want);
+  }
+
   // ── 7. the item's size field ──────────────────────────────────────────────
   const { parseItemSize } = await load(join(SRC, 'tabs/items/itemSize.ts'));
   const size = (text) => JSON.stringify(parseItemSize(text));
@@ -376,7 +407,7 @@ try {
   // ── 8. every file with a dirty state ──────────────────────────────────────
   const STATE = /\b(?:const|let) \[?(?:\w*[dD]irty|\w*[cC]hanged|unsaved\w*|edited)\b(?! = (?:async )?(?:useCallback|\())/;
   const DRAFT = /\bconst (?:\[(?:draft|drafts|\w+Drafts?|\w+Edit|spec|form), |\{[^}=]*\bdraft\b[^}=]*\} = use(?:Record)?Draft\b)/;
-  const ASKS = /\b(?:useDiscardGuard|useUnsavedGuard|useRecordDraft|registerUnsavedGuard)(?:<\w+>)?\(|\buseUnsavedScope\((?!\))|\bon(?:Dirty|Unsaved)\?*\.?\(/;
+  const ASKS = /\b(?:useDiscardGuard|useDiscardQuestion|useUnsavedGuard|useRecordDraft|registerUnsavedGuard)(?:<\w+>)?\(|\buseUnsavedScope\((?!\))|\bon(?:Dirty|Unsaved)\?*\.?\(/;
   /** No draft of their own, each with the reason. */
   const EXEMPT = {
     'lib/recordDraft.ts': 'the pure rules; useRecordDraft, which runs them, asks',
@@ -445,8 +476,12 @@ try {
     'tabs/intents/CleanupDialog.tsx#CleanupDialog': PICK,
     'tabs/world/FurnishDialog.tsx#FurnishDialog': JOB,
     'tabs/world/ImageSetDialog.tsx#ImageSetDialog': JOB,
+    '../../packages/player-ui/src/BelongingsPanel.tsx#ItemDetailModal': PICK,
+    '../../packages/player-ui/src/GiftPicker.tsx#GiftPicker': PICK,
   };
-  const mute = files.filter((f) => f.endsWith('.tsx')).flatMap((f) => silentDialogs(relative(SRC, f), readFileSync(f, 'utf8')));
+  // The dialogs of the game too: a prompt typed there is as lost as one typed here.
+  const played = readdirSync(join(ROOT, 'packages/player-ui/src'), { recursive: true }).map((f) => join(ROOT, 'packages/player-ui/src', f));
+  const mute = [...files, ...played].filter((f) => f.endsWith('.tsx')).flatMap((f) => silentDialogs(relative(SRC, f), readFileSync(f, 'utf8')));
   eq('dialogs with fields that never ask', mute.filter((k) => !(k in DIALOGS)).join('\n'), '');
   eq('listed dialogs that are none any more', Object.keys(DIALOGS).filter((k) => !mute.includes(k)).join('\n'), '');
   for (const k of ['tabs/characters/TemplateParamsDialog.tsx#TemplateParamsDialog', 'tabs/map/BuildingDialog.tsx#BuildingDialog',

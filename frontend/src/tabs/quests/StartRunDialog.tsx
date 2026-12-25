@@ -7,7 +7,7 @@ import type { CharacterRef, ItemRef, LocationRef } from '../../lib/refs'
 import { GROUND_ROOM_ID, isFloorRoom, roomLabel } from '../world/worldTypes'
 import { questError, startRun } from './api'
 import { IssueList } from './IssueList'
-import { bindingFor, bindingsComplete, filterOptions, pickFromBinding, questErrorText } from './questsModel'
+import { bindingFor, bindingsComplete, filterOptions, pickChanged, pickFromBinding, questErrorText } from './questsModel'
 import type { Issue, Role, RolePick } from './questsModel'
 
 /**
@@ -69,10 +69,7 @@ export function StartRunDialog({
 
   const seed = useMemo(() => Object.fromEntries(roles.map((role) =>
     [role.key, initialBindings ? pickFromBinding(role.kind, initialBindings[role.key]) : undefined])), [roles, initialBindings])
-  const dirty = open && roles.some((role) => {
-    const picked = bindingFor(role.kind, picks[role.key] || {})
-    return picked !== null && JSON.stringify(picked) !== JSON.stringify(bindingFor(role.kind, seed[role.key] || {}))
-  })
+  const dirty = open && roles.some((role) => pickChanged(role.kind, picks[role.key], seed[role.key]))
   const { guard, dialog: discardDialog } = useDiscardGuard(dirty)
 
   if (!open) return null
@@ -176,7 +173,7 @@ export function StartRunDialog({
         className="ga-quest-start" bodyClassName="ga-form"
         footer={
           <>
-            <button type="button" className="ga-btn ga-btn-sm" onClick={() => guard(onClose)}>{t('Cancel')}</button>
+            <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={() => guard(onClose)}>{t('Cancel')}</button>
             <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={!complete || busy}
               onClick={() => { void start() }}>
               {busy ? t('Starting…') : (submitLabel || t('Start'))}

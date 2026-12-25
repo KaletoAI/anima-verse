@@ -398,6 +398,11 @@ export function pickFromBinding(kind: RoleKind, binding: unknown): RolePick {
   return out
 }
 
+/** True when a picker no longer holds what it was opened with; one that was cleared or half chosen counts too. */
+export function pickChanged(kind: RoleKind, pick: RolePick | undefined, opened: RolePick | undefined): boolean {
+  return (BINDING_KEYS[kind] || []).some((k) => (pick?.[k] || '') !== (opened?.[k] || ''))
+}
+
 /** True while a `quest_generate` job is still pending or running in the task queue. */
 export function generateJobActive(job: { status?: string } | null | undefined): boolean {
   return !!job && (job.status === 'pending' || job.status === 'running')

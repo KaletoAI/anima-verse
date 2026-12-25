@@ -54,6 +54,7 @@ import { useI18n } from './I18nProvider'
 import { Modal } from './Modal'
 import { PromptImprover, usePoseCheck } from './PromptImprover'
 import { ImageBackendPicker } from './ImageBackendPicker'
+import { useDiscardQuestion } from './useDiscardQuestion'
 import { useImageBackendPicker, type BackendOptions } from './useImageBackendPicker'
 export type { BackendOptions } from './useImageBackendPicker'
 import type { PhotoDialogControl, ScenePhotoSubmit } from './ScenePanel'
@@ -113,6 +114,8 @@ export function PlayerPhotoDialog({
   }, [magicValue])
   // LLM pose check: offered when the occasion renders people, preset from its routing switch.
   const pose = usePoseCheck(backends?.pose_check)
+  // What was typed (or rewritten on request) is lost with the dialog; the other choices are a click each.
+  const { guard, dialog: discardDialog } = useDiscardQuestion(() => (edited.current && !!prompt.trim()) || !!negative.trim())
   const [busy, setBusy] = useState(false)
   const [improving, setImproving] = useState(false)  // LLM rewrites the prompt
   // A successful submit can unmount this dialog before its promise resolves.
@@ -165,77 +168,80 @@ export function PlayerPhotoDialog({
   }, [busy, improving, pose.value, picker.magic.value, referenceImageId, prompt, selected, useRoom, secret, occasion, negative, noneSelected, mediaOff, backend, picked, onSubmit])
 
   return (
-    <Modal title={title ? t(title) : t('Scene photo')} busy={busy} onClose={onClose} style={{ maxWidth: 520 }}
-      footer={
-        <>
-          <button type="button" className="ga-btn" onClick={onClose} disabled={busy}>
-            {t('Cancel')}
-          </button>
-          <button type="button" className="player-btn-primary" onClick={submit}
-            disabled={busy || improving || !prompt.trim() || noneSelected || mediaOff}>
-            {busy ? t('Generating…') : t('Generate')}
-          </button>
-        </>
-      }>
-      {referenceImageUrl && <div style={{ marginBottom: 10 }}>
-        <img src={referenceImageUrl} alt={t('Screenshot reference')}
-          style={{ display: 'block', width: '100%', maxHeight: 240, objectFit: 'contain' }} />
-        <div className="player-photo-hint">
-          {t('The screenshot sets composition and angle; the picture follows the photo style.')}
-        </div>
-      </div>}
-      <label className="ga-field" style={{ marginBottom: 10 }}>
-        <span className="ga-field-caption">{t('Prompt')}</span>
-        {/* autoFocus: without it the focus stays on the 3D canvas behind
-            the modal, where Q/E/WASD keep driving the camera — the
-            engine's key handling only stands down for a typing target. */}
-        <textarea className="ga-input" rows={5} value={prompt} disabled={busy} autoFocus
-          placeholder={preparing ? t('Describing the scene…') : undefined}
-          aria-busy={preparing}
-          onChange={(e) => editPrompt(e.target.value)} />
-      </label>
-      <PromptImprover prompt={prompt} onPrompt={editPrompt} disabled={busy}
-        onBusyChange={setImproving} pose={pose} />
-
-      {!hideSceneControls && <div className="ga-field" style={{ marginBottom: 10 }}>
-        <span className="ga-field-caption">{t('Who is in the picture')}</span>
-        {names.length === 0 ? (
-          <div className="ga-placeholder">{t('Nobody to put in the picture.')}</div>
-        ) : (
-          <div className="player-photo-chips">
-            {names.map((name) => (
-              <button key={name} type="button" disabled={busy}
-                className={`player-photo-chip${selected.includes(name) ? ' on' : ''}`}
-                aria-pressed={selected.includes(name)}
-                onClick={() => toggle(name)}>{name}</button>
-            ))}
+    <>
+      <Modal title={title ? t(title) : t('Scene photo')} busy={busy} onClose={() => guard(onClose)} style={{ maxWidth: 520 }}
+        footer={
+          <>
+            <button type="button" className="ga-btn" onClick={() => guard(onClose)} disabled={busy}>
+              {t('Cancel')}
+            </button>
+            <button type="button" className="player-btn-primary" onClick={submit}
+              disabled={busy || improving || !prompt.trim() || noneSelected || mediaOff}>
+              {busy ? t('Generating…') : t('Generate')}
+            </button>
+          </>
+        }>
+        {referenceImageUrl && <div style={{ marginBottom: 10 }}>
+          <img src={referenceImageUrl} alt={t('Screenshot reference')}
+            style={{ display: 'block', width: '100%', maxHeight: 240, objectFit: 'contain' }} />
+          <div className="player-photo-hint">
+            {t('The screenshot sets composition and angle; the picture follows the photo style.')}
           </div>
-        )}
-        {noneSelected && (
-          <div className="player-photo-hint">{t('Select at least one character.')}</div>
-        )}
-      </div>}
+        </div>}
+        <label className="ga-field" style={{ marginBottom: 10 }}>
+          <span className="ga-field-caption">{t('Prompt')}</span>
+          {/* autoFocus: without it the focus stays on the 3D canvas behind
+              the modal, where Q/E/WASD keep driving the camera — the
+              engine's key handling only stands down for a typing target. */}
+          <textarea className="ga-input" rows={5} value={prompt} disabled={busy} autoFocus
+            placeholder={preparing ? t('Describing the scene…') : undefined}
+            aria-busy={preparing}
+            onChange={(e) => editPrompt(e.target.value)} />
+        </label>
+        <PromptImprover prompt={prompt} onPrompt={editPrompt} disabled={busy}
+          onBusyChange={setImproving} pose={pose} />
 
-      <ImageBackendPicker picker={picker} busy={busy} />
-      {!hideSceneControls && <label className="player-photo-check">
-        <input type="checkbox" checked={useRoom} disabled={busy}
-          onChange={(e) => setUseRoom(e.target.checked)} />
-        <span>{t('Show the room around it')}</span>
-      </label>}
+        {!hideSceneControls && <div className="ga-field" style={{ marginBottom: 10 }}>
+          <span className="ga-field-caption">{t('Who is in the picture')}</span>
+          {names.length === 0 ? (
+            <div className="ga-placeholder">{t('Nobody to put in the picture.')}</div>
+          ) : (
+            <div className="player-photo-chips">
+              {names.map((name) => (
+                <button key={name} type="button" disabled={busy}
+                  className={`player-photo-chip${selected.includes(name) ? ' on' : ''}`}
+                  aria-pressed={selected.includes(name)}
+                  onClick={() => toggle(name)}>{name}</button>
+              ))}
+            </div>
+          )}
+          {noneSelected && (
+            <div className="player-photo-hint">{t('Select at least one character.')}</div>
+          )}
+        </div>}
 
-      {occasion === 'photo' && <label className="player-photo-check">
-        <input type="checkbox" checked={secret} disabled={busy}
-          onChange={(e) => setSecret(e.target.checked)} />
-        <span>{t('Secretly')}</span>
-      </label>}
+        <ImageBackendPicker picker={picker} busy={busy} />
+        {!hideSceneControls && <label className="player-photo-check">
+          <input type="checkbox" checked={useRoom} disabled={busy}
+            onChange={(e) => setUseRoom(e.target.checked)} />
+          <span>{t('Show the room around it')}</span>
+        </label>}
 
-      <label className="ga-field" style={{ marginTop: 10 }}>
-        <span className="ga-field-caption">{t('Negative prompt')}</span>
-        <input className="ga-input" type="text" value={negative} disabled={busy}
-          onChange={(e) => setNegative(e.target.value)} />
-      </label>
+        {occasion === 'photo' && <label className="player-photo-check">
+          <input type="checkbox" checked={secret} disabled={busy}
+            onChange={(e) => setSecret(e.target.checked)} />
+          <span>{t('Secretly')}</span>
+        </label>}
 
-      {error && <div className="player-photo-hint" role="alert">{error}</div>}
-    </Modal>
+        <label className="ga-field" style={{ marginTop: 10 }}>
+          <span className="ga-field-caption">{t('Negative prompt')}</span>
+          <input className="ga-input" type="text" value={negative} disabled={busy}
+            onChange={(e) => setNegative(e.target.value)} />
+        </label>
+
+        {error && <div className="player-photo-hint" role="alert">{error}</div>}
+      </Modal>
+      {discardDialog}
+    </>
   )
 }

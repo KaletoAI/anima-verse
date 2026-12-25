@@ -27,7 +27,7 @@ export function PlayerRegenDialog({ ctl }: { ctl: GalleryRegenControl | Instagra
   const payload = regenPayload({ prompt, names, useRoom, useSource, negative, poseCheck: pose.value,
     magicPrompt: picker.magic.value, backend: picker.backend, loras: picker.picked })
   return <PlayerDialogFrame title={t('Regenerate image')} action={t('Generate')} disabled={!payload || improving || picker.mediaOff}
-    onClose={ctl.onClose} onSubmit={() => { if (payload) return ctl.onSubmit(payload) }}>
+    dirty={prompt !== ctl.prompt || !!negative.trim()} onClose={ctl.onClose} onSubmit={() => { if (payload) return ctl.onSubmit(payload) }}>
     <label className="ga-field">
       <span className="ga-field-caption">{t('Prompt')}</span>
       <textarea className="ga-input" rows={5} autoFocus value={prompt} onChange={(e) => setPrompt(e.target.value)} />

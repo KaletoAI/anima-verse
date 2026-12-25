@@ -23,7 +23,8 @@ export function PlayerAnimateDialog({ ctl }: { ctl: InstagramAnimateControl }) {
   const picker = useImageBackendPicker('video')
   const payload = animatePayload({ prompt, seconds, backend: picker.backend, loras: picker.picked })
   return <PlayerDialogFrame title={ctl.hasVideo ? t('Re-animate') : t('Animate')} action={t('Animate')}
-    disabled={!payload || improving || picker.mediaOff} pending={suggesting} onClose={ctl.onClose}
+    disabled={!payload || improving || picker.mediaOff} pending={suggesting}
+    dirty={prompt !== ctl.prompt || !!seconds} onClose={ctl.onClose}
     onSubmit={() => { if (payload) return ctl.onSubmit(payload) }}>
     <label className="ga-field">
       <span className="ga-field-caption">{t('Prompt')}</span>

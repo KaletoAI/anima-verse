@@ -149,7 +149,7 @@ export function QuestImportDialog({ source, onClose, onImported }: {
             {pickerRoles.length && !unfixable ? (
               <button className="ga-btn ga-btn-sm" type="button" disabled={busy} onClick={() => setBinding(true)}>{t('Bind roles…')}</button>
             ) : null}
-            <button className="ga-btn ga-btn-sm" type="button" onClick={() => guard(onClose)}>{t('Cancel')}</button>
+            <button className="ga-btn ga-btn-sm" type="button" disabled={busy && !!preview} onClick={() => guard(onClose)}>{t('Cancel')}</button>
             <button className="ga-btn ga-btn-sm ga-btn-primary" type="button"
               disabled={busy || !preview || activePreviewIssues.length > 0 || !complete}
               onClick={() => { void doImport() }}>{busy && preview ? t('Importing…') : t('Import')}</button>

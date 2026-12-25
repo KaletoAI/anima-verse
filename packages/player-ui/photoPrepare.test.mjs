@@ -128,6 +128,18 @@ held.resolve(ready('After remount')); await flush(); render({ screenshotPhoto: c
 assert.equal(control.prompt, 'After remount');
 dialog = photoDialog(); dialog(control);
 input().props.onChange({ target: { value: 'Keep across remount' } });
+// Typed text is asked about before the dialog goes; an untouched one closes at once (HUD dialogs closed silently before).
+const cancel = () => find(portal, n => n.type === 'button' && n.props.children === 'Cancel');
+const question = () => find(portal, n => n.props?.title === 'Discard unsaved changes?');
+let left = 0; const leaving = { ...control, onPromptChange() {}, onClose: () => { left++; } };
+const typing = photoDialog(); typing(leaving); cancel().props.onClick(); typing(leaving);
+assert.deepEqual([left, question().props.open], [1, false], 'untouched: closes');
+input().props.onChange({ target: { value: 'Typed' } }); typing(leaving);
+cancel().props.onClick(); typing(leaving);
+assert.deepEqual([left, question().props.open], [1, true], 'typed: asks');
+question().props.onConfirm(); typing(leaving);
+assert.deepEqual([left, question().props.open], [2, false], 'confirmed: closes');
+dialog(control); dialog(control);
 panel = instance(ScenePanel); render({ screenshotPhoto: c });
 dialog = photoDialog(); dialog(control);
 assert.equal(input().props.value, 'Keep across remount');

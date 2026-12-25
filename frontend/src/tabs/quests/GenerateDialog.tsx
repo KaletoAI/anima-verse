@@ -68,7 +68,7 @@ export function GenerateDialog({
         bodyClassName="ga-form"
         footer={
           <>
-            <button type="button" className="ga-btn ga-btn-sm" onClick={() => guard(onClose)}>{t('Cancel')}</button>
+            <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={() => guard(onClose)}>{t('Cancel')}</button>
             <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={!trimmed || busy}
               onClick={() => { void submit() }}>
               {busy ? t('Generating…') : t('Generate')}

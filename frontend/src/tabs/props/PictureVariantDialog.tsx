@@ -92,7 +92,7 @@ export function PictureVariantDialog({ open, title, areas, initial, initialLabel
       <Modal title={title} busy={busy} onClose={() => guard(onClose)} style={{ maxWidth: 620 }}
         footer={
           <>
-            <button type="button" className="ga-btn ga-btn-sm" onClick={() => guard(onClose)}>
+            <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={() => guard(onClose)}>
               {t('Cancel')}
             </button>
             <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"

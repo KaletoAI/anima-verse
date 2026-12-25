@@ -12,7 +12,7 @@ export function PlayerProfileImageDialog({ ctl }: { ctl: FieldImageDialogControl
   const [negative, setNegative] = useState('')
   const payload = profileImagePayload({ prompt, useSource, negative })
   return <PlayerDialogFrame title={t('Generate profile image')} action={t('Generate')} disabled={!payload}
-    onClose={ctl.onClose} onSubmit={() => { if (payload) return ctl.onSubmit(payload) }}>
+    dirty={prompt !== ctl.prompt || !!negative.trim()} onClose={ctl.onClose} onSubmit={() => { if (payload) return ctl.onSubmit(payload) }}>
     <label className="ga-field">
       <span className="ga-field-caption">{t('Prompt')}</span>
       <textarea className="ga-input" rows={5} autoFocus value={prompt} onChange={(e) => setPrompt(e.target.value)} />

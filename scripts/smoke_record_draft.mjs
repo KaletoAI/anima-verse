@@ -115,7 +115,7 @@ const { useRecordDraft } = await load(join(LIB, 'useDraft.tsx'), {
     export const useCallback = (f, d) => useMemo(() => f, d);
     export const useEffect = () => {}; export const createContext = () => ({}); export const useContext = () => null;`,
   'react/jsx-runtime': 'export const jsx = () => null; export const jsxs = jsx;',
-  '@anima/player-ui': 'export const ConfirmDialog = null;',
+  '@anima/player-ui': 'export const useDiscardQuestion = () => ({});',
   '../i18n/I18nProvider': 'export const useI18n = () => ({ t: (s) => s });',
   './Toast': 'export const useToast = () => ({ toast: (text) => globalThis.__host.said.push(text) });',
 });
