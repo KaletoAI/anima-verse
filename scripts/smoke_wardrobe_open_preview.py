@@ -24,9 +24,8 @@ Fixture (real ``add_item``, ids written as names): jacket ``{slots: [outer], cov
 (closable by kind default: outer); blouse ``{slots: [top]}`` "white blouse" (not closable). Character "Demo"
 holds both and wears ``{outer: jacket, top: blouse}``. A stored pose render for the CLOSED outfit is written by
 hand: ``model_refs/pose_<C>.png`` (fixed bytes) + sidecar, C = md5("outer=jacket")[:12] (the blouse is covered
-by the closed jacket, so the visible pieces are the jacket alone — ``_equipped_signature``). No image modifiers
-are active, so the pose reference signature is C itself (``pose_reference_signature`` adds ``-p`` only with a
-state fingerprint). UI key K(state) = json [equipped, piece_state] as the Wardrobe builds it.
+by the closed jacket, so the visible pieces are the jacket alone — ``_equipped_signature``). The picture's key
+is C itself. UI key K(state) = json [equipped, piece_state] as the Wardrobe builds it.
 
 Expected, derived by hand from rulings A1 (closed = old key byte-identical, only open adds) and A7 (closed
 text says nothing):

@@ -1076,7 +1076,7 @@ check('[23] tabs render it', [/<BuildProblemNote\b/.test(src('frontend/src/tabs/
       b(undefined, ['tpose'], { pipeline: false, auto: { tpose: false } })],
     [{ kinds: ['tpose'], view: 'back' }, { kinds: ['tpose'], view: 'main' }, { kinds: ['tpose'] }, { kinds: [] }]);
     const refsInfo = (source, extra = {}) => ({
-      signature: 'osig', pipeline: true, build: { running: false, step: '' }, status: {}, auto: { tpose: true, pose: true },
+      signature: 'osig', pipeline: true, build: { running: false, step: '' }, status: {}, auto: { tpose: true },
       now: '2026-11-14T21:00:00Z', drafts: { back: null },
       tpose: { filename: 'tpose_osig.png', created_at: '2026-11-14T20:00:00Z', freshness: { state: 'current' } },
       views: { back: { enabled: true, info: { filename: 'tpose_back_osig.png', freshness: { state: 'current' } } },

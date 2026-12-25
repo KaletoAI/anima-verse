@@ -1,11 +1,15 @@
 """Character reference renders for the 3D pipeline (mesh-input pose + default pose).
 
-After every outfit change (equip/unequip of a piece, outfit switch) a
-DEBOUNCED trigger renders two full-body reference images of the character in
-the CURRENT outfit: one in the mesh-input pose — an A-pose for humanoids —
-(the input for image->3D/rigging chains; kind "tpose" for historical reasons)
-and one in the default pose. Both live under characters/<name>/model_refs/,
-deliberately separate from the expression-variant cache.
+Two full-body reference images of the character in the CURRENT outfit: one in
+the mesh-input pose — an A-pose for humanoids — (the input for
+image->3D/rigging chains; kind "tpose" for historical reasons) and one in the
+default pose (kind "pose"). Both live under characters/<name>/model_refs/,
+deliberately separate from the expression-variant cache, and are keyed by the
+outfit alone.
+
+The mesh input is rendered by a DEBOUNCED trigger after every outfit change
+(equip/unequip of a piece, outfit switch). The default-pose picture is seen
+only in Game-Admin's reference fields, so only their Generate makes it.
 
 Debounce: getting fully dressed equips several pieces in quick succession —
 each mutation resets a timer per (character, kind) (trailing edge, latest
@@ -21,6 +25,7 @@ NOT a render in progress, and the UI must not claim one.
 """
 
 import contextlib
+import re
 import tempfile
 import threading
 from dataclasses import dataclass
@@ -255,6 +260,8 @@ TPOSE_VIEW_USE_CASES = {
 REF_EXPRESSION_PROMPT = "neutral relaxed facial expression"
 
 REF_KINDS = ("tpose", "pose")
+#: The kinds an outfit change renders by itself; the default-pose picture is made on demand only.
+AUTO_KINDS = ("tpose",)
 _IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
 _lock = threading.Lock()
@@ -409,18 +416,19 @@ def _debounce_seconds() -> float:
 
 
 def get_auto_kinds(character_name: str) -> Dict[str, bool]:
-    """Per-character, per-image toggles for the automatic outfit-change
-    render (profile field ``model_ref_auto``; missing key = enabled)."""
+    """Per-character toggles of the kinds an outfit change renders
+    (``AUTO_KINDS``; profile field ``model_ref_auto``, missing key = enabled)."""
     from app.models.character import get_character_profile
     try:
         raw = (get_character_profile(character_name) or {}).get("model_ref_auto") or {}
     except Exception:
         raw = {}
-    return {k: bool(raw.get(k, True)) for k in REF_KINDS}
+    return {k: bool(raw.get(k, True)) for k in AUTO_KINDS}
 
 
 def set_auto_kinds(character_name: str, updates: Dict[str, Any]) -> Dict[str, bool]:
-    """Merges per-image auto-render toggles into the character profile."""
+    """Merges the auto-render toggles (``AUTO_KINDS``, other keys are ignored)
+    into the character profile."""
     from app.core.keyed_lock import keyed_lock
     from app.models.character import get_character_profile, save_character_profile
     # Read AND write under the per-character profile lock (DATA-3): the save
@@ -428,9 +436,9 @@ def set_auto_kinds(character_name: str, updates: Dict[str, Any]) -> Dict[str, bo
     with keyed_lock("character_profile", character_name):
         profile = get_character_profile(character_name) or {}
         current = profile.get("model_ref_auto") or {}
-        merged = {k: bool(current.get(k, True)) for k in REF_KINDS}
+        merged = {k: bool(current.get(k, True)) for k in AUTO_KINDS}
         for key, val in (updates or {}).items():
-            if key in REF_KINDS:
+            if key in AUTO_KINDS:
                 merged[key] = bool(val)
         profile["model_ref_auto"] = merged
         save_character_profile(character_name, profile)
@@ -512,7 +520,8 @@ def state_fingerprint(character_name: str) -> str:
     """8-hex fingerprint of the triggered image-modifier state, "" when no
     ``image_modifier`` directive is active.
 
-    Used by ordinary pose references, not neutral mesh inputs or expressions.
+    Recorded with a render that applies the modifiers; no reference image,
+    mesh input or expression is keyed by it.
     Sorting directives makes their fingerprint independent of trigger order.
     """
     import hashlib
@@ -736,15 +745,13 @@ def live_piece_state(character_name: str, pieces: Optional[Dict[str, str]] = Non
     return piece_states(profile, pieces)
 
 
-def pose_reference_signature(character_name: str, signature: str) -> str:
-    """Ordinary pose references retain state identity, separate from mesh inputs."""
-    fp = state_fingerprint(character_name)
-    return f"{neutral_signature(signature)}-p{fp}" if fp else neutral_signature(signature)
+#: The end a character state once added to a signature: "-s" on meshes and T-poses, "-p" on default-pose pictures.
+_STATE_FORK_RE = re.compile(r"-[sp][0-9a-f]{8}(?![0-9a-f])")
 
 
 def is_state_fork(signature: str) -> bool:
-    """Retired mesh/T-pose fork; read only for rejection and garbage collection."""
-    return "-s" in (signature or "")
+    """Retired state fork of an outfit; read only for rejection and garbage collection."""
+    return bool(_STATE_FORK_RE.search(signature or ""))
 
 
 def find_ref_image(character_name: str, kind: str,
@@ -752,35 +759,28 @@ def find_ref_image(character_name: str, kind: str,
     """Path of the stored render of this kind for the given outfit
     combination (default: the currently worn one), or None.
 
-    ``signature=None`` means "what should be shown right now" and falls
-    back to the neutral entry of the same outfit when the state variant is
-    not rendered yet. An EXPLICIT signature is matched exactly — the
-    generation skip-check must not mistake the neutral render for the
-    state variant it is about to produce."""
+    A retired state fork is never served."""
     if kind == "face_view":
         path = get_model_refs_dir(character_name) / "face_view.png"
         return path if path.is_file() else None
     if kind not in REF_KINDS and kind not in VIEW_KINDS:
         return None
-    if kind != "pose" and (is_state_fork(signature) or "-p" in (signature or "")):
+    if is_state_fork(signature):
         return None
-    candidates = [signature]
     if signature is None:
         try:
-            pieces, items, sig = current_outfit_state(character_name)
+            pieces, items, signature = current_outfit_state(character_name)
             if kind == "pose":
-                sig = outfit_signature(pieces, items, character_name,
-                                       piece_state=live_piece_state(character_name, pieces))
+                signature = outfit_signature(pieces, items, character_name,
+                                             piece_state=live_piece_state(character_name, pieces))
         except Exception:
             return None
-        candidates = [pose_reference_signature(character_name, sig), sig] if kind == "pose" else [sig]
     from app.models.character import get_character_dir
     refs_dir = get_character_dir(character_name) / "model_refs"
-    for sig in candidates:
-        for ext in _IMAGE_EXTS:
-            p = refs_dir / f"{kind}_{sig}{ext}"
-            if p.exists():
-                return p
+    for ext in _IMAGE_EXTS:
+        p = refs_dir / f"{kind}_{signature}{ext}"
+        if p.exists():
+            return p
     return None
 
 
@@ -807,8 +807,7 @@ def invalidate_refs_for_item(character_name: str, item_id: str) -> Set[str]:
     actively, because the signature cannot notice it and the cache GC judges
     them valid (their pieces still exist and still re-sign to the same hash).
 
-    Returns the signatures purged — ordinary pose state variants count
-    as their own entry, exactly as they are stored.
+    Returns the signatures purged, exactly as they are stored.
     """
     out: Set[str] = set()
     if not item_id:
@@ -1125,8 +1124,6 @@ def generate_model_ref_images(character_name: str,
         raise ValueError(
             "generate_model_ref_images: pieces, items and signature must be "
             "given together (or none of them)")
-    # Mesh inputs remain neutral; ordinary pose references retain state identity.
-
     if kinds is None:
         auto = get_auto_kinds(character_name)
         kinds = tuple(k for k in REF_KINDS if auto.get(k))
@@ -1137,8 +1134,8 @@ def generate_model_ref_images(character_name: str,
 
     if signature is None:
         pieces, items, signature = current_outfit_state(character_name)
-    if is_state_fork(signature) or "-p" in signature:
-        raise ValueError("Mesh-input signatures must be neutral outfit signatures")
+    if is_state_fork(signature):
+        raise ValueError("Reference signatures must be neutral outfit signatures")
     from app.models.character import get_character_profile
     from copy import deepcopy
     mesh_profile = deepcopy(get_character_profile(character_name) or {})
@@ -1151,8 +1148,10 @@ def generate_model_ref_images(character_name: str,
                                piece_state=live_piece_state(character_name, pieces, mesh_profile)) != signature):
         logger.info("Skipping superseded mesh input for %s (%s)", character_name, signature)
         return {}
-    neutral = signature
-    signatures = {"tpose": signature, "pose": signature}
+    # The default pose is no mesh input: its key is the outfit without the mesh tokens.
+    signatures = {"tpose": signature,
+                  "pose": outfit_signature(pieces, items, character_name,
+                                           piece_state=live_piece_state(character_name, pieces, mesh_profile))}
     # Non-humanoid characters get their own mesh-input pose (a T-pose makes no
     # sense on four legs) and their own framing use case. Their default-pose
     # ref carries NO human pose template either — the empty override lets the
@@ -1188,7 +1187,7 @@ def generate_model_ref_images(character_name: str,
             raise ValueError("An extra T-pose view requires an existing main render")
     if not force:
         cached = tuple(k for k in kinds
-                       if k != "pose" and find_ref_image(character_name, k, signatures[k])
+                       if find_ref_image(character_name, k, signatures[k])
                        and (k != "tpose"
                             or all(find_ref_image(character_name,
                                                   f"tpose_{v}", signature)
@@ -1208,23 +1207,15 @@ def generate_model_ref_images(character_name: str,
     results: Dict[str, Optional[str]] = dict(base_results)
 
     from contextlib import ExitStack
-    from app.core.prompt_filters import image_modifier_snapshot
-    modifier_scope = ExitStack()
+    reference_scope = ExitStack()
 
     # No own task tracking here: the image service tracks every render as its
     # own queue task already — a wrapper would show a SECOND header task for
     # one image. Progress for the UI comes from the per-kind running stamp.
     try:
         for kind in kinds:
-            modifier_scope.close()
-            if kind == "pose":
-                modifier_scope.enter_context(image_modifier_snapshot(character_name))
-            signature = (pose_reference_signature(
-                character_name, outfit_signature(pieces, items, character_name,
-                                                 piece_state=live_piece_state(character_name, pieces, mesh_profile)))
-                         if kind == "pose" else neutral)
-            if kind == "pose" and not force and find_ref_image(character_name, kind, signature):
-                continue
+            reference_scope.close()
+            signature = signatures[kind]
             # T-pose: the pose leads the prompt (prompt_prefix) instead of
             # trailing a long outfit description — trailing pose text gets
             # too little weight and the render drifts into an A-pose. The
@@ -1252,7 +1243,8 @@ def generate_model_ref_images(character_name: str,
                     # outstretched hands off at the edges.
                     override_width=_w, override_height=_h,
                     output_stem=refs_dir / f"{kind}_{signature}",
-                    apply_state_modifiers=not _tpose,
+                    # The key names the outfit alone, so the picture shows no state.
+                    apply_state_modifiers=False, neutral_state=not _tpose,
                     # Wardrobe previews use the normal character match;
                     # only mesh-input references use the T-pose match.
                     occasion="tpose" if _tpose else "expression",
@@ -1269,7 +1261,7 @@ def generate_model_ref_images(character_name: str,
             # itself is never named (Ruling A29 — the reference shows it). Missing
             # views are never fatal: the mesh runs off the main render.
             if _tpose and path is not None:
-                view_reference = modifier_scope.enter_context(neutral_view_reference(path, refs_dir))
+                view_reference = reference_scope.enter_context(neutral_view_reference(path, refs_dir))
                 for view in views:
                     view_kind = f"tpose_{view}"
                     if not force and find_ref_image(character_name, view_kind,
@@ -1326,7 +1318,7 @@ def generate_model_ref_images(character_name: str,
                             "Model ref %s for %s (%s): render failed",
                             view_kind, character_name, signature)
     finally:
-        modifier_scope.close()
+        reference_scope.close()
         logger.info("Model refs for %s (%s): %s", character_name, signature,
                     {k: bool(v) for k, v in results.items()})
     return results
@@ -1499,20 +1491,16 @@ def _fire_kind(character_name: str, kind: str) -> None:
         return
     from app.core import generation_pause
     if generation_pause.hold(character_name, f"model_refs:{kind}",
-                             f"Outfit reference render · {_KIND_LABELS.get(kind, kind)} (automatic)", {"kind": kind}):
+                             "Outfit reference render · T-pose (automatic)", {"kind": kind}):
         return   # Ruling A42: paused — Resume renders it
     _fire_kinds(character_name, (kind,))
 
 
-#: How a held automatic reference render is named in the Figure tab's waiting list (Ruling A42).
-_KIND_LABELS = {"tpose": "T-pose", "pose": "pose"}
-
-
 def schedule_outfit_render(character_name: str) -> None:
     """Debounced trigger after an outfit mutation (trailing edge, latest
-    state wins): one timer per auto-enabled kind, re-armed by every
-    mutation. No-op when disabled in config or when every per-image toggle
-    of this character is off.
+    state wins): one timer per auto-enabled kind (``AUTO_KINDS``, never the
+    default-pose picture), re-armed by every mutation. No-op when disabled
+    in config or when the character's toggle is off.
 
     On the base-body pipeline the ``tpose`` kind is not scheduled: its
     dressed views are a step of the character's Build, and the Build has
@@ -1530,7 +1518,7 @@ def schedule_outfit_render(character_name: str) -> None:
     from app.core.base_body import is_base_pipeline
     auto = get_auto_kinds(character_name)
     pipeline = is_base_pipeline(character_name)
-    kinds = tuple(k for k in REF_KINDS if auto.get(k) and not (pipeline and k == "tpose"))
+    kinds = tuple(k for k in AUTO_KINDS if auto.get(k) and not (pipeline and k == "tpose"))
     if pipeline:
         kinds += (BUILD_TIMER,)
     _arm(character_name, kinds)

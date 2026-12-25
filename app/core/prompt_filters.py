@@ -17,7 +17,6 @@ Public API:
         from accumulated modifier text. Returns the same ctx for chaining.
 """
 import json
-from contextlib import contextmanager
 from contextvars import ContextVar
 from threading import RLock
 import re
@@ -105,7 +104,6 @@ _snapshot_lock = RLock()
 _snapshot_key = None
 _snapshot = None
 _snapshot_strict = False
-_render_modifiers = ContextVar("render_modifiers", default=None)
 
 
 def invalidate_filter_snapshot():
@@ -113,17 +111,6 @@ def invalidate_filter_snapshot():
     global _snapshot_key
     with _snapshot_lock:
         _snapshot_key = None
-
-
-@contextmanager
-def image_modifier_snapshot(character_name):
-    """Pin one render's directives for its key and every prompt consumer."""
-    directives = collect_image_modifiers(character_name)
-    token = _render_modifiers.set((character_name, directives))
-    try:
-        yield directives
-    finally:
-        _render_modifiers.reset(token)
 
 
 def load_filters(*, strict: bool = False) -> List[Dict[str, Any]]:
@@ -370,9 +357,6 @@ def collect_image_modifiers(character_name: str,
         anything else           — additive fragment, appended
     Returns (replacements, additive).
     """
-    pinned = _render_modifiers.get()
-    if pinned is not None and pinned[0] == character_name:
-        return pinned[1]
     replacements: List[Tuple[str, str]] = []
     additive: List[str] = []
     try:

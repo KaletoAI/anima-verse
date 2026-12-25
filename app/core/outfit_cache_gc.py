@@ -215,10 +215,9 @@ def _entry_valid(signature: str, manifest: Optional[Dict[str, Any]],
     """The rule of this module, for one cache entry. ``reachable`` is called
     only for an entry without a manifest (it may enumerate millions).
 
-    Retired -s forks are always unreachable. Ordinary pose-state references
-    (-p) are judged by their outfit base, independently of mesh inputs. A
-    base that is not shaped like a signature (a hand-named test file) can
-    never be produced — decided without the enumeration.
+    Retired state forks (-s, -p) are always unreachable. A name that is not
+    shaped like a signature (a hand-named test file) can never be produced —
+    decided without the enumeration.
 
     A manifest's open pieces (``piece_state``) re-sign with it; an entry is
     invalid when one of them is no longer ``closable`` (that render cannot be

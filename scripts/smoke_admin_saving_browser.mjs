@@ -56,6 +56,8 @@
  *   bodyfrom  "Body from: Sliders" -> 0 writes, Run all rests; Save -> 1 write (/base-body/shape with the source alone), and every Save rests
  *   hairstyle text and mode edited -> 0 writes; Save -> 1 write (/hair/settings with both), stored
  *   outfit    hairstyle of the saved outfit chosen -> 0 writes, Apply rests; another outfit asks; Save -> 1 write, stored
+ *   pose      the Wardrobe opened for an outfit without a default-pose picture -> 0 writes, "No render yet" with a Generate and no
+ *             Auto box; Generate (answered here) -> 1 write ({kinds: [pose]})
  *   piece     "Can be worn open" (on for an outer piece) taken off and the material of a held coat -> 0 writes; a filter asks, "Remove from inventory" names the edits; Save -> 1 write (/outfit-piece with
  *             exactly both), stored, the slots as before
  *   garment   left sleeve, trunk, depth in the coat's dialog -> 0 writes, Run all rests, closing asks; Save -> 1 write (/fit-settings
@@ -772,6 +774,19 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     const path = '/inventory/characters/Nora/outfit-sets/' + ready.work
     assert.deepEqual(writes, [[path + '/hairstyle', { hairstyle: ready.bun }]])
     assert.equal((await json(path)).hairstyle, ready.bun)
+  })
+
+  await run('pose', async () => {
+    await page.route(url => url.pathname === '/characters/Nora/model-refs/generate', route => route.fulfill({ json: { status: 'generating' } }))
+    await openNora('Wardrobe')
+    const field = page.locator('.ga-form').filter({ hasText: 'Made only when you press Generate' }).last()
+    await field.getByText('No render yet').waitFor()
+    await settle()
+    await shot('pose')
+    assert.deepEqual([writes, await field.getByText('Auto', { exact: true }).count()], [[], 0])
+    await field.getByRole('button', { name: 'Generate', exact: true }).click()
+    await settle()
+    assert.deepEqual(writes, [['/characters/Nora/model-refs/generate', { kinds: ['pose'] }]])
   })
 
   await run('piece', async () => {

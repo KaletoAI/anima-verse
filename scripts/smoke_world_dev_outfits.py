@@ -81,7 +81,7 @@ created in draft order — on_item order = the create step's inverse items):
       carrying the 5 new items. Right after the failed create NO render timer
       of Demo Fail is armed (apply_equipped_pieces notified the outfit change
       although nothing was stored; _wear_starting_outfit disarms it — red on
-      the code before this fix: {"pose", "figure_build"} were armed).
+      the code before this fix: a timer was armed).
       undo(run) -> complete, Demo Fail and its 5 items gone; the table dump
       and the file tree equal the ones taken before the create.
   (l) a set with two NEW pieces whose first slot is the same: Twin =
@@ -100,20 +100,20 @@ created in draft order — on_item order = the create step's inverse items):
       (replay=True, the discard's release — a turn end replays nothing since
       Task 9) names Demo Twin and replays the suppressed call, after which the armed
       kinds of Demo Twin are exactly schedule_outfit_render's set — on the
-      base-body pipeline {"pose", "figure_build"} (tpose is a Build step),
-      else {"tpose", "pose"}. undo(run) -> complete, Demo Twin gone, and NO
+      base-body pipeline {"figure_build"} (tpose is a Build step), else
+      {"tpose"}. undo(run) -> complete, Demo Twin gone, and NO
       timer of Demo Twin is armed any more (delete_character ->
       model_refs.cancel_character_timers).
       A timer body that had already started (armed by hand: the entry's
-      timer IS the running thread) for the gone Demo Twin, kinds "pose" and
+      timer IS the running thread) for the gone Demo Twin, kinds "tpose" and
       "figure_build" -> neither model_refs._fire_kinds nor
       figure_build.request is called (both replaced by recorders here, so
       no render is ever started). Positive control: the same for the
-      existing Demo Keeper, kind "pose" -> _fire_kinds called once with
-      ("Demo Keeper", ("pose",)). The same for Demo Keeper with
+      existing Demo Keeper, kind "tpose" -> _fire_kinds called once with
+      ("Demo Keeper", ("tpose",)). The same for Demo Keeper with
       character_row_exists raising sqlite3.OperationalError (a locked DB):
       only a CONFIRMED missing row is "gone", so it fires -> a second
-      ("Demo Keeper", ("pose",)) call.
+      ("Demo Keeper", ("tpose",)) call.
   (g) describe_template{template: "human-roleplay"} WITH the fake package ->
       line "outfit slots: head, underwear_top, underwear_bottom, top,
       bottom, feet"; human-default (no outfits) -> no "outfit slots:" line.
@@ -461,7 +461,7 @@ if len(items_l) == 3:
               "outfit takes its slot)" in res.line, res.line)
 
 # (m)
-want_m = {"pose", "figure_build"} if is_base_pipeline("Demo Twin") else {"tpose", "pose"}
+want_m = {"figure_build"} if is_base_pipeline("Demo Twin") else {"tpose"}
 # The turn defers the created character's renders (world_dev_media, plan
 # 2026-11-25-world-dev-free-media Task 2): nothing is armed until the turn
 # ends; the discard's release replays the suppressed schedule_outfit_render.
@@ -495,12 +495,12 @@ def started_timer(name, kind):
 
 
 try:
-    started_timer("Demo Twin", "pose")
+    started_timer("Demo Twin", "tpose")
     started_timer("Demo Twin", "figure_build")
     check("(m) gone character: no render, no Build", fired == [] and built == [], (fired, built))
-    started_timer("Demo Keeper", "pose")
-    check("(m) positive control: Demo Keeper pose fires once",
-          fired == [("Demo Keeper", ("pose",))], fired)
+    started_timer("Demo Keeper", "tpose")
+    check("(m) positive control: Demo Keeper T-pose fires once",
+          fired == [("Demo Keeper", ("tpose",))], fired)
     _orig_exists = charmod.character_row_exists
 
     def _locked(_name):
@@ -508,11 +508,11 @@ try:
 
     charmod.character_row_exists = _locked
     try:
-        started_timer("Demo Keeper", "pose")
+        started_timer("Demo Keeper", "tpose")
     finally:
         charmod.character_row_exists = _orig_exists
-    check("(m) a row check that fails (locked DB) fires as before: a second pose call",
-          fired == [("Demo Keeper", ("pose",)), ("Demo Keeper", ("pose",))], fired)
+    check("(m) a row check that fails (locked DB) fires as before: a second call",
+          fired == [("Demo Keeper", ("tpose",)), ("Demo Keeper", ("tpose",))], fired)
 finally:
     model_refs._fire_kinds, figure_build.request = _orig_fire, _orig_request
 model_refs.cancel_character_timers("Demo Keeper")

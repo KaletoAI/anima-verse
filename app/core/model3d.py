@@ -718,7 +718,7 @@ def tier_variant(model_path: Path, tier: str) -> Optional[Path]:
     together, so a tier can never drift onto another outfit's model.
     """
     from app.core.model_refs import is_state_fork
-    if is_state_fork(model_path.stem) or "-p" in model_path.stem:
+    if is_state_fork(model_path.stem):
         return None
     if tier in ("", FULL_TIER):
         return model_path if model_path.exists() else None
@@ -749,7 +749,7 @@ def find_model3d(character_name: str,
     trigger rebuilds it (``_on_older_base``). ``include_stale`` finds it
     anyway (deletion, status display)."""
     from app.core.model_refs import is_state_fork
-    if is_state_fork(signature) or "-p" in (signature or ""):
+    if is_state_fork(signature):
         return None
     candidates = [signature]
     if signature is None:
@@ -966,7 +966,7 @@ def _previous_dressed(character_name: str, directory: Path, base: tuple) -> Opti
         from app.core.model_refs import is_state_fork
         for p in directory.iterdir():
             if (p.suffix.lower() not in MODEL_EXTS or is_base_signature(p.stem) or is_outfit_body_signature(p.stem)
-                    or is_state_fork(p.stem) or "-p" in p.stem):
+                    or is_state_fork(p.stem)):
                 continue
             meta = _read_sidecar(p)
             if not (meta.get("figure") or {}).get("free_text") or not built_on_current_base(meta, base):
@@ -1030,7 +1030,7 @@ def find_model3d_serving(character_name: str) -> tuple:
         from app.core.outfit_match import outfit_similarity
         from app.core.base_body import is_base_signature
         for p in d.iterdir():
-            if p.suffix.lower() not in MODEL_EXTS or is_state_fork(p.stem) or "-p" in p.stem:
+            if p.suffix.lower() not in MODEL_EXTS or is_state_fork(p.stem):
                 continue
             # The base body is never an outfit's model (nor its stand-in).
             if is_base_signature(p.stem):
@@ -2716,7 +2716,7 @@ def save_uploaded_model(character_name: str, original_filename: str,
                         signature: Optional[str] = None) -> Dict[str, Any]:
     """Process an upload in a worker, then publish one final signature."""
     from app.core.model_refs import is_state_fork
-    if is_state_fork(signature) or "-p" in (signature or ""):
+    if is_state_fork(signature):
         raise ValueError("State fork mesh signatures are retired")
     pieces, items, current = current_outfit_state(character_name)
     return _save_uploaded_model(character_name, original_filename, contents,
@@ -2735,7 +2735,7 @@ def _save_uploaded_model(character_name: str, original_filename: str,
     that belongs to an FBX; a GLB embeds its textures. Validation is the
     caller's job (app/core/model_validate.py)."""
     from app.core.model_refs import is_state_fork
-    if is_state_fork(signature) or "-p" in signature:
+    if is_state_fork(signature):
         raise ValueError("State fork mesh signatures are retired")
     ext = Path(original_filename.lower()).suffix
     pieces, items, _ = outfit
@@ -4199,7 +4199,7 @@ def _generate_for_current_outfit(character_name: str, *, force: bool = False,
             rig = required_rig(character_name)
 
             from app.core.model_refs import is_state_fork
-            if is_state_fork(signature) or "-p" in (signature or ""):
+            if is_state_fork(signature):
                 return {"ok": False, "error": "state_fork_retired"}
             if signature is None:
                 _, _, signature = current_outfit_state(character_name)
@@ -5053,7 +5053,7 @@ def fetch_job_for_current_outfit(character_name: str, job_id: str, *,
     from app.imagegen.service import get_image_service
 
     from app.core.model_refs import is_state_fork
-    if is_state_fork(signature) or "-p" in (signature or ""):
+    if is_state_fork(signature):
         return {"status": "invalid", "error": "state_fork_retired"}
     with _lock:
         if character_name in _generating:

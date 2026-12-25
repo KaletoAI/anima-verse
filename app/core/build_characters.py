@@ -37,7 +37,7 @@ _WORK_FOLDERS = {"model_refs": "drafts", "model3d": "rollback", "garments": "att
 _REFERENCES = "model_refs/references/"
 #: The skill settings hold what a skill noted about its last run, and lie beside its caches.
 _RUN_STAMP, _SKILL_CACHE = "_timestamp", "_cache.json"
-#: The end of a signature that a state added (model_refs.pose_reference_signature; "-s" is the older way, model_refs.is_state_fork).
+#: The end of a signature that a state added before a picture was keyed by the outfit alone (model_refs.is_state_fork).
 _STATE = re.compile(r"-[sp][0-9a-f]{8}(?![0-9a-f])")
 #: What a record says in place of the name of another character. Not empty: a garment whose drape came from somebody else is
 #: told apart from one with a cut of its own by this field alone (garment_transfer_build.carried_texture_from). The brackets

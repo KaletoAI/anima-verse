@@ -152,7 +152,7 @@ def main() -> int:
         fired = []
         real_fire_kinds = model_refs._fire_kinds
         model_refs._fire_kinds = lambda c, kinds, *a, **kw: fired.append((c, kinds))
-        model_refs.get_auto_kinds = lambda _c: {"tpose": True, "pose": False}
+        model_refs.get_auto_kinds = lambda _c: {"tpose": True}
         # The timer body re-checks the character's row (a deleted one gets no
         # render); these characters exist only as stubbed views.
         model_refs._character_still_exists = lambda _c: True

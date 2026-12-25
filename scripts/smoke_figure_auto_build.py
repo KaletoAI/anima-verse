@@ -26,8 +26,8 @@ Expected, by hand from the brief:
 
 [1] Auto on (no ``figure_auto_build`` key = on): Kira equips the blouse →
     after the debounce ONE run, ``(Kira, "outfit_change", automatic)``; the
-    renders fired for Kira are ``pose`` only (no ``tpose`` kind, no
-    ``trigger_now(("tpose",))``).
+    reference renders fired for Kira are none (the T-pose is the Build's, the
+    default pose is made on demand only; no ``trigger_now(("tpose",))``).
 [2] Auto off (``set_auto_build(Kira, False)``): Kira equips the skirt → no
     run after the debounce; ``figure.pending_changes(Kira)`` is not empty; a
     manual ``start`` → "started", run ``(Kira, "manual", manual)``; a manual
@@ -239,7 +239,7 @@ def world_section():
     check("[1] one run after the debounce", wait_for(lambda: len(RUNS) >= 1), True)
     time.sleep(0.3)
     check("[1] runs", RUNS, [("Kira", "outfit_change", "auto")])
-    check("[1] Kira's renders: pose only", [k for n, k in FIRED if n == "Kira"], [("pose",)])
+    check("[1] Kira's renders: none", [k for n, k in FIRED if n == "Kira"], [])
     check("[1] no trigger_now for Kira", [c for c in NOW if c[0] == "Kira"], [])
     check("[1] still one run", len(RUNS), 1)
     check("[1] Kira idle", idle("Kira"), True)

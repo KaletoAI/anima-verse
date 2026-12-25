@@ -25,7 +25,7 @@ WHAT IT HOLDS — every automatic way generation work of the character starts
   character's garment FIFO (``garments``: queued by an automatic Build or an
   improvement) — they stay in the FIFO marked held, the worker skips them;
   a click's run (and a run a click attached to) is never held;
-* the automatic outfit reference renders (``model_refs`` T-pose / pose kinds
+* the automatic outfit reference render (``model_refs`` kind ``tpose``
   after an outfit change, off the pipeline) and the auto-mesh hook off the
   pipeline (``model3d.maybe_auto_generate_for_outfit``) and the mesh-part
   regeneration after a body-slot switch (``character_ops``) — held triggers;

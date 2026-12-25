@@ -3099,8 +3099,8 @@ def _notify_outfit_changed(character_name: str, source: str, *,
                             displaced: Optional[List[str]] = None,
                             stored: bool = True) -> None:
     """Single funnel for "worn state changed": state-history entry + SSE
-    outfit event + debounced 3D reference renders (T-pose + default pose,
-    app/core/model_refs.py). All five worn-state mutations below go through
+    outfit event + debounced figure Build or T-pose reference render
+    (app/core/model_refs.py). All five worn-state mutations below go through
     here.
 
     ``source`` is the caller context (skill / compliance / wardrobe / …) and

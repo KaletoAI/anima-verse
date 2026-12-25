@@ -14,7 +14,7 @@ State angles accept [-180,180] independently of the fixture rest limit 45. Legac
 files plus 4 T-pose views = 22 unreachable files, all must be removed.
 Tier-animationen P1 adds three animal views: main + front/back/right = four
 neutral animal images, all using the outfit-only signature.
-An active state changes motion only; mesh signatures stay outfit-only.
+An active state changes motion only; mesh signatures and the default-pose picture stay outfit-only.
 Two unchanged polls require zero definition and profile reloads on the second.
 Finite state factors 1e308 squared overflow; effective limits require frequency
 20, damping 10 and gravity 10, with every payload number finite.
@@ -306,21 +306,9 @@ def main():
             check(len(mesh_calls) == 4 and all(not call['apply_state_modifiers'] for call in mesh_calls), 'all four mesh views exclude image modifiers')
             check(all(str(call['output_stem']).endswith(neutral) for call in mesh_calls), 'all mesh views use neutral signature')
             pose_call = next(call for call in calls if call['image_use_case'] == 'outfit')
-            check(pose_call['apply_state_modifiers'] and '-p' in str(pose_call['output_stem']), 'ordinary pose retains state signature and modifier')
+            check(not pose_call['apply_state_modifiers'] and pose_call['neutral_state']
+                  and pose_call['output_stem'].name == 'pose_' + neutral, 'default pose: outfit key, no state in the picture')
             check(all('-s' not in path.name for path in refs.iterdir()), 'no retired fork file generated')
-            def transition(*args, **kwargs):
-                if kwargs['image_use_case'] == 'tpose':
-                    change(active_conditions=[])
-                else:
-                    expected_sig = model_refs.pose_reference_signature('sample', neutral)
-                    check(str(kwargs['output_stem']).endswith(expected_sig), 'pose key captured after preceding render')
-                    change(active_conditions=[{'name': 'first'}])
-                    check(prompt_filters.apply_image_modifiers('sample', 'plain') == 'plain', 'pose prompt uses pinned neutral snapshot')
-                return generate(*args, **kwargs)
-            with patch('app.core.expression_regen.render_character_image', side_effect=transition), patch.object(model_refs, 'enabled_tpose_views', return_value=()), patch.object(model_refs, 'is_humanoid', return_value=True):
-                for explicit in ({}, {'pieces': {}, 'items': [], 'signature': neutral}):
-                    change(active_conditions=[{'name': 'first'}])
-                    model_refs.generate_model_ref_images('sample', kinds=('tpose', 'pose'), force=True, **explicit)
             calls.clear()
             with (
                 patch('app.core.expression_regen.render_character_image', side_effect=generate),
@@ -331,8 +319,8 @@ def main():
                                                      pieces={}, items=[], signature=neutral)
             check(not calls[0]['apply_state_modifiers'] and str(calls[0]['output_stem']).endswith(neutral),
                   'explicit combination mesh input stays neutral')
-            check(calls[1]['apply_state_modifiers'] and '-p' in str(calls[1]['output_stem']),
-                  'explicit ordinary pose retains state identity and modifier')
+            check(not calls[1]['apply_state_modifiers'] and calls[1]['output_stem'].name == 'pose_' + neutral,
+                  'explicit default pose stays neutral')
             calls.clear()
             with (
                 patch('app.core.expression_regen.render_character_image', side_effect=generate),
@@ -393,14 +381,15 @@ def main():
             else:
                 raise AssertionError('stale candidate generated')
             from app.core.character_io import export_character_to_zip, import_character_from_zip
-            keep = [meshes / (neutral + '.glb'), refs / ('pose_' + neutral + '-p12345678.png')]
+            keep = [meshes / (neutral + '.glb'), refs / ('pose_' + neutral + '.png')]
+            (refs / ('pose_' + neutral + '-p12345678.png')).write_bytes(b'fixture')
             for path in keep:
                 path.write_bytes(b'fixture')
             charpack = export_character_to_zip('sample')
             with zipfile.ZipFile(io.BytesIO(charpack)) as archive:
                 names = archive.namelist()
-                check(not any('-sdeadbeef' in name for name in names), 'character export excludes retired files and companions')
-                check(all('files/' + str(path.relative_to(get_character_dir('sample'))) in names for path in keep), 'character export keeps neutral and ordinary pose references')
+                check(not any('-sdeadbeef' in name or '-p12345678' in name for name in names), 'character export excludes retired files and companions')
+                check(all('files/' + str(path.relative_to(get_character_dir('sample'))) in names for path in keep), 'character export keeps the neutral model and default pose')
                 incoming = {name: archive.read(name) for name in names}
             incoming['files/model3d/low/raw/' + fork + '.json'] = b'{}'
             incoming['files/model_refs/tpose_' + fork + '.png'] = b'fixture'

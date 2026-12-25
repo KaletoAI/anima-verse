@@ -1365,7 +1365,7 @@
     "Render no 3D model — until another one is selected or generated.": "Kein 3D-Modell rendern — bis ein anderes ausgewählt oder erzeugt wird.",
     "render nothing": "nichts rendern",
     "Render this image automatically after outfit changes": "Dieses Bild nach Outfit-Wechseln automatisch rendern",
-    "Rendered automatically after outfit changes (debounced); Generate re-renders the current combination.": "Wird nach Outfit-Wechseln automatisch gerendert (gebündelt); Generieren rendert die aktuelle Kombination neu.",
+    "Made only when you press Generate: the current outfit, without the character’s states (1 image job)": "Entsteht nur mit „Generieren“: das aktuelle Outfit ohne die Zustände des Charakters (1 Bild-Job)",
     "Rendered automatically after outfit changes (debounced); Generate re-renders the current combination. The pose render feeds the image-to-3D pipeline.": "Wird nach Outfit-Wechseln automatisch gerendert (gebündelt); Generieren rendert die aktuelle Kombination neu. Der Pose-Render ist der Input für die Bild→3D-Pipeline.",
     "The Figure tab's Build makes these views (its \"Build automatically\" decides when). A back or side view is a draft composited onto the base view on the CPU — no second render.": "Der Build im Figur-Tab macht diese Ansichten („Automatisch bauen“ entscheidet, wann). Eine Rücken- oder Seitenansicht ist ein Entwurf, der auf der CPU auf die Grundansicht montiert wird — kein zweites Rendering.",
     "Rendered expression images cleared": "Gerenderte Ausdrucksbilder gelöscht",

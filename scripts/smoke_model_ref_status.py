@@ -13,8 +13,8 @@ What the status must say, derived BY HAND from the contract in
 
   [1] idle           — no timer, no thread:   running False, scheduled False,
                        all four stamps None.
-  [2] scheduled      — ``schedule_outfit_render`` with auto {tpose: on,
-                       pose: off} and a debounce of 3600 s arms EXACTLY one
+  [2] scheduled      — ``schedule_outfit_render`` with auto {tpose: on}
+                       and a debounce of 3600 s arms EXACTLY one
                        timer (tpose): tpose scheduled True / running False,
                        pose both False. ``scheduled_at`` lies in [t0, t1] of
                        the call, ``due_at − scheduled_at`` is EXACTLY 3600 s
@@ -39,8 +39,10 @@ What the status must say, derived BY HAND from the contract in
                        recorder stays empty and the newer entry survives.
                        The live timer (delay 0.05 s) fires the recorder with
                        force False and clears its entry.
-  [8] auto off       — ``schedule_outfit_render`` with every toggle off arms
-                       nothing; with the feature disabled it arms nothing.
+  [8] auto off       — ``schedule_outfit_render`` with the toggle off arms
+                       nothing; with the feature disabled it arms nothing;
+                       with both on it arms the T-pose alone, even where a
+                       toggle names the pose (made on demand only).
   [9] payload        — ``get_model_refs_info`` carries ``status`` + ``now``
                        and NO ``pending`` key any more (no compat alias).
 
@@ -76,7 +78,7 @@ def check(label: str, ok: bool, detail: str = "") -> None:
 
 
 # --- stubs: no world data, no renders ---------------------------------------
-AUTO = {"tpose": True, "pose": False}
+AUTO = {"tpose": True}
 ENABLED = [True]
 FIRED = []      # (character, kinds, force) as _fire_kinds would receive them
 
@@ -127,7 +129,7 @@ def test_scheduled():
     st = info["status"]
     check("tpose scheduled, not running",
           st["tpose"]["scheduled"] is True and st["tpose"]["running"] is False, str(st["tpose"]))
-    check("pose (auto off) idle", _idle(st, "pose"), str(st["pose"]))
+    check("pose (never automatic) idle", _idle(st, "pose"), str(st["pose"]))
     check("started_at None while only scheduled", st["tpose"]["started_at"] is None)
     sched = parse_iso(st["tpose"]["scheduled_at"])
     due = parse_iso(st["tpose"]["due_at"])
@@ -242,18 +244,17 @@ def test_stale_timer():
 def test_auto_off():
     print("[8] auto off / disabled")
     _reset()
-    AUTO.update({"tpose": False, "pose": False})
+    AUTO.update({"tpose": False})
     mr.schedule_outfit_render(CHAR)
-    check("all toggles off arms nothing", mr._pending_timers == {})
+    check("toggle off arms nothing", mr._pending_timers == {})
     AUTO.update({"tpose": True, "pose": True})
     ENABLED[0] = False
     mr.schedule_outfit_render(CHAR)
     check("feature disabled arms nothing", mr._pending_timers == {})
     ENABLED[0] = True
     mr.schedule_outfit_render(CHAR)
-    check("both on arms both kinds",
-          set(mr._pending_timers) == {(CHAR, "tpose"), (CHAR, "pose")})
-    AUTO.update({"tpose": True, "pose": False})
+    check("on arms the T-pose alone", set(mr._pending_timers) == {(CHAR, "tpose")})
+    AUTO.pop("pose")
     _reset()
 
 

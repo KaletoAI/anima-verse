@@ -15,10 +15,9 @@ WHAT IS CHECKED, and where every expected value comes from
 ----------------------------------------------------------
 
 Default config: ``model_ref_renders_enabled`` missing = on (``model_refs._enabled``),
-no ``model_ref_auto`` key = every reference kind on, debounce 60 s — so an
-untouched character's ``schedule_outfit_render`` arms at least the "pose"
-timer (the "pose" kind is never dropped, on or off the pipeline;
-smoke_world_dev_outfits (m) shows the full sets).
+no ``model_ref_auto`` key = the T-pose on, debounce 60 s — so an untouched
+character's ``schedule_outfit_render`` arms exactly one timer: the Build's on
+the pipeline, the T-pose's off it (smoke_world_dev_outfits (m)).
 
 The plugin registry is cleared and one fake species with the slots
 ["top", "feet"] is registered (as smoke_world_dev_outfits), so a starting
@@ -28,7 +27,7 @@ outfit of two NEW pieces is valid.
       Demo Clogs [feet]] through run_tool (turn 1 of run R) -> ok; right after
       it NO model_refs timer of Demo Defer is armed (the create's
       apply_equipped_pieces called schedule_outfit_render — that is what
-      armed {"pose", ...} before this task, smoke_world_dev_outfits (m) — and
+      armed a timer before this task, smoke_world_dev_outfits (m) — and
       the guard swallowed it), ``figure_build.start`` was called 0 times,
       ``is_deferred("Demo Defer")`` is True and the recorded suppressed
       triggers contain "model_refs.schedule_outfit_render".
@@ -38,9 +37,9 @@ outfit of two NEW pieces is valid.
       False, suppressed contains "garment_assembly.schedule", recorded with
       the arguments ((None,), {"retry": False}) although the call passed the
       signature "sig-stale" (the replay re-resolves the serving model). A
-      timer body of Demo Defer kind "pose" that had already started (the
+      timer body of Demo Defer kind "tpose" that had already started (the
       armed entry's timer IS the running thread) -> ``_fire_kinds`` NOT
-      called (0 calls), recorded as "model_refs._fire_kind:pose".
+      called (0 calls), recorded as "model_refs._fire_kind:tpose".
   (c) with ``figure_build.on_pipeline`` / ``auto_build_on`` patched to True and
       ``generation_pause.hold_build`` to False: ``release_all(R, replay=True)``
       (the discard's release, Task 9) returns ["Demo Defer"]; its replay
@@ -56,8 +55,7 @@ outfit of two NEW pieces is valid.
       ["Demo Defer"], still 2 start calls, the record is dropped (a later
       release_all replays nothing either).
   (d) a character NOT touched by any run ("Demo Other", saved directly):
-      ``schedule_outfit_render`` arms timers as before (>= 1, "pose" among
-      them); ``cancel_character_timers`` disarms them (0 left).
+      ``schedule_outfit_render`` arms its one timer as before; ``cancel_character_timers`` disarms them (0 left).
   (e) a character deferred and then deleted before the release (``defer``
       "Demo Gone" under run R2, a suppressed request, the row deleted):
       ``release_all(R2, replay=True)`` returns ["Demo Gone"] but replays nothing — 0 new
@@ -70,11 +68,10 @@ outfit of two NEW pieces is valid.
       recorded. A release between check and record is therefore impossible
       by construction (one lock acquisition), not by timing.
   (i) the replay of a swallowed timer body re-arms ONLY that kind: "Demo
-      Other" deferred under "run-i", a started "pose" timer body swallowed ->
-      the suppressed triggers are exactly ["model_refs._fire_kind:pose"];
-      ``release_all("run-i", replay=True)`` -> the armed timers are exactly {"pose"} (a
-      schedule_outfit_render replay would also arm the T-pose or the Build
-      timer, (d)).
+      Other" deferred under "run-i", a started "tpose" timer body swallowed ->
+      the suppressed triggers are exactly ["model_refs._fire_kind:tpose"];
+      ``release_all("run-i", replay=True)`` -> the armed timers are exactly {"tpose"} (a
+      schedule_outfit_render replay would arm the Build timer on the pipeline).
   (j) the off-pipeline auto-mesh hook is guarded itself (plan
       2026-11-25-world-dev-free-fixes, Task 4 / F5): ``model3d.trigger_generation``
       and ``figure_build.request`` are replaced by counters,
@@ -365,10 +362,10 @@ try:
     with wdm._lock:
         rec = wdm._suppressed["Demo Defer"]["garment_assembly.schedule"]
     check("(b) assembly recorded without the signature", rec == ((None,), {"retry": False}), rec)
-    started_timer("Demo Defer", "pose")
+    started_timer("Demo Defer", "tpose")
     check("(b) a started timer body renders nothing while deferred", fired == [], fired)
     check("(b) the timer body recorded with its kind",
-          "model_refs._fire_kind:pose" in wdm.suppressed_triggers("Demo Defer"),
+          "model_refs._fire_kind:tpose" in wdm.suppressed_triggers("Demo Defer"),
           wdm.suppressed_triggers("Demo Defer"))
 
     # (c)
@@ -401,7 +398,7 @@ try:
     model_refs.schedule_outfit_render("Demo Other")
     got = armed("Demo Other")
     check("(d) untouched character: timers armed as before",
-          len(got) >= 1 and "pose" in got, got)
+          len(got) == 1 and got <= {"tpose", "figure_build"}, got)
     model_refs.cancel_character_timers("Demo Other")
     check("(d) cancel disarms them", armed("Demo Other") == set(), armed("Demo Other"))
 
@@ -442,12 +439,12 @@ try:
     # (i)
     model_refs.cancel_character_timers("Demo Other")
     wdm.defer("Demo Other", "run-i")
-    started_timer("Demo Other", "pose")
+    started_timer("Demo Other", "tpose")
     check("(i) only the timer body recorded",
-          wdm.suppressed_triggers("Demo Other") == ["model_refs._fire_kind:pose"],
+          wdm.suppressed_triggers("Demo Other") == ["model_refs._fire_kind:tpose"],
           wdm.suppressed_triggers("Demo Other"))
     wdm.release_all("run-i", replay=True)
-    check("(i) replay re-armed only that kind", armed("Demo Other") == {"pose"},
+    check("(i) replay re-armed only that kind", armed("Demo Other") == {"tpose"},
           armed("Demo Other"))
     model_refs.cancel_character_timers("Demo Other")
 

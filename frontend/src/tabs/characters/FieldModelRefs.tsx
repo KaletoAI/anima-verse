@@ -11,7 +11,8 @@
  * GET .../model-refs/{tpose|pose} (image), POST .../model-refs/generate.
  * The face view's own button opens the image dialog (backend, LoRAs, prompt
  * for that one run); every other button fires directly.
- * The pair is also generated automatically after outfit changes (debounced).
+ * Off the figure pipeline the `tpose` is also made automatically after outfit changes (debounced); the `pose` is made
+ * by its Generate alone and shows the outfit without the character's states.
  * Every picture is a shared RefImage tile (creation time, model · size).
  * ``refreshKey`` (e.g. the equipped signature) reloads + cache-busts when the
  * outfit changes, so the preview follows the current combination.
@@ -96,7 +97,8 @@ export interface RefsInfo {
   /** Base-body pipeline: per dressed back/side view, the draft it was composited
    *  from (served as `tpose_<view>_draft`). */
   drafts?: Record<string, RefInfo | null>
-  auto?: { tpose?: boolean; pose?: boolean }
+  /** Automatic render after an outfit change; the default pose has none. */
+  auto?: { tpose?: boolean }
   /** Base-body pipeline: the character's Build (it renders the dressed views; a manual
    *  render of them is refused while it runs — 409, shown under the images). */
   build?: { running: boolean; step?: string }
@@ -138,13 +140,13 @@ const POLL_SLOW_AFTER = 40
 
 /**
  * The body of POST …/model-refs/generate: one view → exactly that view's job (`{kinds: ['tpose'], view}` — an
- * explicit view ignores the auto toggles and replaces only that image); none → this panel's checked kinds, and on
- * the pipeline always the T-pose pass.
+ * explicit view ignores the auto toggle and replaces only that image); none → this panel's kinds, the T-pose only while
+ * its Auto box is on (on the pipeline always).
  */
 export function generateBody(view: string | undefined, kinds: readonly RefKind[], info: Pick<RefsInfo, 'pipeline' | 'auto'>):
   { kinds: RefKind[]; view?: string } {
   if (view) return { kinds: ['tpose'], view }
-  return { kinds: kinds.filter((k) => (!!info.pipeline && k === 'tpose') || info.auto?.[k] !== false), view }
+  return { kinds: kinds.filter((k) => k === 'pose' || !!info.pipeline || info.auto?.tpose !== false), view }
 }
 
 /** Seconds from `since` to `now` (server stamps); -1 when either is missing. */
@@ -355,14 +357,14 @@ export function FieldModelRefs({
   }, [busy, enc, startPoll, t, toast])
   const closeFaceDialog = useCallback(() => setFaceDialogOpen(false), [])
 
-  // Per-image toggle for the automatic outfit-change render (persisted per
-  // character); the Generate button fires exactly the checked ones.
+  // Toggle for the T-pose's automatic outfit-change render (persisted per
+  // character); off, the Generate button leaves it out too.
   const setAuto = useCallback(
-    async (kind: RefKind, value: boolean) => {
-      setInfo((prev) => ({ ...prev, auto: { ...(prev.auto || {}), [kind]: value } }))
+    async (value: boolean) => {
+      setInfo((prev) => ({ ...prev, auto: { tpose: value } }))
       try {
         const d = await apiPost<{ auto: RefsInfo['auto'] }>(
-          `/characters/${enc}/model-refs/auto`, { [kind]: value })
+          `/characters/${enc}/model-refs/auto`, { tpose: value })
         setInfo((prev) => ({ ...prev, auto: d.auto }))
       } catch (e) {
         toast(t('Error') + ': ' + (e as Error).message, 'error')
@@ -402,15 +404,14 @@ export function FieldModelRefs({
     [enc, load, t, toast],
   )
 
-  const autoOn = (kind: RefKind) => info.auto?.[kind] !== false
+  const autoOn = info.auto?.tpose !== false
   // On the figure pipeline the T-pose pass is a step of the Build: the Figure tab's
   // "Build automatically" decides (one switch per thing), so this toggle is off-limits.
   const buildDecides = (kind: RefKind) => !!info.pipeline && kind === 'tpose'
   /** Every kind of this view is the Build's (the dressed views on the pipeline). */
   const pipelineViews = kindList.every(buildDecides)
-  // What Generate fires: the checked kinds, and on the pipeline always the T-pose pass.
-  const fires = (kind: RefKind) => buildDecides(kind) || autoOn(kind)
-  const anyAuto = kindList.some((k) => fires(k))
+  // Whether Generate has something to fire (`generateBody`): only an unchecked T-pose stays out.
+  const anyKind = generateBody(undefined, kindList, info).kinds.length > 0
 
   // Server-reported state of OUR kinds, with how long it has persisted
   // (server clock, as of the last poll). -1 = not in that state.
@@ -666,7 +667,7 @@ export function FieldModelRefs({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid var(--border, #30363d)',
             paddingTop: 6 }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={blocked || !anyAuto}
+              <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={blocked || !anyKind}
                 title={t('Re-renders the current combination, every switched-on view included')}
                 onClick={() => generate()}>
                 {showGenerating ? t('Generating…') : renderAllLabel(extraViews.length, t)}
@@ -679,13 +680,13 @@ export function FieldModelRefs({
               ) : null}
             </div>
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-              {kindList.map((kind) => (
-                <label key={kind} style={{ display: 'flex', gap: 4, alignItems: 'center', cursor: 'pointer' }}
+              {kindList.includes('tpose') ? (
+                <label style={{ display: 'flex', gap: 4, alignItems: 'center', cursor: 'pointer' }}
                   title={t('Render this image automatically after outfit changes')}>
-                  <input type="checkbox" checked={autoOn(kind)} onChange={(e) => setAuto(kind, e.target.checked)} />
+                  <input type="checkbox" checked={autoOn} onChange={(e) => setAuto(e.target.checked)} />
                   <span>{t('Auto')}</span>
                 </label>
-              ))}
+              ) : null}
               {toggleViews.map((view) => (
                 <label key={view} style={{ display: 'flex', gap: 4, alignItems: 'center', cursor: 'pointer' }}
                   title={view === 'face' ? t('Render a face close-up for face retexture')
@@ -771,7 +772,7 @@ export function FieldModelRefs({
           ? t(BUILD_MAKES_VIEWS)
           : kindList.includes('tpose')
           ? t('Rendered automatically after outfit changes (debounced); Generate re-renders the current combination. The pose render feeds the image-to-3D pipeline.')
-          : t('Rendered automatically after outfit changes (debounced); Generate re-renders the current combination.')}
+          : t('Made only when you press Generate: the current outfit, without the character’s states (1 image job)')}
       </div>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
         {/* On the pipeline the dressed views are the Build's (its "Build (N jobs)" is this tab's Run all, beside
@@ -781,7 +782,7 @@ export function FieldModelRefs({
           <button
             type="button"
             className="ga-btn ga-btn-sm"
-            disabled={blocked || !anyAuto}
+            disabled={blocked || !anyKind}
             onClick={() => generate()}
           >
             {showGenerating ? t('Generating…') : t('Generate')}
@@ -794,23 +795,22 @@ export function FieldModelRefs({
               : t('Render queued')}
           </span>
         ) : null}
-        {kindList.filter((kind) => !buildDecides(kind)).map((kind) => (
+        {kindList.includes('tpose') && !info.pipeline ? (
           <label
-            key={kind}
             style={{ display: 'flex', gap: 4, alignItems: 'center', cursor: 'pointer' }}
             title={t('Render this image automatically after outfit changes')}
           >
             <input
               type="checkbox"
-              checked={autoOn(kind)}
-              onChange={(e) => setAuto(kind, e.target.checked)}
+              checked={autoOn}
+              onChange={(e) => setAuto(e.target.checked)}
             />
             <span>
               {t('Auto')}
-              {kindList.length > 1 ? ` · ${label(kind)}` : ''}
+              {kindList.length > 1 ? ` · ${label('tpose')}` : ''}
             </span>
           </label>
-        ))}
+        ) : null}
         {hasViews
           ? toggleViews.map((view) => (
               <label

@@ -1959,9 +1959,10 @@ and `apply_state_modifiers=False`. Generation, uploads, finished-job retrieval,
 Improvements and model selection reject retired `<sig>-s<fp>` forks. Cache GC
 removes these files and their tiers, textures, raw and prerig derivatives.
 A character whose only mesh is such a fork has no usable model until a neutral
-model is available. Ordinary pose references use `<sig>-p<fp>` state identity;
-expressions retain their existing state fingerprint. Their image modifiers,
-as well as chat/profile/gallery image modifiers, continue to apply.
+model is available. The default-pose picture is keyed by the outfit alone as
+well and shows no state; its former `<sig>-p<fp>` files are retired forks like
+`-s`. Expressions are made without states, too. The image modifiers of
+chat, profile and gallery images continue to apply.
 
 
 ### Extension motion calibration: spill, static pull and character sliders

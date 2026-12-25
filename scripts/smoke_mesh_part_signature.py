@@ -31,11 +31,10 @@ with tempfile.TemporaryDirectory() as tmp:
         assert mr.outfit_signature({}, [], 'fixture') == off
         refs = Path(tmp) / 'model_refs'
         refs.mkdir()
-        (refs / (f'pose_{off}-pstate.png')).write_bytes(b'fixture')
-        with patch.object(mr, 'current_outfit_state', return_value=({}, [], on)), patch.object(
-                mr, 'state_fingerprint', return_value='state'), patch(
+        (refs / (f'pose_{off}.png')).write_bytes(b'fixture')
+        with patch.object(mr, 'current_outfit_state', return_value=({}, [], on)), patch(
                 'app.models.character.get_character_dir', return_value=Path(tmp)):
-            assert mr.find_ref_image('fixture', 'pose').name == f'pose_{off}-pstate.png'
+            assert mr.find_ref_image('fixture', 'pose').name == f'pose_{off}.png'
 
         profile['body_slots']['slot']['switch'] = 'on'
         assert mr.mesh_signature({'cover': 'item'}, [], 'fixture', mr.mesh_variant('fixture', {'cover': 'item'})) == off

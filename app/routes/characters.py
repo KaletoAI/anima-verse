@@ -1600,7 +1600,7 @@ async def generate_character_model_refs(character_name: str,
     """Manually fires the reference render (debounce skipped). Body
     ``{"kinds": ["pose"]}`` narrows to specific images — each tab sends its
     own kind, so wardrobe (pose) and 3D (tpose) generate independently.
-    Without kinds the per-image auto toggles decide. ``view`` selects exactly
+    Without kinds the auto toggle decides (T-pose alone). ``view`` selects exactly
     main or one body-form T-pose view, leaving other renders untouched.
     With ``view: "face"`` the image dialog may add ``prompt``, ``backend``
     (explicit, no fallback), ``loras`` and ``negative_prompt`` — for this
@@ -1775,8 +1775,8 @@ def _magic_override(value: Any) -> Optional[bool]:
 
 @router.post("/{character_name}/model-refs/auto")
 async def set_character_model_refs_auto(character_name: str, request: Request) -> Dict[str, Any]:
-    """Per-image toggles for the automatic outfit-change render
-    (body: {tpose?: bool, pose?: bool})."""
+    """The toggle of the automatic outfit-change render (body: {tpose?: bool};
+    the default pose is made by the generate route alone)."""
     import asyncio
     body = await request.json()
     return await asyncio.to_thread(_set_character_model_refs_auto_sync,
