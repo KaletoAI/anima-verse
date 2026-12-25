@@ -761,7 +761,7 @@ def _referenced_prop_ids(loc: Dict[str, Any]) -> List[str]:
 
     Three places store one: a furnishing placement (``layout.props[].prop_id``),
     the optional frame/leaf prop of a wall opening
-    (``layout.openings[].prop_id``, world_ops._sanitize_opening) and the
+    (``layout.openings[].prop_id``, map3d_sanitize._sanitize_opening) and the
     location's own ``default_door_prop_id``, which fills every door that names
     none (2026-08-27). All three are stored references, so all three are a
     DEPENDENCY of the pack — a prop that does not travel renders as "missing"
@@ -997,9 +997,8 @@ def _sanitize_imported_location(loc: Dict[str, Any]) -> List[str]:
       dropped, and so is an index the outline does not have.
     """
     from app.core.place_group_migration import rename_place_groups
-    from app.core.world_ops import (_GROUND_FORBIDDEN, _sanitize_map3d,
-                                    _sanitize_room_layout,
-                                    sanitize_ground_layout)
+    from app.core.map3d_sanitize import (
+        _GROUND_FORBIDDEN, _sanitize_map3d, _sanitize_room_layout, sanitize_ground_layout)
     from app.models.world import GROUND_ROOM_ID
 
     warnings: List[str] = []

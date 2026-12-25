@@ -24,7 +24,7 @@ def main():
         paths.init(tmp)
         from app.core import scene_recipe as sr, door_models as dm, hull_styles as hs
         from app.core.door_styles import load_door_styles
-        from app.core import world_ops as wo
+        from app.core import map3d_sanitize, world_ops as wo
         styles = load_door_styles()
         assert hasattr(sr, "door_choice"), "missing unified door resolution"
         choose = sr.door_choice
@@ -56,9 +56,9 @@ def main():
         assert hs.validate_style({"door_style":"bad"}, "test")["door_style"] == "panel"
         assert hs.validate_description({"overrides":{"door_color":"#123456"}}, {})["overrides"]["door_color"] == "#123456"
         op = dict(edge="N",at=.5,type="door",width_m=.9,height_m=2.1,door_style="glass")
-        assert wo._sanitize_opening(op)["door_style"] == "glass"
-        assert "door_style" not in wo._sanitize_opening({**op,"door_style":"../bad"})
-        assert wo.safe_door_style_id("glass") == "glass" and wo.safe_door_style_id("bad") == ""
+        assert map3d_sanitize._sanitize_opening(op)["door_style"] == "glass"
+        assert "door_style" not in map3d_sanitize._sanitize_opening({**op,"door_style":"../bad"})
+        assert map3d_sanitize.safe_door_style_id("glass") == "glass" and map3d_sanitize.safe_door_style_id("bad") == ""
 
         door = dict(level=0, at_world=[2,3], along=[1,0], width_m=.9, height_m=2.1,
                     base_y=0, rooms=["a"], _door_prop=sr._door_prop_of({"door_style":"glazed"}))
@@ -200,7 +200,7 @@ def main():
             gallery.find.return_value = None
             assert lm.get_client_meta("loc") is None
         # The same opening sanitizer serves hull openings.
-        clean = wo._sanitize_map3d({**hull["map3d"],"hull_openings":[{
+        clean = map3d_sanitize._sanitize_map3d({**hull["map3d"],"hull_openings":[{
             **hull["map3d"]["hull_openings"][0],"door_style":"glass"}]})
         assert clean["hull_openings"][0]["door_style"] == "glass"
         # Two faces .10 m apart are one shared wall (mirror tolerance .15),

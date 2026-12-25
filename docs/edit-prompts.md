@@ -250,14 +250,14 @@ Phases; each one ends with its smokes green.
 | C22 | `app/core/model_refs.py:105/:225`, `:139-193` (views) | "as <ref 1>", "the same figure in <ref 1> …" |
 | C23 | `garment_beard.py:46`, `garment_template_views.py:44/50/160`, `shell_base_views.py:50-53`, `base_skin.py:102/104`, `footwear_source.py:96`, `expression_regen` member prompts, `full_body_reference.py` | `<ref 1>` where the image is meant; texts that do not name it stay |
 | C24 | `config.py:642/647/657/662/1032` use-case styles "the reference image" | `<ref 1>` |
-| C25 | `props.py:6644`, `world_ops.py:3911-3944/:4204`, `event_images.py:309` | a short role sentence through `EditPrompt` (back/side view of `<ref 1>`; time variant of `<ref 1>`; event in the place of `<ref 1>`) — each needs its own A/B before it goes live |
+| C25 | `props.py:6644`, `location_gallery.py`, `event_images.py:309` | a short role sentence through `EditPrompt` (back/side view of `<ref 1>`; time variant of `<ref 1>`; event in the place of `<ref 1>`) — each needs its own A/B before it goes live |
 | C26 | the anatomy pack's base-front cleanup text (private repo) | wording check only there |
 
 Phase 4 status (2026-11-22): **done** — C22 (except `TPOSE_REFERENCE_HAIR_CLAUSE`), C23 `garment_beard.PROMPT` +
 `footwear_source.EMPTY_PROMPT`, C24 tpose_side/base_side "of <ref 1>" (the main `tpose` style stays prose — it renders without a slot when
 there is no profile image, and the no-slot path would drop its whole first sentence: style, A-pose clause, framing) and base_front_edit "the character in <ref 1>",
 C25 (`edit_prompt.with_role_sentence`: props back/side + building/room views → `view_reference_sentence(noun)`, day/night
-variant → `world_ops.TIME_VARIANT_KEEP`, event → `event_images.EVENT_PLACE_SENTENCE`; the stored prompt stays
+variant → `location_gallery.TIME_VARIANT_KEEP`, event → `event_images.EVENT_PLACE_SENTENCE`; the stored prompt stays
 token-free; a variant FRONT made from another variant gets no sentence). **Not changed, on purpose:** C21 base_body
 texts, `TPOSE_REFERENCE_HAIR_CLAUSE`, `base_skin` SKIN_KEEP, `shell_base_views` KEEP, `garment_template_views`
 BACK_LINE and the garment draft texts — all of them are part of a stored fingerprint or are compared with stored

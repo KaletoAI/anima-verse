@@ -2,7 +2,7 @@
 """Smoke run for the travel block in the worldmap payload (E3 Task 6, E6 Task 6).
 Checks that route JSON is encoded in the endpoint, off the event loop.
 
-Checks the ``travel`` block of ``world_ops.build_worldmap_payload`` against
+Checks the ``travel`` block of ``worldmap_payload.build_worldmap_payload`` against
 docs/schnittstellen-3d.md § A11. Since plan E6 Task 6 the block is DISPLAY
 state only: ``{target_id, journey_id, eta_game, eta_hhmm, eta_label,
 starts_in_s, gait}`` and NOTHING else. How the figure moves (route, paces,
@@ -181,7 +181,7 @@ def advance(seconds: float) -> None:
     _now[0] = _now[0] + timedelta(seconds=seconds)
 from app.core.game_time import GameDuration, GameTime  # noqa: E402
 from app.core.timeutils import set_game_factor, set_game_time  # noqa: E402
-from app.core.world_ops import build_worldmap_payload  # noqa: E402
+from app.core.worldmap_payload import build_worldmap_payload  # noqa: E402
 from app.models.character import (  # noqa: E402
     get_character_profile, save_character_profile, set_known_locations,
     set_movement_target)

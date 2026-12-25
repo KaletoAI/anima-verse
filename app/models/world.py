@@ -1111,7 +1111,7 @@ def append_room_props(location_id: str, room_id: str,
     """
     if not placements:
         return False
-    from app.core.world_ops import _sanitize_room_layout, sanitize_ground_layout
+    from app.core.map3d_sanitize import _sanitize_room_layout, sanitize_ground_layout
     is_ground = room_id == GROUND_ROOM_ID
     with world_write_lock:
         data = _load_world_data()
@@ -1160,7 +1160,7 @@ def remove_room_props(location_id: str, room_id: str, place_ids) -> int:
     drop = {str(pid) for pid in (place_ids or ()) if isinstance(pid, str) and pid}
     if not drop:
         return 0
-    from app.core.world_ops import _sanitize_room_layout, sanitize_ground_layout
+    from app.core.map3d_sanitize import _sanitize_room_layout, sanitize_ground_layout
     is_ground = room_id == GROUND_ROOM_ID
     with world_write_lock:
         data = _load_world_data()
@@ -1206,7 +1206,7 @@ def append_rooms_props(location_id: str,
     planner was running is preserved. Missing rooms and layouts are refused;
     the ground is never a building kit target.
     """
-    from app.core.world_ops import _sanitize_room_layout
+    from app.core.map3d_sanitize import _sanitize_room_layout
     written = {room_id: False for room_id in placements_by_room}
     with world_write_lock:
         data = _load_world_data()

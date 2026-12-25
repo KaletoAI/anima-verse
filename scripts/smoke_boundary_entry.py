@@ -66,7 +66,7 @@ Part 3 — outside_door_frames (yaw 0 & yaw 90), room_at_point, and entry/exit
 Part 4 — arrival room (entry_room is only for travel/teleport/scheduler):
     entry_room set and existing -> that room; empty, stale or roomless -> __ground__.
 
-Part 5 — width clamping and room drop in world_ops._sanitize_map3d:
+Part 5 — width clamping and room drop in map3d_sanitize._sanitize_map3d:
     An opening sits ON a boundary edge, capped at the derived plan_width_m
     (10 m fallback without a drawn boundary). Out-of-range widths clamp rather
     than drop; a submitted `room` key is dropped without keeping an alias.
@@ -421,7 +421,7 @@ def main():
           get_arrival_room_id({}) == GROUND_ROOM_ID)
 
     print("Part 5 — sanitizer width clamping and room drop")
-    from app.core.world_ops import _sanitize_map3d  # noqa: E402
+    from app.core.map3d_sanitize import _sanitize_map3d  # noqa: E402
 
     def square(edge_m):
         h = edge_m / 2.0

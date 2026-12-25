@@ -292,7 +292,7 @@ Part 8 — the hull door (§ 6), through compose_scene. A corridor has no walls,
     The prop library is stubbed for this probe (no world, no props on disk),
     the way smoke_scene_recipe stubs it.
 
-    THE SANITIZER (world_ops._sanitize_map3d): a hull opening is a room
+    THE SANITIZER (map3d_sanitize._sanitize_map3d): a hull opening is a room
     opening (_sanitize_opening) plus the storey it stands on, and a building
     contour is a polygon —
       a valid entry survives, defaulting to level 0,
@@ -319,10 +319,9 @@ from app.core import paths  # noqa: E402
 paths.init(tempfile.mkdtemp(prefix="floor-rooms-storage-"))
 
 from app.models import world  # noqa: E402
-# Pure import too — world_ops opens no world at import time (checked: the
+# Pure import too — map3d_sanitize opens no world at import time (checked: the
 # storage dir stays unset), so the sanitizers are callable without a world.db.
-from app.core.world_ops import (  # noqa: E402
-    _sanitize_map3d, _sanitize_rooms_layout)
+from app.core.map3d_sanitize import _sanitize_map3d, _sanitize_rooms_layout  # noqa: E402
 from app.core import scene_recipe  # noqa: E402
 
 FAILS = 0

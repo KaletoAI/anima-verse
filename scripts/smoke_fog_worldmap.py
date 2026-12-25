@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Smoke run for the fog-of-war worldmap payload (Etappe 5, Task 1).
 
-Checks the contract of ``world_ops.build_worldmap_payload`` (docs/
+Checks the contract of ``worldmap_payload.build_worldmap_payload`` (docs/
 schnittstellen-3d.md § A12): by default the payload shows only what the active
 avatar knows, ``show_all=True`` (admin) shows everything, and ``world_bounds``
 is computed BEFORE the fog filter so the map keeps its extent either way.
@@ -195,7 +195,7 @@ db.init_schema()
 from app.core import config  # noqa: E402
 from app.core.exploration import mark_explored  # noqa: E402
 from app.core.timeutils import motion_time  # noqa: E402
-from app.core.world_ops import build_worldmap_payload  # noqa: E402
+from app.core.worldmap_payload import build_worldmap_payload  # noqa: E402
 from app.models.character import (  # noqa: E402
     enter_offmap_sleep, get_character_current_location, get_character_pos,
     get_character_profile, save_character_profile, set_character_pos,

@@ -652,7 +652,7 @@ def seed_boundary() -> List[List[float]]:
     Built through the ordinary boundary sanitizer rather than written out, so
     the seed obeys the same winding and centimetre rule as a drawn outline.
     """
-    from app.core.world_ops import _sanitize_map3d
+    from app.core.map3d_sanitize import _sanitize_map3d
     half = SEED_BOUNDARY_M / 2.0
     m3 = _sanitize_map3d({"boundary": [[-half, -half], [half, -half],
                                        [half, half], [-half, half]]})
@@ -662,14 +662,14 @@ def seed_boundary() -> List[List[float]]:
 def _stub_outline(raw: Any) -> Optional[Dict[str, Any]]:
     """One proposed stub outline through the ONE boundary judge.
 
-    ``world_ops._sanitize_map3d`` is what ``PUT /world/locations/{id}`` writes
+    ``map3d_sanitize._sanitize_map3d`` is what ``PUT /world/locations/{id}`` writes
     with, so the winding (clockwise), the centimetre rounding and the derived
     ``plan_width_m`` are its answer here as well — a preview that computed its
     own would draw a shape the apply does not store. Returns
     ``{"boundary": [...], "plan_width_m": float}``, or None when the proposal
     is not an area at all (fewer than 3 usable points, or no extent).
     """
-    from app.core.world_ops import _sanitize_map3d
+    from app.core.map3d_sanitize import _sanitize_map3d
     if not isinstance(raw, (list, tuple)) or len(raw) < 3:
         return None
     m3 = _sanitize_map3d({"boundary": list(raw)})
@@ -1081,7 +1081,7 @@ def sanitize_map_layout(data: Any, *,
 
 def current_world_bounds() -> Optional[Dict[str, float]]:
     """The world's current extent in metres — placed BOUNDARIES AND painted
-    ground, the same two inputs ``world_ops`` builds ``world_bounds`` from.
+    ground, the same two inputs ``worldmap_payload`` builds ``world_bounds`` from.
 
     None on an empty world: there is no box, and inventing one would tell the
     model its map has to fit inside nothing.

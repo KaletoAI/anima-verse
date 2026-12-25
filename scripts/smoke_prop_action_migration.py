@@ -623,7 +623,7 @@ class MigrationTests(unittest.TestCase):
         from app.models.world import (add_location, upsert_location, append_room_props,
                                       get_location_by_id)
         from app.core.content_io import export_location_to_zip, import_location_from_zip
-        from app.core.world_ops import _sanitize_room_layout
+        from app.core.map3d_sanitize import _sanitize_room_layout
         document = normalize_import(legacy())
         document["model_variants"][0]["markers"][0]["access"] = {"actor": {"x": 0, "z": 1.6, "yaw": 180}}
         pid = publish_fixture("Broken support fixture", document)
@@ -706,7 +706,7 @@ class MigrationTests(unittest.TestCase):
         stale["props"][0]["variant_uid"] = UID_B
         self.assertFalse(child_binding(stale)["supported"])
         self.assertEqual(child_binding(stale)["reason"], "incompatible_prop_dependency")
-        from app.core.world_ops import _sanitize_room_layout
+        from app.core.map3d_sanitize import _sanitize_room_layout
         ancestor = copy.deepcopy(room["layout"])
         ancestor["props"][0]["on"] = "absent"
         ancestor = _sanitize_room_layout(ancestor)

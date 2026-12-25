@@ -612,7 +612,7 @@ def part_a():
 def part_b():
     print("B) location family")
     from fastapi import HTTPException
-    from app.core import world_ops
+    from app.core import location_gallery
     from app.core.task_queue import get_task_queue
     from app.models import world
     loc = world.add_location("Mill", "A mill by the river.")["id"]
@@ -628,7 +628,7 @@ def part_b():
 
     def gallery(data):
         time.sleep(1.1)          # a fresh int(time.time()) file name per render
-        return asyncio.run(world_ops.generate_gallery_image_core(loc, dict(data)))
+        return asyncio.run(location_gallery.generate_gallery_image_core(loc, dict(data)))
 
     def meta_of(name):
         return (world.get_gallery_image_metas(loc) or {}).get(name) or {}
@@ -668,7 +668,7 @@ def part_b():
     src = world.get_gallery_dir(loc) / "src.png"
     src.write_bytes(png_bytes())
     time.sleep(1.1)
-    res = asyncio.run(world_ops.generate_time_variant_core(
+    res = asyncio.run(location_gallery.generate_time_variant_core(
         loc, "src.png", "night", "", ""))
     check("B6 routing", meta_of(res["image"]).get("routing"),
           {"occasion": "timevariant", "position": 1, "spec": "Cloud"})
@@ -676,17 +676,17 @@ def part_b():
           cloud.calls[0]["params"].get("reference_images"),
           {"input_reference_image_1": str(src)})
 
-    shown = world_ops.compose_preview_core({"location_id": loc, "prompt_type": "night",
+    shown = location_gallery.compose_preview_core({"location_id": loc, "prompt_type": "night",
                                             "variant_of": "src.png", "subject_only": True})["prompt"]
     check("B6b the dialog shows the subject", shown.startswith(
         "A mill by the river., at night, dark sky, moonlight, stars, dim lighting, evening mood"), True)
     foreign = [{"name": "foreign.safetensors", "strength": 1.0}]
     time.sleep(1.1)
-    asyncio.run(world_ops.generate_time_variant_core(loc, "src.png", "night", "", shown, loras=foreign))
+    asyncio.run(location_gallery.generate_time_variant_core(loc, "src.png", "night", "", shown, loras=foreign))
     check("B6b the same prompt from the dialog", cloud.calls[1]["prompt"], cloud.calls[0]["prompt"])
     check("B6b routed: foreign LoRA dropped", "lora_inputs" in cloud.calls[1]["params"], False)
     try:
-        asyncio.run(world_ops.generate_time_variant_core(loc, "src.png", "night", "Cloud", shown, loras=foreign))
+        asyncio.run(location_gallery.generate_time_variant_core(loc, "src.png", "night", "Cloud", shown, loras=foreign))
         check("B6b explicit: foreign LoRA", "no exception", "HTTPException 400")
     except HTTPException as e:
         check("B6b explicit: foreign LoRA", (e.status_code, len(cloud.calls)), (400, 2))
@@ -694,7 +694,7 @@ def part_b():
     set_routing({"location": ["Cloud"]})
     before = {p.name for p in world.get_gallery_dir(loc).glob("*.png")}
     time.sleep(1.1)
-    asyncio.run(world_ops.generate_location_background(loc, "a mill"))
+    asyncio.run(location_gallery.generate_location_background(loc, "a mill"))
     new = sorted({p.name for p in world.get_gallery_dir(loc).glob("*.png")} - before)
     check("B7 one background image", len(new), 1)
     bm = meta_of(new[0]) if new else {}
@@ -926,7 +926,7 @@ def part_p():
     finally:
         sync_topics.notify = _notify
 
-    from app.core import config as cfg_mod, world_ops
+    from app.core import config as cfg_mod, location_gallery
     from app.routes import world as world_routes
 
     def _body(**fields):
@@ -938,13 +938,13 @@ def part_p():
     install_pool(cloud)
     _real_options = cfg_mod.get_lora_options
     cfg_mod.get_lora_options = lambda name, lora_filter="": [{"name": "soft.safetensors"}]
-    _real_variant = world_ops.generate_time_variant_core
+    _real_variant = location_gallery.generate_time_variant_core
     handed, started = [], []
 
     async def _variant(*a, **kw):
         handed.append(kw["loras"])
         return {}
-    world_ops.generate_time_variant_core = _variant
+    location_gallery.generate_time_variant_core = _variant
     try:
         soft = {"name": "soft.safetensors", "strength": 0}
         inventory_routes.generate_item_image_sync(iid, {"backend": "Cloud", "loras": [
@@ -968,7 +968,7 @@ def part_p():
         check("P14 nothing started", (started, len(handed), len(cloud.calls)), ([], 1, 1))
     finally:
         inventory_routes.generate_item_image_sync = _real_sync
-        world_ops.generate_time_variant_core = _real_variant
+        location_gallery.generate_time_variant_core = _real_variant
         cfg_mod.get_lora_options = _real_options
 
     from app.imagegen.base import BackendBusyError
@@ -1526,7 +1526,7 @@ def part_g():
     print("G) dialog options")
     import inspect
     from fastapi import HTTPException
-    from app.core import world_ops
+    from app.core import location_gallery
     from app.routes import characters as characters_routes
     from app.routes import world as world_routes
     import app.core.config as cfg_mod
@@ -1535,13 +1535,13 @@ def part_g():
     cloud = FakeBackend("Cloud", 5, "keywords")
     install_pool(gw, cloud)
     set_routing({"location": ["Gw", "Cloud"], "expression": ["Cloud"]})
-    d = world_ops.build_imagegen_options("location")
+    d = location_gallery.build_imagegen_options("location")
     check("G1 resolved", (d.get("resolved"), d.get("via"),
                           [r["status"] for r in d.get("chain", [])]),
           ("Cloud", "chain", ["cooldown", "ok"]))
     check("G1 old keys gone", ("default_location" in d, "outfit_imagegen_default" in d),
           (False, False))
-    check("G2 no occasion", "resolved" in world_ops.build_imagegen_options(), False)
+    check("G2 no occasion", "resolved" in location_gallery.build_imagegen_options(), False)
     try:
         world_routes.get_imagegen_options(occasion="mesh_low", character="")
         check("G3 unknown occasion", "no exception", 400)
@@ -1562,7 +1562,7 @@ def part_g():
     check("G4 LoRA scope", lora_scope("", "render"), ["Cloud"])
     check("G5 no environment reads",
           ["os.environ" in inspect.getsource(f)
-           for f in (world_ops.build_imagegen_options,
+           for f in (location_gallery.build_imagegen_options,
                      characters_routes.get_outfit_lora_options)],
           [False, False])
 
@@ -1649,10 +1649,10 @@ def part_g():
             "auto_enhance": False, "occasion": "profile"}))
         return rendered[-1:]
     check("G10 expression: options resolved / façade render",
-          ([world_ops.build_imagegen_options("expression", "Vela").get("resolved")],
+          ([location_gallery.build_imagegen_options("expression", "Vela").get("resolved")],
            render("expression")), (["Own-ref"], ["Own-ref"]))
     check("G10 profile: options resolved / façade render",
-          ([world_ops.build_imagegen_options("profile", "Vela").get("resolved")],
+          ([location_gallery.build_imagegen_options("profile", "Vela").get("resolved")],
            render_profile()), (["Own-txt"], ["Own-txt"]))
 
     def source_for(user):
@@ -1682,7 +1682,7 @@ def _track_row(task_id):
 
 def part_g_video():
     print("G) animate dialog options (occasion video)")
-    from app.core import world_ops
+    from app.core import location_gallery
     import app.core.config as cfg_mod
     img = FakeBackend("Img", 0, "natural")
     img.SUPPORTS_LORAS = True
@@ -1694,7 +1694,7 @@ def part_g_video():
     _real = cfg_mod.get_lora_options
     cfg_mod.get_lora_options = lambda name, lora_filter="": [{"name": f"{name}-lora"}]
     try:
-        d = world_ops.build_imagegen_options("video")
+        d = location_gallery.build_imagegen_options("video")
         rows = {o["name"]: o for o in d.get("options", [])}
         check("GV1 video lists the video backends",
               ([o["name"] for o in d.get("options", [])], d.get("resolved"), d.get("via")),
@@ -1703,7 +1703,7 @@ def part_g_video():
               (rows.get("VidL", {}).get("has_loras"), rows.get("VidL", {}).get("lora_options"),
                "has_loras" in rows.get("VidN", {}), "lora_options" in rows.get("VidN", {})),
               (True, [{"name": "VidL-lora"}], False, False))
-        d = world_ops.build_imagegen_options("location")
+        d = location_gallery.build_imagegen_options("location")
         check("GV3 image occasion unchanged",
               ([o["name"] for o in d.get("options", [])],
                [(o.get("has_loras"), o.get("lora_options")) for o in d.get("options", [])]),
@@ -1733,7 +1733,7 @@ def part_g_video():
 def part_h():
     print("H) explicit pick checked before 'started'")
     from fastapi import HTTPException
-    from app.core import world_ops
+    from app.core import location_gallery
     from app.core.task_queue import get_task_queue
     from app.models import world
     from app.routes import world as world_routes
@@ -1783,15 +1783,15 @@ def part_h():
         check("H1 no track, nobody asked", (starts, len(gw.calls), len(cloud.calls)),
               ([], 0, 0))
 
-        _real_core = world_ops.generate_gallery_image_core
+        _real_core = location_gallery.generate_gallery_image_core
 
         async def _gone(location_name, data):
             raise HTTPException(status_code=503, detail="backend 'Cloud' went away")
-        world_ops.generate_gallery_image_core = _gone
+        location_gallery.generate_gallery_image_core = _gone
         try:
             res = asyncio.run(_route({"prompt": "x", "backend": "Cloud"}))
         finally:
-            world_ops.generate_gallery_image_core = _real_core
+            location_gallery.generate_gallery_image_core = _real_core
         tid = res.get("track_id") if isinstance(res, dict) else None
         check("H2 answered started", (res.get("status"), tid in starts), ("started", True))
         check("H2 track finished with the refusal", _track_row(tid),

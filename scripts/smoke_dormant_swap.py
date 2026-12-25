@@ -414,7 +414,7 @@ _r = MANAGER._execute_job(MANAGER.jobs_data["jobs"][1])
 check("present job runs (control)", (_r.get("status"), RAN), ("success", ["Obs"]))
 
 try:
-    from app.core.world_ops import build_worldmap_payload
+    from app.core.worldmap_payload import build_worldmap_payload
     _names = sorted(c.get("name") for c in build_worldmap_payload(None, show_all=True)
                     .get("characters", []))
 except Exception as _we:  # noqa: BLE001

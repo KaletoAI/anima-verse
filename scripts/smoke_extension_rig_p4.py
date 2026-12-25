@@ -416,7 +416,7 @@ def main():
             path = meshes / (neutral + '.glb')
             path.write_bytes(glb(['mixamorig:' + name for name in BASE_JOINT_NAMES]))
             set_character_pos('sample', 0, 0)
-            from app.core.world_ops import build_worldmap_payload
+            from app.core.worldmap_payload import build_worldmap_payload
             def row():
                 return next(r for r in build_worldmap_payload(show_all=True)['characters'] if r['name'] == 'sample')
             before = row()

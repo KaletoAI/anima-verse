@@ -8,7 +8,7 @@ image generation. This module keeps the small "animate this still" seam its
 callers use (``video_generation_skill``, ``instagram``, ``character_ops``) and
 delegates to ``ImageService.generate_video()``. The dialogs' list of video
 backends (with their LoRAs) is the "video" occasion of
-``world_ops.build_imagegen_options``.
+``location_gallery.build_imagegen_options``.
 
 The former standalone ``AnimateService`` / ``TogetherAnimateService`` classes
 and the ``TOGETHER_ANIMATE_*`` config were retired — see

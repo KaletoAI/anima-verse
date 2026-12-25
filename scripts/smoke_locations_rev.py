@@ -34,7 +34,7 @@ async def main():
         from app.core import db
         db.init_schema()
         from app.models import world
-        from app.core import surface_textures, world_ops
+        from app.core import surface_textures, worldmap_payload
         from app.routes.world import router
         from fastapi import FastAPI
         from httpx import ASGITransport, AsyncClient
@@ -50,18 +50,18 @@ async def main():
         # Exercise the actual worldmap composer through a disposable HTTP adapter.
         @app.get("/play/worldmap")
         def worldmap():
-            return world_ops.build_worldmap_payload(show_all=True)
+            return worldmap_payload.build_worldmap_payload(show_all=True)
 
         client = AsyncClient(transport=ASGITransport(app=app), base_url="http://smoke")
         with patch.object(surface_textures, "_dir", return_value=library):
             world.upsert_location({"id": "smoke", "name": "Smoke", "rooms": [
                 {"id": "room", "name": "Room", "description": "excluded"}]}, sync_world=True)
-            assert hasattr(world_ops, "locations_rev"), "locations_rev is not implemented"
+            assert hasattr(worldmap_payload, "locations_rev"), "locations_rev is not implemented"
             rev = (await client.get("/play/worldmap")).json().get("locations_rev")
             assert rev, "worldmap must expose locations_rev"
             with (
-                patch.object(world_ops, "conditions_pass", side_effect=AssertionError("3D view checked conditions")),
-                patch.object(world_ops, "list_gallery_images", side_effect=AssertionError("3D view read gallery")),
+                patch.object(worldmap_payload, "conditions_pass", side_effect=AssertionError("3D view checked conditions")),
+                patch.object(worldmap_payload, "list_gallery_images", side_effect=AssertionError("3D view read gallery")),
             ):
                 response = await client.get("/world/locations?view=3d")
             assert response.status_code == 200
@@ -69,14 +69,14 @@ async def main():
             loc = response.json()["locations"][0]
             expected = {"id", "name", "description", "rooms", "entry_room",
                         "terrain", "surface_kind", "map3d"}
-            assert set(loc) == expected == set(world_ops.VIEW_3D_FIELDS)
+            assert set(loc) == expected == set(worldmap_payload.VIEW_3D_FIELDS)
             assert set(loc["rooms"][0]) == {"id", "name", "layout", "is_ground"} \
-                == set(world_ops.VIEW_3D_ROOM_FIELDS) | {"is_ground"}
+                == set(worldmap_payload.VIEW_3D_ROOM_FIELDS) | {"is_ground"}
             assert loc["rooms"][0]["is_ground"] is False
             assert loc["map3d"] is None and loc["rooms"][0]["layout"] is None
             with (
-                patch.object(world_ops, "build_locations_payload_3d", side_effect=AssertionError("304 built payload")),
-                patch.object(world_ops, "build_locations_payload", side_effect=AssertionError("304 built full view")),
+                patch.object(worldmap_payload, "build_locations_payload_3d", side_effect=AssertionError("304 built payload")),
+                patch.object(worldmap_payload, "build_locations_payload", side_effect=AssertionError("304 built full view")),
             ):
                 for validator in (f'"{rev}"', f'W/"{rev}"', f'"other", W/"{rev}"', '*'):
                     cached = await client.get("/world/locations?view=3d", headers={"If-None-Match": validator})
@@ -87,23 +87,23 @@ async def main():
                                   "swim_allowed", "activity_hint", "yaw_deg", "revision",
                                   "image_count", "fenced", "surface_kind"], list(full)
             world.upsert_location({"id": "smoke", "name": "Changed", "rooms": []}, sync_world=True)
-            assert world_ops.locations_rev() != rev
-            rev = world_ops.locations_rev()
+            assert worldmap_payload.locations_rev() != rev
+            rev = worldmap_payload.locations_rev()
             with patch.object(world, "BOOT_EPOCH", "another-boot"):
-                assert world_ops.locations_rev() != rev
+                assert worldmap_payload.locations_rev() != rev
             clock = surface_textures.time.monotonic()
             with patch.object(surface_textures.time, "monotonic", return_value=clock):
                 (library / "smoke_kind_123456789.png").write_bytes(b"fixture")
-                assert world_ops.locations_rev() == rev, "library TTL must hold for 5 seconds"
+                assert worldmap_payload.locations_rev() == rev, "library TTL must hold for 5 seconds"
             with patch.object(surface_textures.time, "monotonic", return_value=clock + 6):
-                changed = world_ops.locations_rev()
+                changed = worldmap_payload.locations_rev()
                 assert changed != rev
             with patch.object(surface_textures.time, "monotonic", return_value=clock + 12):
                 (library / "unsupported.txt").write_text("ignored")
-                assert world_ops.locations_rev() == changed
+                assert worldmap_payload.locations_rev() == changed
             with patch.object(surface_textures.time, "monotonic", return_value=clock + 18):
                 (library / "blends.json").write_text('{"smoke_blend": {"base": "smoke_kind"}}')
-                blend_rev = world_ops.locations_rev()
+                blend_rev = worldmap_payload.locations_rev()
                 assert blend_rev != changed
             directory_stat = library.stat()
             with patch.object(surface_textures, "library_kinds",
@@ -114,26 +114,26 @@ async def main():
                         "added_blend": {"base": "smoke_kind"},
                     })
                     assert library.stat() == directory_stat, "blend rewrite must leave directory stat unchanged"
-                    assert world_ops.locations_rev() == blend_rev
+                    assert worldmap_payload.locations_rev() == blend_rev
                     assert kinds.call_count == 0, "within TTL must use cached kinds signature"
                 with patch.object(surface_textures.time, "monotonic", return_value=clock + 24):
-                    added_rev = world_ops.locations_rev()
+                    added_rev = worldmap_payload.locations_rev()
                     assert added_rev != blend_rev, "in-place blend addition must change revision after TTL"
                     assert kinds.call_count == 1
                 with patch.object(surface_textures.time, "monotonic", return_value=clock + 25):
                     surface_textures._write_blends({"smoke_blend": {"base": "smoke_kind"}})
                     assert library.stat() == directory_stat
-                    assert world_ops.locations_rev() == added_rev
+                    assert worldmap_payload.locations_rev() == added_rev
                     assert kinds.call_count == 1, "within TTL must not rescan library kinds"
                 with patch.object(surface_textures.time, "monotonic", return_value=clock + 30):
-                    assert world_ops.locations_rev() == blend_rev, "in-place blend removal must change revision after TTL"
+                    assert worldmap_payload.locations_rev() == blend_rev, "in-place blend removal must change revision after TTL"
                     assert kinds.call_count == 2
             # ``is_ground`` names exactly the server's ground room — the one
             # room whose id is the reserved constant, whatever it is called.
             world.upsert_location({"id": "yard", "name": "Yard", "rooms": [
                 {"id": "hall", "name": "Hall"},
                 {"id": world.GROUND_ROOM_ID, "name": "Market square"}]}, sync_world=True)
-            yard = next(l for l in world_ops.build_locations_payload_3d()["locations"]
+            yard = next(l for l in worldmap_payload.build_locations_payload_3d()["locations"]
                         if l["id"] == "yard")
             assert [(r["id"], r["is_ground"]) for r in yard["rooms"]] == [
                 ("hall", False), (world.GROUND_ROOM_ID, True)], yard["rooms"]

@@ -230,7 +230,7 @@ check("...and it can never equal a real one", explored_sig("nobody"), "0")
 
 print("\n[10] the route and the worldmap ride-along")
 from app.routes.play import get_explored_route  # noqa: E402
-from app.core.world_ops import build_worldmap_payload  # noqa: E402
+from app.core.worldmap_payload import build_worldmap_payload  # noqa: E402
 from app.models.account import set_active_character  # noqa: E402
 
 check("unembodied", route_json(get_explored_route(user=None)), {"cells": [], "sig": ""})

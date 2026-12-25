@@ -84,7 +84,7 @@ def normalize_import(document: dict, *, catalogs: dict | None = None) -> dict:
     from app.core.prop_actions import validate_document, derive_bindings
     from app.core.props import PropDocumentInvalid, _VARIANT_STEM_RE, variant_uid
     from app.core.pose_catalog import activity_catalog, get_groups
-    from app.core.world_ops import _place_ref
+    from app.core.map3d_sanitize import _place_ref
     if not isinstance(document, dict):
         raise PropDocumentInvalid([dict(path='', code='invalid_type', message='Expected a sidecar object', severity='error')])
     result = copy.deepcopy(document)

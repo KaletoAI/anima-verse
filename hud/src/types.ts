@@ -80,7 +80,7 @@ export interface Map3dMeta {
   level_floors?: Record<string, string>;
   /** Authored pass-throughs at the LOCATION edge (§ B1 Nr. 13), as the world
    *  editor stores them and the server sanitises them
-   *  (`world_ops._sanitize_map3d`): the key exists only when at least one
+   *  (`map3d_sanitize._sanitize_map3d`): the key exists only when at least one
    *  valid entry survived, so a present, non-empty list IS the statement
    *  "this place has authored ways in".
    *

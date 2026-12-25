@@ -279,7 +279,7 @@ from app.core.variant_units import object_id
 from app.core.view_prompts import (EXTRA_VIEWS, VIEWS, is_view,
                                    view_reference_sentence, view_subject,
                                    view_use_case)
-from app.core.world_ops import _capacity, _place_id, _slot_axis, _spacing
+from app.core.map3d_sanitize import _capacity, _place_id, _slot_axis, _spacing
 from app.imagegen.edit_prompt import with_role_sentence
 
 logger = get_logger(__name__)

@@ -63,7 +63,7 @@ Hand-derived expectations, read off the source, never recorded from a run
             post and npc_assets all read its prefix), and it returns it
             BEFORE parsing its input, i.e. even with a nonsense payload.
 
-  [6] ``world_ops.build_imagegen_options()`` — the payload the render dialogs
+  [6] ``location_gallery.build_imagegen_options()`` — the payload the render dialogs
       read from ``GET /world/imagegen-options`` — carries
       ``media_generation_enabled``: False while the switch is off, True while
       it is on. The dialog disables its Generate button on it.
@@ -373,14 +373,14 @@ def part_entry_points():
 
 def part_options_payload():
     print("[6] the options payload the dialogs read carries the flag")
-    from app.core import world_ops
+    from app.core import location_gallery
 
     switch(False)
-    payload = world_ops.build_imagegen_options()
+    payload = location_gallery.build_imagegen_options()
     check("off: media_generation_enabled is False",
           payload.get("media_generation_enabled") is False, repr(payload)[:200])
     switch(True)
-    payload = world_ops.build_imagegen_options()
+    payload = location_gallery.build_imagegen_options()
     check("on: media_generation_enabled is True",
           payload.get("media_generation_enabled") is True, repr(payload)[:200])
 

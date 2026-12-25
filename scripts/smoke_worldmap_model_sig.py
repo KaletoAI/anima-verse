@@ -8,7 +8,7 @@ for EVERY character of the worldmap, sequentially, only to compare one string:
 pattern for the world — ``terrain_sig`` / ``height_sig`` — so the signature
 belongs in the character row (§ A11a).
 
-The server side is ``world_ops._model_signature``:
+The server side is ``worldmap_payload._model_signature``:
 
   * the ANSWER is the model route's own: ``model3d.find_model3d_serving``
     decides which file is served, and its stem is what ``get_model3d_info``
@@ -110,7 +110,7 @@ from app.core import db  # noqa: E402
 
 db.init_schema()
 
-from app.core import model3d, model_refs, world_ops  # noqa: E402
+from app.core import model3d, model_refs, worldmap_payload  # noqa: E402
 from app.models import character as character_mod  # noqa: E402
 from app.models.character import (  # noqa: E402
     get_character_dir, get_character_profile, save_character_current_location,
@@ -216,7 +216,7 @@ def build(show_all: bool = True):
     character_mod.get_character_profile = _counting_gcp
     _counts["serving"] = _counts["profile"] = 0
     try:
-        payload = world_ops.build_worldmap_payload(None, show_all)
+        payload = worldmap_payload.build_worldmap_payload(None, show_all)
     finally:
         model3d.find_model3d_serving = _real_serving
         character_mod.get_character_profile = _real_gcp
@@ -260,13 +260,13 @@ def main() -> int:
     print("\n[3] the profile budget of the cached path")
     # The reference: the same build with the derivation switched off, i.e.
     # what the loop costs WITHOUT this feature at all.
-    world_ops._MODEL_SIG_CACHE.clear()
-    _plain = world_ops._model_signature
-    world_ops._model_signature = lambda name, profile: ""
+    worldmap_payload._MODEL_SIG_CACHE.clear()
+    _plain = worldmap_payload._model_signature
+    worldmap_payload._model_signature = lambda name, profile: ""
     try:
         _, c_off = build()
     finally:
-        world_ops._model_signature = _plain
+        worldmap_payload._model_signature = _plain
     _, c_warm = build()   # cache is cold again -> derives once per directory
     _, c_hot = build()
     print(f"  --  without the field: {c_off['profile']} profile loads; "

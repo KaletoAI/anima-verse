@@ -7,7 +7,7 @@ A temp world and instance (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM, no render: ``get_image_service`` raises.
 The REAL producer adapters of ``world_dev_media.PRODUCERS`` run; only the ENTRY
 POINT each one wraps is replaced by a fake that writes real files into the
-element's real roots (``world_ops.generate_gallery_image_core``,
+element's real roots (``location_gallery.generate_gallery_image_core``,
 ``subjects.generate_building_model``, ``npc_assets.render_profile_image`` /
 ``render_mesh``, ``figure_build.start`` / ``state``, ``make_hairstyle``).
 Runs use building_models "mesh" (the image-based building path = building_models
@@ -148,7 +148,7 @@ image_service.get_image_service = _no_render
 
 from fastapi import HTTPException  # noqa: E402
 
-from app.core import figure_build, npc_assets, world_ops  # noqa: E402
+from app.core import figure_build, location_gallery, npc_assets  # noqa: E402
 from app.core import world_dev_media as wdm  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
 from app.core.improvements.types import subjects  # noqa: E402
@@ -245,7 +245,7 @@ async def fake_gallery(location, data):
     return {"status": "success", "location_id": location, "image": name}
 
 
-world_ops.generate_gallery_image_core = fake_gallery
+location_gallery.generate_gallery_image_core = fake_gallery
 set_gallery_image_meta(lid, "other.png", {"backend": "keep"})
 note, arts_front = wdm.PRODUCERS["gallery"](ctx, "location", lid, step_of("location", lid, "building-front"))
 gdir = get_gallery_dir(lid)
@@ -433,7 +433,7 @@ ruin = add_location("Demo Ruin", "a ruin")["id"]
 fort = add_location("Demo Fort", "a fort")["id"]
 wr.mark_created(run, "location", ruin)
 wr.mark_created(run, "location", fort)
-world_ops.generate_gallery_image_core = fake_gallery
+location_gallery.generate_gallery_image_core = fake_gallery
 _, ra = wdm.PRODUCERS["gallery"](ctx, "location", ruin, step_of("location", ruin, "day:"))
 _, rb = wdm.PRODUCERS["gallery"](ctx, "location", ruin, step_of("location", ruin, "night:"))
 rdir = get_gallery_dir(ruin)
@@ -586,13 +586,13 @@ async def http503(location, data):
     raise HTTPException(status_code=503, detail="no backend")
 
 
-world_ops.generate_gallery_image_core = disabled
+location_gallery.generate_gallery_image_core = disabled
 err = expect_error(lambda: wdm.PRODUCERS["gallery"](ctx, "location", lid, step_of("location", lid, "day:")),
                    "(n) disabled")
 if err is not None:
     check("(n) disabled = skipped", (err.status, err.note) == ("skipped", wdm.GATE_DISABLED),
           (err.status, err.note))
-world_ops.generate_gallery_image_core = http503
+location_gallery.generate_gallery_image_core = http503
 err = expect_error(lambda: wdm.PRODUCERS["gallery"](ctx, "location", lid, step_of("location", lid, "day:")),
                    "(n) 503")
 if err is not None:

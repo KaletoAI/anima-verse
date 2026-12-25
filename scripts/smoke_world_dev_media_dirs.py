@@ -5,7 +5,7 @@ Task 2 / F2).
 
 A temp world and instance (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM, no render. The REAL producer adapters run; only the entry point each wraps is a fake that writes real files
-(``world_ops.generate_gallery_image_core``, ``subjects.generate_building_model``),
+(``location_gallery.generate_gallery_image_core``, ``subjects.generate_building_model``),
 exactly as smoke_world_dev_media_capture.py stubs them (the image-based building
 path = building_models 'mesh'; the hull path is covered by smoke_world_dev_build.py).
 
@@ -109,7 +109,7 @@ def _no_render(*_a, **_k):
 
 image_service.get_image_service = _no_render
 
-from app.core import world_ops  # noqa: E402
+from app.core import location_gallery  # noqa: E402
 from app.core import world_dev_media as wdm  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
 from app.core.improvements.types import subjects  # noqa: E402
@@ -157,7 +157,7 @@ async def failing_gallery(location, data):
     raise RuntimeError("smoke: the backend failed")
 
 
-world_ops.generate_gallery_image_core = fake_gallery
+location_gallery.generate_gallery_image_core = fake_gallery
 
 
 def produce():
@@ -229,7 +229,7 @@ check("(e) locations/<key> gone", not LDIR.exists())
 
 # ── (f) ──────────────────────────────────────────────────────────────────
 print("(f) a failing step carries the dir it created")
-world_ops.generate_gallery_image_core = failing_gallery
+location_gallery.generate_gallery_image_core = failing_gallery
 err = None
 try:
     produce()
@@ -240,7 +240,7 @@ check("(f) artefacts", err is not None and err.artefacts == [{"type": "gallery_d
       err and err.artefacts)
 res = wdm.remove_artefacts(err.artefacts if err else [])
 check("(f) dir removed", res == ([GREL], []) and not GDIR.exists(), (res, GDIR.exists()))
-world_ops.generate_gallery_image_core = fake_gallery
+location_gallery.generate_gallery_image_core = fake_gallery
 
 # ── (g) ──────────────────────────────────────────────────────────────────
 print("(g) fold and depth order")
@@ -268,7 +268,7 @@ async def resolving_gallery(location, data):
     return {**await fake_gallery(location, data), "location_id": L}
 
 
-world_ops.generate_gallery_image_core = resolving_gallery
+location_gallery.generate_gallery_image_core = resolving_gallery
 _, arts_i = wdm.PRODUCERS["gallery"](ctx, "location", "Demo Mill", front)
 check("(i) by name: image + dir of L",
       [(a.get("type"), a.get("path")) for a in arts_i] == [("gallery_image", IMG), ("gallery_dir", GREL)],
@@ -286,7 +286,7 @@ async def elsewhere_gallery(location, data):
     return await fake_gallery(O, data)
 
 
-world_ops.generate_gallery_image_core = elsewhere_gallery
+location_gallery.generate_gallery_image_core = elsewhere_gallery
 _, arts_o = produce()
 check("(i) other location: only the image",
       [(a.get("type"), a.get("path")) for a in arts_o] == [("gallery_image", f"world_gallery/{O}/img1.png")],
@@ -294,7 +294,7 @@ check("(i) other location: only the image",
 check("(i) other location: L's dir not created", not GDIR.exists() and ODIR.is_dir(),
       (GDIR.exists(), ODIR.exists()))
 shutil.rmtree(ODIR)
-world_ops.generate_gallery_image_core = fake_gallery
+location_gallery.generate_gallery_image_core = fake_gallery
 
 # ── (j) ──────────────────────────────────────────────────────────────────
 print("(j) cross-turn delete_created counts files, not the gallery dir")

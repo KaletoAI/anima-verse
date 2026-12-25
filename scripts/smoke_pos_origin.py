@@ -50,7 +50,7 @@ from app.models.character import (set_character_pos, get_avatar_sync_snapshot,
 from app.core.keyed_lock import keyed_lock
 from app.core.db import transaction
 from app.core.timeutils import motion_time
-from app.core.world_ops import build_worldmap_payload
+from app.core.worldmap_payload import build_worldmap_payload
 from app.routes import play
 from fastapi import HTTPException
 

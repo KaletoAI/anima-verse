@@ -96,7 +96,7 @@ def main():
                     'app.models.world.get_location_by_id', return_value={'id': 'destination'}), patch(
                     'app.core.party_engine.is_party_follower', return_value=False), patch(
                     'app.models.rules.check_leave', return_value=(True, '')), patch(
-                    'app.core.world_ops.conditions_pass', return_value=True), patch(
+                    'app.core.worldmap_payload.conditions_pass', return_value=True), patch(
                     'app.core.danger_system.check_location_access', return_value=(True, '')), patch(
                     'app.models.character.is_character_sleeping', return_value=False), patch(
                     'app.routes.play._travel_block', return_value={'target_id': 'destination'}), patch(

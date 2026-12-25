@@ -8,7 +8,7 @@
  *    admin added (alphabetical).
  *  - `groundRoom`: the "Ground (no prop)" draft — one ROOM marker on the bare floor, exactly what a room author
  *    places: `{group, at, rotation 0, capacity}`. Spacing and row axis are NOT sent, so the server's defaults apply
- *    (`world_ops._spacing` 0.6 m, `_slot_axis` 90° = across the facing) and `scene_recipe.marker_slots` finishes the
+ *    (`map3d_sanitize._spacing` 0.6 m, `_slot_axis` 90° = across the facing) and `scene_recipe.marker_slots` finishes the
  *    slots, as for every room marker in the game. Its type is the clip's when that is a floor type (stand/ground,
  *    root drop 0), else `ground`.
  *  - `planFill`: who goes where for "Fill all" / the default fill, and WHY nothing went anywhere.

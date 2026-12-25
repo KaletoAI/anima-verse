@@ -100,7 +100,7 @@ port of (`frontend/src/tabs/map/mapMath.ts`), the rest from the geometry.
 
   [4b] NEW PLACE STUBS (`name` instead of `id`), the v2 half of the schema.
         The outline goes through the ONE boundary judge
-        (`world_ops._sanitize_map3d`), so the hand numbers are the contract's:
+        (`map3d_sanitize._sanitize_map3d`), so the hand numbers are the contract's:
           the L (0,0) (4,0) (4,2) (2,2) (2,4) (0,4) has the shoelace sum
               0 + 8 + 4 + 4 + 8 + 0 = +24, i.e. it is already CLOCKWISE in
               storage winding (x east, z south -> positive sum), and its
@@ -133,7 +133,7 @@ port of (`frontend/src/tabs/map/mapMath.ts`), the rest from the geometry.
 
   [6] A standing guard that the module stays read-only, by an AST scan of
       every import in it (top-level AND lazy): the modules it reads are
-      exactly math, typing, app.core.{world_geometry, world_ops,
+      exactly math, typing, app.core.{world_geometry, map3d_sanitize,
       terrain_query} and app.models.{terrain, world} — no json, no secrets,
       no task queue; and the only names it takes from app.models are the
       three readers {MAX_POINTS, list_areas, list_locations}. A writer
@@ -620,7 +620,7 @@ for _node in _ast.walk(_tree):
             _model_names.update(a.name for a in _node.names)
 check("imported modules", sorted(_modules),
       sorted({"math", "typing", "app.core.world_geometry",
-              "app.core.world_ops", "app.core.terrain_query",
+              "app.core.map3d_sanitize", "app.core.terrain_query",
               "app.models.terrain", "app.models.world"}))
 check("names taken from app.models", sorted(_model_names),
       ["MAX_POINTS", "list_areas", "list_locations"])

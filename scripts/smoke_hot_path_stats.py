@@ -188,7 +188,7 @@ SIX = ["characters", "locations", "locations_read", "model_sig", "motion",
 
 def h6():
     print("\n[H6] build_worldmap_payload fills the six phases")
-    from app.core.world_ops import build_worldmap_payload
+    from app.core.worldmap_payload import build_worldmap_payload
     t = {}
     with_t = build_worldmap_payload(show_all=True, timings=t)
     check("H6 keys", sorted(t), SIX)

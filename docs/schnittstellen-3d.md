@@ -267,7 +267,7 @@ user acceptance; the proxy smoke checks forwarding configuration only.
 >    Polygons) in den Payloads, damit Verbraucher-Verträge (Laderadius,
 >    Viewport, Backdrop) weiterleben; `k = 1` bleibt dokumentiert konstant.
 >    **`plan_width_m` ist seit 2026-08-19 KEINE EINGABE mehr**: der Sanitizer
->    (`world_ops._sanitize_map3d`) verwirft einen gesendeten Wert kommentarlos
+>    (`map3d_sanitize._sanitize_map3d`) verwirft einen gesendeten Wert kommentarlos
 >    und schreibt das Feld nur dort, wo eine Boundary gezeichnet ist — ohne
 >    Umriss gibt es keine Breite, so wie es keine Fläche gibt. Es gibt daher
 >    auch kein Eingabefeld mehr dafür (Grundriss-Editor: reine Anzeige).
@@ -397,7 +397,7 @@ user acceptance; the proxy smoke checks forwarding configuration only.
 >     ein zweiter Regler auf einer Achse, also nur eine Fehlerquelle. Ein
 >     `role: "building"`-Spec trägt `yaw_deg` jetzt konstant `0.0`; gedreht
 >     wird das Mesh vom Sidecar-Fix, der Ort von seinem Anker-Pin (§ A1.1).
->     Gelöscht sind der Sanitizer-Zweig (`world_ops._sanitize_map3d`), der
+>     Gelöscht sind der Sanitizer-Zweig (`map3d_sanitize._sanitize_map3d`), der
 >     Editor-Regler, der Typ in beiden Clients und `scene_recipe._building_yaw`
 >     — kein Alias, kein Fallback-Leser, keine Migration. `map_rotation_2d`
 >     blieb damals ausschließlich die 90°-Anzeigedrehung des flachen
@@ -718,7 +718,7 @@ user acceptance; the proxy smoke checks forwarding configuration only.
 >       Außentüren auf Etage 0 betreten und verlassen — Raum-Öffnungen mit
 >       `to: "outside"` sowie Hüllentüren auf dem Gebäudeumriss
 >       (`hull_openings`, sie gehören zu `__floor__0`). `outside_door_frames(location, scene)`
->       liefert diese Türen in WELT-Metern; `world_ops.location_entry_geometry(location_id)`
+>       liefert diese Türen in WELT-Metern; `worldmap_payload.location_entry_geometry(location_id)`
 >       liest sie aus dem gecachten Location-Block (nie pro Positionsmeldung
 >       neu komponiert) und baut `entry_geometry(location, scene)`. Ein Punkt
 >       steht AN EINER TÜR (`at_door`), wenn `|along| <= width_m/2 + DOOR_ALONG_PAD_M`
@@ -998,7 +998,7 @@ Eine Location-Zeile trägt genau ihre Kartengeometrie plus die
 | `boundary` | `[[x, z], …] \| null` | **v6:** DER Fußabdruck als gezeichnetes Polygon in LOKALEN Metern um den Pin, aus `map3d` hochgezogen (`world_geometry.effective_boundary`) — der Client hat keinen Quadrat-Pfad mehr, weil es keine Quadrate mehr gibt. **Seit 2026-08-19 wird nichts mehr synthetisiert**: `null` = der Ort hat KEINE Fläche und wird als bloßer Pin gezeichnet (Alt-Welten repariert der Seed-Knopf, siehe v6 Nr. 1) |
 | `openings` | `[{edge, at_world, inward}, …]` | **v6:** die autorierten Tore in einem Zaun um das Grundstück, FERTIG GERECHNET (§ B1 Nr. 13): `edge` = Kanten-INDEX des Boundary-Polygons, `at_world` = `[x, z]` in WELT-Metern, `inward` = einwärtige Einheits-Normale in WELT-Achsen (kein `room` mehr). Immer vorhanden; **leere Liste = nicht eingezäunt** (frei begehbare Grundstücksgrenze). Gerechnet aus `boundary_entry.opening_world_frames` — derselben Geometrie, mit der `POST /play/pos` prüft. **Der Client rechnet an einem Tor nichts mehr selbst**: kein Buchstabe, keine Halbkanten-Formel, keine Kachel-Drehung |
 | `fenced` | `bool` | `true`, wenn der Ort nicht-leere `boundary_openings` trägt (eingezäuntes Grundstück: Ein- und Austritt an der Grundstücksgrenze nur durch die Tore in `openings`) |
-| `doors` | `[{"x","z","out_x","out_z","width_m","room","level"}, …]` | Außentüren des Gebäudes auf Etage 0 in WELT-Metern (`boundary_entry.outside_door_frames`, gelesen aus dem gecachten Location-Block über `world_ops.location_entry_geometry`): Raum-Öffnungen mit `to: "outside"` sowie Hüllentüren (`room: "__floor__0"`). `(x, z)` = Türmitte, `(out_x, out_z)` = Auswärts-Einheitsnormale in Welt-Achsen, `width_m` = lichte Breite, `room` = zugehöriger Raum, `level` = `0` |
+| `doors` | `[{"x","z","out_x","out_z","width_m","room","level"}, …]` | Außentüren des Gebäudes auf Etage 0 in WELT-Metern (`boundary_entry.outside_door_frames`, gelesen aus dem gecachten Location-Block über `worldmap_payload.location_entry_geometry`): Raum-Öffnungen mit `to: "outside"` sowie Hüllentüren (`room: "__floor__0"`). `(x, z)` = Türmitte, `(out_x, out_z)` = Auswärts-Einheitsnormale in Welt-Achsen, `width_m` = lichte Breite, `room` = zugehöriger Raum, `level` = `0` |
 | `map3d` | `object` | **optionaler Schlüssel** — nur wenn nicht leer (inkl. der abgeleiteten `floors`-Ersatzangabe aus den Raum-Layouts) |
 | `layout_sig` | `str` (10) | **optionaler Schlüssel** — nur wenn mindestens ein Raum ein Layout hat ODER `map3d` nicht leer ist (AV3D-2⁺). Die Signatur deckt **beides** ab: die Raum-Layouts **und** die szenenformenden `map3d`-Metadaten des Ortes (gezeichnete `boundary`, Grenz-Durchgänge, `rotation`, `plan_width_m`, `storey_height_m`, `floors` …). Ändert sich eines von beiden, holt der Client die Szene neu — ein gezeichnetes Tor erreicht so auch einen laufenden Client (E5 B11) |
 
@@ -1017,7 +1017,7 @@ Viadukt hat, "Moving scenery") · `flights` (optional — nur wenn die Welt eine
 "Moving scenery").
 
 Dreiundzwanzig feste Schlüssel plus die sieben optionalen. Gebaut werden sie in
-`world_ops.build_worldmap_payload`; wer die Liste ändert, ändert
+`worldmap_payload.build_worldmap_payload`; wer die Liste ändert, ändert
 `scripts/smoke_docs_schnittstellen_3d.py` mit, das sie gegen ein hier
 gebautes Payload hält.
 
@@ -2560,7 +2560,7 @@ Platzierung zeigt.
   und das Teil bleibt, wo es gezeichnet war. Zu tiefe Kette: der Träger ist
   gültig, also wird durch ihn hindurch in Raum-Meter komponiert und nur der
   Verweis fällt. Der Sanitizer
-  (`world_ops._sanitize_props`) schreibt das so zurück und meldet es mit
+  (`map3d_sanitize._sanitize_props`) schreibt das so zurück und meldet es mit
   Grund; die Rezept-Komposition macht dasselbe, falls doch eines durchkommt.
 - **Aufgelöst wird an genau EINER Stelle:** `room_recipe.compose_on_chain`,
   benutzt von `_join_placements` (Raum wie Hof). Das Rezept trägt die
@@ -4870,8 +4870,8 @@ the entry) it is `server_owned`.
 participant sees the whole order. Anybody else sees it only when a
 participant stands in the observer's own room (out in the open: the open
 world, location `""`) AND that participant's row passes the worldmap row
-gates for the observer (fog, sight, veil — `world_ops._visible_row` with the
-context `world_ops.row_visibility_ctx(observer)`, built once per request).
+gates for the observer (fog, sight, veil — `worldmap_payload._visible_row` with the
+context `worldmap_payload.row_visibility_ctx(observer)`, built once per request).
 Out in the open that means sight, never "everybody outdoors". A
 non-participant gets the movement fields only: `order_id`, `revision`,
 `seq`, `kind`, the four times, `status`, `gait`, `speed_m_s`, `target`
@@ -5166,7 +5166,7 @@ Checked by `scripts/smoke_orders_route.py` (R1–R11).
 
 `GET /play/worldmap` liefert standardmäßig NICHT mehr die ganze Welt, sondern
 nur, was der aktive Avatar kennt. Gebaut wird der Payload in EINER Funktion —
-`app/core/world_ops.build_worldmap_payload(avatar_name, show_all)`; die Route
+`app/core/worldmap_payload.build_worldmap_payload(avatar_name, show_all)`; die Route
 macht nur noch Auth, Parameter und 403.
 
 **Sichtbarkeitsregel** — maßgeblich ist `location_visible_to_character`
@@ -5397,7 +5397,7 @@ wörtlich gültig.
   `surfaces`, kein `level`, kein `model_at`/`rotation`/`floor_offset_y` und
   keine Raum-Flags (`always_visible`, `no_walls`, `clip_model`).
 - **Der Sanitizer wirft den Rest weg, nicht das Ganze**
-  (`world_ops._sanitize_ground_layout`): ein für die Grundfläche gesendetes
+  (`map3d_sanitize.sanitize_ground_layout`): ein für die Grundfläche gesendetes
   Geometriefeld wird verworfen und **protokolliert** (eine Zeile, die die
   Felder nennt) — die Platzierungen bleiben stehen. Sonst gelten dieselben
   Regeln wie für jeden Raum: Zentimeter-Rundung, ±500-m-Klemmung, ≤ 100
@@ -5455,7 +5455,7 @@ auf die Grundfläche zurück — die per Definition Etage 0 ist.
   § A13a trägt kein `level` und zählt nie mit). Jede Etage ≠ 0 bekommt ihren
   Flur immer, **Etage 0 nur auf Opt-in**: ohne `map3d.ground_corridor` bleibt
   das Erdgeschoss-Komplement der Hof (gespeichert wird nur das ausdrückliche
-  `true`, `world_ops._sanitize_map3d`). Der Abgleich läuft bei jedem
+  `true`, `map3d_sanitize._sanitize_map3d`). Der Abgleich läuft bei jedem
   Schreiben, das die Raumliste oder `map3d` anfasst, und in beide Richtungen
   (`world.ensure_floor_rooms`): eine
   Etage, die ihren ersten Raum bekommt, bekommt den Flur, eine, die ihren
@@ -5471,7 +5471,7 @@ auf die Grundfläche zurück — die per Definition Etage 0 ist.
 - **Keine Geometrie, kein Layout.** Der Flur ist das Komplement der Räume
   seiner Etage: seine Platte und seine Hülle sind die der Location, er hat
   weder Rechteck noch Umriss noch Öffnungen. Ein für ihn gesendetes `layout`
-  wird verworfen und protokolliert (`world_ops._sanitize_rooms_layout`), der
+  wird verworfen und protokolliert (`map3d_sanitize._sanitize_rooms_layout`), der
   Grundriss-Apply verwirft einen Flur-Eintrag mit der Warnung `reserved_room`
   (`layout_apply`), und eine reservierte Id auf einem NEUEN Raum weist die
   Location-Schreibroute mit **400** ab („reserved for the storey corridor").
@@ -5552,7 +5552,7 @@ deshalb nicht in einem Raum, sondern in der Hülle.
 - **Gespeichert wird sie in `map3d.hull_openings`**, einer Liste von
   `{level, edge, at, width_m, height_m, type, door_prop?, hinge?}` —
   dieselben Felder wie eine Raumöffnung, plus die Etage. Der Sanitizer
-  (`world_ops._sanitize_map3d`) reicht jeden Eintrag durch `_sanitize_opening`
+  (`map3d_sanitize._sanitize_map3d`) reicht jeden Eintrag durch `_sanitize_opening`
   und setzt danach drei eigene Regeln: **höchstens 8** je Location, `level`
   ganzzahlig (unlesbar ⇒ Eintrag verworfen und protokolliert), und `edge` MUSS
   ein **Kantenindex** sein. Ein Buchstabe („N/S/E/W") wird verworfen und
@@ -5662,7 +5662,7 @@ je eine Sperre selbst ab.
 - **`GET /play/scene` → `rooms[]`** (der Spieler-Payload, § A13) — jeder
   Eintrag `{id, name, is_entry, is_ground, is_floor, level, enterable,
   reason}`. `enterable` kommt aus demselben `check_access`, mit dem
-  `POST /play/enter-room` ablehnt (`world_ops.build_avatar_rooms`), also
+  `POST /play/enter-room` ablehnt (`worldmap_payload.build_avatar_rooms`), also
   können angebotener und akzeptierter Raum nicht auseinanderlaufen; `reason`
   ist der Satz der Regel und leer genau dann, wenn der Raum offen ist.
   `is_floor` markiert den Flur einer Etage (§ A13b) so, wie `is_ground` die
@@ -5921,7 +5921,7 @@ automatisch. **Die Gate-Kette oben ändert sich dadurch NICHT** — das Tempo
 ist keine Erlaubnis, es wird nirgends geprüft, es wird gelaufen.
 
 **Der Übergang (Nr. 8).** Gleiche Location oder Wildnis → Wildnis ist frei.
-Sonst (Geometrie aus `world_ops.location_entry_geometry(location_id)`):
+Sonst (Geometrie aus `worldmap_payload.location_entry_geometry(location_id)`):
 
 * **EXIT** — `boundary_entry.may_leave(location, geo, current_room, x, z) -> (ok, reason)`:
   * Aus einem **ummauerten Raum** kommt man nur an einer seiner Außentüren auf
@@ -8845,7 +8845,7 @@ deckungsgleiche Wände z-fighteten, sobald eine Wand-Textur gesetzt war
 Zwei Befunde aus der Vorschau und aus dem Blender-Außenbild, ein und dieselbe
 Ursache: **die Öffnungen wurden nicht gleich behandelt.** Ein Fenster bekam
 Brüstung, Sturz und Glasband, eine Tür bekam eine Lücke — und zwar über die
-GANZE Wandhöhe, obwohl ihre `height_m` seit jeher autoriert ist (`world_ops.
+GANZE Wandhöhe, obwohl ihre `height_m` seit jeher autoriert ist (`map3d_sanitize.
 _sanitize_opening` verlangt 0,4…10 m). Von innen reichte jede Türöffnung bis
 an die Decke; von außen las sich das gleiche Loch in der Kontur wie ein
 fehlendes Wandstück, weshalb im Blender-Außenbild „gar keine Türen" zu sehen
@@ -9756,7 +9756,7 @@ von unten und von der Seite ein Klotz, keine Treppe.
 - `elevator_kind?` — die Art der OPAKEN Fahrstuhlteile: Säulen, Dach, Pads,
   Kabine. Glas bleibt Glas, die Kabinen-Deckkraft bleibt (`PlanElevatorStrip`).
 - Beide leer ⇒ exakt das bisherige Bild aus den `style`-Farben. Der Sanitizer
-  (`world_ops`) nimmt beide als String ≤ 60 Zeichen mit.
+  (`map3d_sanitize`) nimmt beide als String ≤ 60 Zeichen mit.
 
 #### 2. Payload — `texture_kind` und `rotation` an `extras[]`
 
@@ -12335,7 +12335,7 @@ Platz umnummeriert und ein Charakter einen Platz beim Namen halten kann.
 `SCENE_RECIPE_VERSION` ist 7 — die Signatur kippt, kein Client behält Marker
 mit `animation`.
 
-**Gespeichert** (Sanitizer `world_ops._sanitize_markers` /
+**Gespeichert** (Sanitizer `map3d_sanitize._sanitize_markers` /
 `props.sanitize_markers`; ein Marker ohne `group` fällt weg):
 
 ```
@@ -12575,7 +12575,7 @@ lässt, liest das Feld und rät nicht am Gruppennamen.
 **Marker mit unbekannter Gruppe.** Unverändert gilt: ein Marker, dessen Gruppe
 der Katalog nicht kennt, ist kein Platz und fehlt im Payload. Neu ist, dass das
 keine STILLE Löschung mehr ist — die beiden Sanitizer
-(`world_ops._sanitize_markers`, `props.sanitize_markers`) und das Szenen-Rezept
+(`map3d_sanitize._sanitize_markers`, `props.sanitize_markers`) und das Szenen-Rezept
 melden die unbekannte Gruppe ins Log. Korrigiert wird nichts und nichts fällt
 auf eine Ersatzgruppe zurück: der gespeicherte Wert bleibt stehen, es gibt nur
 eine Spur, damit ein Tippfehler oder ein altes Content-Pack nicht als „leerer
@@ -12813,7 +12813,7 @@ Wasser-Felder von `terrain_layers.Floor` · die drei Raum-Layout-Felder
 `water_level_effective` im `floor_plan` der Szene.
 
 **Eine Boden-Art eines Raums darf keine Wasser-Art mehr sein.** Der Sanitizer
-(`world_ops._sanitize_room_layout`) wirft ein solches `surfaces.floor` mit einer
+(`map3d_sanitize._sanitize_room_layout`) wirft ein solches `surfaces.floor` mit einer
 Log-Zeile weg — an dem einen Schreibpfad, an dem es entstehen kann.
 
 **Stattdessen ein VERWEIS.** Der `floor_plan`-Eintrag eines Raums, dessen

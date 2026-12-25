@@ -18,7 +18,7 @@ Entry semantics:
 
 Pure functions over location dicts and composed scene dicts: no DB, no config
 (the only model imports are the reserved ground/floor room id constants).
-Composing the scene is the caller's job (``world_ops`` cached location block).
+Composing the scene is the caller's job (``worldmap_payload``, cached location block).
 """
 import math
 from typing import Any, Dict, List, Optional, Tuple

@@ -701,7 +701,7 @@ Returned dictionaries decode `noticed_by` to a list.
 Caught rows are inactive but remain available to heartbeat/page turns until
 `active_session` prunes them or they are replaced/closed. Room/tick scans leave caught rows available for heartbeat.
 
-`app.core.world_ops.build_imagegen_options(occasion: str = "", character: str = "", *, use_source_as_reference: bool = False, has_reference: Optional[bool] = None) -> dict`
+`app.core.location_gallery.build_imagegen_options(occasion: str = "", character: str = "", *, use_source_as_reference: bool = False, has_reference: Optional[bool] = None) -> dict`
 returns the existing backend/LoRA options and effective Auto resolution. A prepared
 historical scene supplies `has_reference` from its actual people rather than
 borrowing the avatar's photo routing or assuming no references.
@@ -773,7 +773,7 @@ separate task.
 | `app.models.rules.check_access(character_name, location_id, room_id='', action='enter') -> (bool, str)` | Zugangsregel |
 | `app.models.rules.check_leave(character_name, *, room_only=False, target_location_id='', target_room_id='') -> (bool, str)` | Verlass-Regel |
 | `app.core.danger_system.check_location_access(character_name, location) -> (bool, str)` | Event-gekoppelte Gefahren-Sperre |
-| `app.core.world_ops.conditions_pass(conditions, character_name, location_id) -> bool` | Generischer Bedingungs-Evaluator (Rules/Intents) |
+| `app.core.worldmap_payload.conditions_pass(conditions, character_name, location_id) -> bool` | Generischer Bedingungs-Evaluator (Rules/Intents) |
 
 ## Reise — `app.core.travel_engine` ✅ (movement-Paket)
 

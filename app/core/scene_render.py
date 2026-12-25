@@ -266,7 +266,7 @@ def build_scene_state(avatar: str) -> Optional[Dict[str, Any]]:
     background image (nothing to compose onto).
     """
     from app.core.room_entry import characters_in_room
-    from app.core.world_ops import resolve_background_path
+    from app.core.location_gallery import resolve_background_path
     from app.models.character import (get_character_current_location,
                                       get_character_current_room)
     from app.models.world import get_location_by_id, get_room_by_id

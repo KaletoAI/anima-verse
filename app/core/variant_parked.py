@@ -127,7 +127,7 @@ def set_down(parked_id: int, place: str, room: str) -> Dict[str, Any]:
     """Put a parked object into a room, on the floor in the middle of it; the admin moves it from there. Yaw, height and variant stay. What it stood
     on is not there, and it gets a new id when its own is taken in this place. When its variant cannot be shown any more, it has the default model
     of its prop, and the answer says ``other_variant``."""
-    from app.core import places, props, world_ops
+    from app.core import map3d_sanitize, places, props
     from app.models.world import get_location_by_id, upsert_location, world_write_lock
     with write_gate.writing(), world_write_lock:
         settle_placed()
@@ -145,9 +145,9 @@ def set_down(parked_id: int, place: str, room: str) -> Dict[str, Any]:
             raise NoSpot("{room} has no floor plan, so nothing can be set down there.", room=where)
         taken = {str(e.get("id")) for r in there.get("rooms") or () for listed in ("props", "lights", "markers")
                  for e in (r.get("layout") or {}).get(listed) or () if isinstance(e, dict)}
-        own = world_ops._place_id(entry.get("id"))
+        own = map3d_sanitize._place_id(entry.get("id"))
         while own in taken:
-            own = world_ops._place_id(None)
+            own = map3d_sanitize._place_id(None)
         entry = {**{k: v for k, v in entry.items() if k not in ("on", "support_reason")}, "id": own, "at": list(at)}
         position = _position(prop, uid) if uid else None
         other_variant = bool(uid) and position is None
@@ -157,10 +157,10 @@ def set_down(parked_id: int, place: str, room: str) -> Dict[str, Any]:
             entry = {k: v for k, v in entry.items() if k not in ("variant", "variant_uid", "definition_revision")}     # the last two: of what it showed
         layout = target.setdefault("layout", {})
         listed = [*(layout.get(_LISTS[kind]) or ()), entry]
-        if kind == "room_light" and len(listed) > world_ops.MAX_ROOM_LIGHTS:
-            raise NoSpot("{room} has {count} lights already, and more are not possible.", room=where, count=world_ops.MAX_ROOM_LIGHTS)
+        if kind == "room_light" and len(listed) > map3d_sanitize.MAX_ROOM_LIGHTS:
+            raise NoSpot("{room} has {count} lights already, and more are not possible.", room=where, count=map3d_sanitize.MAX_ROOM_LIGHTS)
         # The editor's rules, for this entry alone: with the others in its form as well they would be own versions. They cut off what is too much, without a word.
-        cleaned = (world_ops.sanitize_room_lights if kind == "room_light" else world_ops._sanitize_props)(listed)
+        cleaned = (map3d_sanitize.sanitize_room_lights if kind == "room_light" else map3d_sanitize._sanitize_props)(listed)
         fits = cleaned[-1] if cleaned and cleaned[-1]["id"] == own else None
         if fits is None or fits.get("scatter_count") != entry.get("scatter_count"):
             raise NoSpot("{room} cannot take {name}: it holds as much as a room can.", room=where, name=name)

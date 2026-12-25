@@ -47,11 +47,11 @@ export const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v,
 /** Rounding for a RATIO (an opening's `at`, a yaw fraction) — 4 decimals. */
 export const r4 = (v: number) => Math.round(v * 10000) / 10000
 /** Rounding for a LENGTH IN METRES: the centimetre, the same resolution the
- *  server stores every plan coordinate at (`world_ops._metre`). Storing more
+ *  server stores every plan coordinate at (`map3d_sanitize._metre`). Storing more
  *  digits than the sanitizer keeps only makes the editor and the saved world
  *  disagree in the last place. */
 export const rM = (v: number) => Math.round(v * 100) / 100
-/** ±500 m — the server's plan clamp (`world_ops._PLAN_MAX_M`). The editor
+/** ±500 m — the server's plan clamp (`map3d_sanitize._PLAN_MAX_M`). The editor
  *  clamps to the SAME window, so nothing a user draws is silently dropped on
  *  save; inside it, negative coordinates are perfectly normal. */
 export const PLAN_MAX_M = 500
@@ -247,7 +247,7 @@ export function nearestPolygonEdge(outline: Pt[], p: Pt): { edge: number; at: nu
 }
 
 /** At most 8 doors on the building outline per location — the server's own
- *  cap (`world_ops._sanitize_map3d`), stated here so both the tool and the
+ *  cap (`map3d_sanitize._sanitize_map3d`), stated here so both the tool and the
  *  button can stop before a ninth entry is silently dropped on save. */
 export const HULL_OPENING_MAX = 8
 

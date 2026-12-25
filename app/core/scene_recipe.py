@@ -528,7 +528,7 @@ def _drawn_boundary(map3d: Dict[str, Any]) -> List[List[float]]:
     The scene frame IS the location's local frame (origin = the anchor pin),
     which is the frame the boundary is authored in — so this is a parse, not
     a transform. The winding and the point cap are the sanitizer's job
-    (``world_ops._sanitize_map3d``); here a malformed outline simply is not
+    (``map3d_sanitize._sanitize_map3d``); here a malformed outline simply is not
     one.
     """
     from app.core.world_geometry import polygon_points
@@ -1495,7 +1495,7 @@ def _room_wall_edges(recipe: Dict[str, Any]
 def _opening_height(op: Dict[str, Any], wall_height: float) -> float:
     """CLEAR height of one opening in metres — its authored ``height_m``.
 
-    Every stored opening carries the field (``world_ops._sanitize_opening``
+    Every stored opening carries the field (``map3d_sanitize._sanitize_opening``
     demands 0.4…10 m and drops the entry otherwise). A dict that does not — a
     hand-written fixture, a draft coming out of a generator — keeps the
     behaviour a missing number always had: the hole reaches the top of the
@@ -2062,7 +2062,7 @@ def _hull_doorways(map3d: Dict[str, Any], storey: float,
     A corridor has no walls, hence no openings (§ 3.4) — so a ground floor
     whose whole front is hallway had no way of carrying a front door.
     ``map3d.hull_openings`` is that door: an opening authored ON the contour
-    instead of on a room wall (``world_ops._sanitize_map3d``), with ``edge``
+    instead of on a room wall (``map3d_sanitize._sanitize_map3d``), with ``edge``
     an INDEX into the storey's resolved outline (:func:`_outline_world`, i.e.
     through the ``level_outlines`` cascade) and ``at`` the fraction along that
     edge. The clamps are a room door's: the clear width is the authored one
@@ -5530,7 +5530,7 @@ def compose_uncached(location: Dict[str, Any], location_id: str,
     Records the read set in ``_scene_reads`` (just like :func:`scene_and_etag`)
     so subsequent :func:`scene_etag` calls cover the same dependencies, and
     returns ``(payload, key)``. Intended for bulk callers (e.g.
-    ``world_ops._build_location_block``) that only extract lightweight derived
+    ``worldmap_payload._build_location_block``) that only extract lightweight derived
     data and must not evict the 32-slot ``_scene_cache`` LRU.
     """
     if not location_id:

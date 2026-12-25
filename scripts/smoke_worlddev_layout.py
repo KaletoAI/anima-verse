@@ -89,7 +89,7 @@ THE DRAFT — hand-built as an LLM would emit it, and the hand expectations:
       list: 2 sent, 1 kept, so exactly 1 lost.
 
  [7b] STAIRCASES ride the very same whitelist — one flight per STOREY JUMP,
-      and the plan hands them to `world_ops._sanitize_map3d` exactly as it
+      and the plan hands them to `map3d_sanitize._sanitize_map3d` exactly as it
       hands over the boundary openings, so there is no second rule set to
       disagree with.
       {"at": [-5, -3], "from_level": 0, "dir_deg": 90} is legal on all three
@@ -143,7 +143,7 @@ THE DRAFT — hand-built as an LLM would emit it, and the hand expectations:
       "Default door prop" in the location. Both go through
       `update_location_with_extras`, i.e. the same writer `PUT
       /world/locations/{id}` uses, so what the UI can express is exactly what
-      comes back out. Hand-derived from `world_ops._sanitize_opening` and the
+      comes back out. Hand-derived from `map3d_sanitize._sanitize_opening` and the
       `default_door_prop_id` branch of the writer:
 
         · a door with `prop_id "oak_door"` + `hinge "right"` keeps BOTH —

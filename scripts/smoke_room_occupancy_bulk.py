@@ -97,7 +97,7 @@ names, no pooled, no dormant row, ordered by name (SQLite BINARY).
     ``json_valid`` guard) the same query raised "malformed JSON", answered
     [] and nobody moved. ``get_avatar_sync_snapshot("jon")`` answers
     (pos None, journey None, movement_target "") instead of raising, and
-    the worldmap's ``world_ops._fog_inputs()`` lists jon with journey None.
+    the worldmap's ``worldmap_payload._fog_inputs()`` lists jon with journey None.
 
 The per-character readers log jon and kim at ERROR with a traceback — that is
 their documented reaction to an unreadable profile, not a failure here.
@@ -382,8 +382,8 @@ check("oli moved: location", get_character_current_location("oli"), "")
 snap = get_avatar_sync_snapshot("jon")
 check("snapshot of jon", (snap["pos"], snap["journey"], snap["movement_target"]),
       (None, None, ""))
-from app.core import world_ops  # noqa: E402
-fog = world_ops._fog_inputs()
+from app.core import worldmap_payload  # noqa: E402
+fog = worldmap_payload._fog_inputs()
 check("worldmap fog inputs list jon", fog.get("jon", {}).get("journey", "absent"), None)
 
 print()

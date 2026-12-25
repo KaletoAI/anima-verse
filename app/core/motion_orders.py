@@ -826,9 +826,9 @@ def visible(observer: str, order: dict, ctx: tuple, *,
     always; anybody else only when at least one participant stands in the
     observer's own room (outside a location: the open, ``("", "")``) AND that
     participant's worldmap row passes the row gates for the observer
-    (``world_ops._visible_row``: fog, sight, veil) — out in the open a mere
+    (``worldmap_payload._visible_row``: fog, sight, veil) — out in the open a mere
     location equality would hand the order to every avatar outdoors.
-    ``ctx`` comes from ``world_ops.row_visibility_ctx(observer)``, built once
+    ``ctx`` comes from ``worldmap_payload.row_visibility_ctx(observer)``, built once
     per request.
 
     No profile is read per call when the caller already knows: ``here`` is
@@ -888,7 +888,7 @@ def _seen_by(name: str, here: tuple[str, str] | None, ctx: tuple) -> bool:
     ``here`` None asks for the row gates only (a ``travel`` order)."""
     from app.core import places
     from app.core.travel_engine import get_journey
-    from app.core.world_ops import _visible_row
+    from app.core.worldmap_payload import _visible_row
     from app.models.character import get_character_pos, get_character_profile
     profile = get_character_profile(name) or {}
     loc_id, room_id = places.where(name, profile=profile)
@@ -983,7 +983,7 @@ def orders_since(observer: str, since: int, *, windows: bool = False,
 
     ``overseer``: the admin spectator (``observer`` empty) sees every order —
     the window of a ``travel`` order, the movement fields of any other kind."""
-    from app.core.world_ops import row_visibility_ctx
+    from app.core.worldmap_payload import row_visibility_ctx
     seq = current_seq()
     now = _now_s()
     if not observer and not overseer:   # no lens (no avatar, nothing released): nothing to see

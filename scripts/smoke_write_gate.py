@@ -553,7 +553,7 @@ PUBLISHERS = {
     "app/core/model_surface.py": {"bake_surface_result": ("replace",)},
     "app/core/model_water.py": {"detect_water": ("_write",)},
     "app/blender/refine.py": {"apply_script": ("copy2", "replace")},
-    "app/core/world_ops.py": {
+    "app/core/location_gallery.py": {
         "generate_gallery_image_core": (
             "write_bytes", "save_gallery_prompt", "toggle_background_image", "set_gallery_image_room",
             "set_gallery_image_meta", "set_gallery_image_type"),
@@ -893,7 +893,7 @@ RECHECKED = {
     "app/core/motion_props.py": {"_land": "of_prop"},
     "app/core/building_props.py": {"build_full": "record"},
     "app/core/room_furnish.py": {"accept": "_get_row"},
-    "app/core/world_ops.py": {"generate_location_background": "resolve_location"},
+    "app/core/location_gallery.py": {"generate_location_background": "resolve_location"},
 }
 
 

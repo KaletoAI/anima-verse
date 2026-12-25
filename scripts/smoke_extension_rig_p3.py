@@ -231,14 +231,14 @@ def main():
         before = motion()
         inventory.update_item(a['id'], {'outfit_piece': {**a['outfit_piece'], 'motion_damping': .3, 'covers': ['underwear_bottom']}})
         check(motion()['rev'] != before['rev'], 'item covers changes revision even equal output')
-        from app.core import model3d, world_ops
+        from app.core import model3d, worldmap_payload
         from app.models.character import set_character_pos
         from app.routes.world_settings import get_extension_motion
         set_character_pos('sample', 0, 0)
         check(save_character_profile('second', profile, create_new=True), 'second poll character fixture')
         set_character_pos('second', 0, 0)
         def world_row():
-            return next(row for row in world_ops.build_worldmap_payload(show_all=True)['characters']
+            return next(row for row in worldmap_payload.build_worldmap_payload(show_all=True)['characters']
                         if row['name'] == 'sample')
         from scripts.smoke_extension_rig_p0 import glb
         from app.core.rig_contract import BASE_JOINT_NAMES

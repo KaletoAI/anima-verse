@@ -6,7 +6,7 @@ task 2).
 world space, openings, layout signature, world bounds) on EVERY 2-3 s poll of
 every client. The block that does not depend on the viewer is now built once
 per (storage dir, world generation, terrain areas key) in
-``world_ops._location_block`` and only the fog filter runs per request.
+``worldmap_payload._location_block`` and only the fog filter runs per request.
 
 Runs against THROWAWAY storage directories — never a real world, no server,
 no LLM.
@@ -42,7 +42,7 @@ Hand-derived expectations
 [L5] a second area (150,-2) (200,-2) (200,0) (150,0) -> the terrain
      generation moves -> rebuild; max_x 200.0.
 [R1] race: a is re-saved at (20, 0) (the generation moves to g0, so the next
-     call builds); ``world_ops._before_publish`` (runs after the build,
+     call builds); ``worldmap_payload._before_publish`` (runs after the build,
      before the publish) upserts a to (30, 0). That call answers the state it READ
      (at_world [20.0, -5.0]); the cache carries the key captured BEFORE the
      read (world generation g0, not g0+1); the next call rebuilds and shows
@@ -81,7 +81,7 @@ from app.core import db  # noqa: E402
 
 db.init_schema()
 
-from app.core import boundary_entry, scene_recipe, world_ops  # noqa: E402
+from app.core import boundary_entry, scene_recipe, worldmap_payload  # noqa: E402
 from app.models import terrain  # noqa: E402
 from app.models import world as W  # noqa: E402
 from app.models.character import (  # noqa: E402
@@ -144,7 +144,7 @@ def at_world(payload, loc_id):
 
 
 def build(avatar=None, show_all=True):
-    return world_ops.build_worldmap_payload(avatar, show_all=show_all)
+    return worldmap_payload.build_worldmap_payload(avatar, show_all=show_all)
 
 
 # ── Seed ────────────────────────────────────────────────────────────────
@@ -220,14 +220,14 @@ def main() -> int:
             fired.append(True)
             place(A, 30, 0)
 
-    world_ops._before_publish = _race
+    worldmap_payload._before_publish = _race
     try:
         racing = build()
     finally:
-        world_ops._before_publish = None
+        worldmap_payload._before_publish = None
     check("hook fired", fired, [True])
     check("racing answer = state read", at_world(racing, A), [20.0, -5.0])
-    cache = getattr(world_ops, "_loc_block_cache", None)
+    cache = getattr(worldmap_payload, "_loc_block_cache", None)
     check("cache key generation = captured before the read",
           cache[0][1] if cache else None, g0)
     after = build()

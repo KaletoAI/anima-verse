@@ -37,7 +37,7 @@ with db.transaction() as conn:
 with patch.object(events, 'game_time', return_value=now), patch.object(events, '_row_to_event', wraps=events._row_to_event) as decode:
     assert [e['id'] for e in events.list_active_world_events()] == ['active']
     assert decode.call_count == 1, decode.call_count
-    from app.core.world_ops import build_worldmap_payload
+    from app.core.worldmap_payload import build_worldmap_payload
     assert build_worldmap_payload(show_all=True)['events_by_location']['site'] == [{'category': 'danger', 'text': 'active'}]
 insert('forever', None)
 insert('empty', '')

@@ -42,7 +42,7 @@ EXPECTED (by hand):
 [7] the Rules page's backend list (GET /admin/settings/image-routing/backends) carries magic_prompt (False for a
     supporting alias with default off); describe_backend itself never asks (it runs per render); explain_occasion's chain
     row carries {"supported": False, "value": True} for an entry stored true.
-[8] dialog presets (world_ops): chain of "photo" = ["Qwen*", "Flux*"], stored {"Qwen*": true}.
+[8] dialog presets (location_gallery): chain of "photo" = ["Qwen*", "Flux*"], stored {"Qwen*": true}.
     _magic_option: "Qwen A" (hub default false) -> True (its entry is stored true); "Flux B" (hub default false,
     entry without a value) -> False (hub default); "Plain" (no param) -> None; occasion "" -> hub default False.
     magic_prompt.preset_of of an explain row resolved to "Qwen A" at position 1 whose chain row carries
@@ -253,17 +253,17 @@ finally:
     routing._rules = _rules_backup
 
 print("[8] dialog presets")
-from app.core import world_ops  # noqa: E402
+from app.core import location_gallery  # noqa: E402
 q8 = Fake("Qwen A"); f8 = Fake("Flux B"); p8 = Fake("Plain")
 _sup8 = {"Qwen A": False, "Flux B": False, "Plain": None}
 with patch.object(magic_prompt, "supported", lambda b: _sup8[b.name]), \
         patch.object(routing, "chain_for", lambda occ, *a, **k: [("Qwen*", "rule", 1), ("Flux*", "rule", 2)]
                      if occ == "photo" else []), \
         patch.object(magic_prompt, "entry_value", lambda occ, spec: {"Qwen*": True}.get(spec) if occ == "photo" else None):
-    check("8 option entry stored", world_ops._magic_option(q8, "photo"), True)
-    check("8 option hub default", world_ops._magic_option(f8, "photo"), False)
-    check("8 option unsupported", world_ops._magic_option(p8, "photo"), None)
-    check("8 option no occasion", world_ops._magic_option(q8, ""), False)
+    check("8 option entry stored", location_gallery._magic_option(q8, "photo"), True)
+    check("8 option hub default", location_gallery._magic_option(f8, "photo"), False)
+    check("8 option unsupported", location_gallery._magic_option(p8, "photo"), None)
+    check("8 option no occasion", location_gallery._magic_option(q8, ""), False)
 row8 = {"resolved": "Qwen A", "position": 1,
         "chain": [{"position": 1, "backend": "Qwen A", "magic_prompt": {"supported": False, "value": True}}]}
 check("8 resolved entry value", magic_prompt.preset_of(row8), {"supported": True, "default": True})

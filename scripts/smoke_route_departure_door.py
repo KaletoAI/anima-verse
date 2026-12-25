@@ -175,7 +175,7 @@ db.init_schema()
 from app.core import nav_grid  # noqa: E402
 from app.core import route_worker  # noqa: E402
 from app.core import travel_engine as T  # noqa: E402
-from app.core import world_ops  # noqa: E402
+from app.core import worldmap_payload  # noqa: E402
 from app.models import world as WM  # noqa: E402
 
 #: The commit before plan E7 task 6 — the route as it was.
@@ -370,7 +370,7 @@ def d1():
     dep = T._departure_points(here, "hall", GOAL_E)
     check("_departure_points = [(0, 4.5), (0, 5.5)]",
           len(dep) == 2 and near(dep[0], (0, 4.5)) and near(dep[1], (0, 5.5)), str(dep))
-    poly = T._detour_polygon(world_ops.location_entry_geometry("loc-h"), "hall", (0.0, 5.0))
+    poly = T._detour_polygon(worldmap_payload.location_entry_geometry("loc-h"), "hall", (0.0, 5.0))
     check("_detour_polygon = the contour [−5, 5]²", len(poly) == 4
           and {(round(x, 2), round(z, 2)) for x, z in poly} == {(-5, -5), (5, -5), (5, 5), (-5, 5)},
           str(poly))
@@ -419,9 +419,9 @@ def d3_d5():
 
     print("[D5] hall on level 1 (entry geometry pinned to [D1]) — route as before")
     world(loc_h())
-    d1_geo = world_ops.location_entry_geometry("loc-h")
+    d1_geo = worldmap_payload.location_entry_geometry("loc-h")
     world(loc_h([hall([DOOR_S], level=1)]))
-    with patch.object(world_ops, "location_entry_geometry",
+    with patch.object(worldmap_payload, "location_entry_geometry",
                       lambda lid: d1_geo if lid == "loc-h" else {"doors": [], "rooms": [], "contour": []}):
         wps = bake(START, GOAL_E, "loc-h", "hall")
         same_as_base("[D5]", wps, START, GOAL_E, "loc-h")

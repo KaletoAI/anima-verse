@@ -18,7 +18,7 @@ Hand-derived expectations:
     gone from the location dict; the return value is
     {"images_deleted": 2, "fields_stripped": 5}.
   * A second run changes nothing: {"images_deleted": 0, "fields_stripped": 0}.
-  * world_ops.assign_gallery_image_type refuses "map_2d" and "map"
+  * location_gallery.assign_gallery_image_type refuses "map_2d" and "map"
     with HTTP 400; "day" and "building-front" pass.
   * PRAGMA table_info(locations) lists NO column image_prompt_map after
     db.init_schema() ran on a DB that still had it.
@@ -98,10 +98,10 @@ r2 = migrate_map_images_once()
 check("second run is a no-op", r2, {"images_deleted": 0, "fields_stripped": 0})
 
 from fastapi import HTTPException
-from app.core import world_ops
+from app.core import location_gallery
 def rejects(t):
     try:
-        world_ops.assign_gallery_image_type(lid, "c.png", t)
+        location_gallery.assign_gallery_image_type(lid, "c.png", t)
         return False
     except HTTPException as e:
         return e.status_code == 400

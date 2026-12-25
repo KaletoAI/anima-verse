@@ -81,7 +81,7 @@ cases:
   * same location, or wilderness → wilderness: accepted, nothing but the
     point is written;
   * ENTRY (derived, different, non-empty): ``boundary_entry.may_enter``
-    judges the point against ``world_ops.location_entry_geometry``. A FENCED
+    judges the point against ``worldmap_payload.location_entry_geometry``. A FENCED
     plot (non-empty ``boundary_openings``) requires crossing within
     ``GATE_TOLERANCE_M`` (1.5 m) of a gate (else 403 ``no_opening``). The
     entered room comes from ``room_at_point`` (level-0 room outline, else
@@ -1555,7 +1555,7 @@ def main() -> int:
     leave_party(AVATAR)
 
     print("\n[B] building outside doors — Fixture B (100, 100), hall + kitchen")
-    from app.core.world_ops import location_entry_geometry
+    from app.core.worldmap_payload import location_entry_geometry
     b_doors = {d["room"]: d for d in location_entry_geometry(BLDG_B)["doors"]}
     check("Fixture B hall door world pos", b_doors["hall"]["at_world"], [98.0, 103.0])
     check("Fixture B hall door outward", b_doors["hall"]["outward"], [0.0, 1.0])

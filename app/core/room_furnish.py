@@ -676,7 +676,7 @@ def _phase_needs(room_id: str) -> None:
     # WHICH SURFACES ARE STILL BARE (E9/B15). Only a room whose layout names
     # neither a floor nor a wall kind gets a proposal — a room the admin has
     # dressed keeps what it has. The yard is out: its ground layout stores
-    # props and nothing else (``world_ops.sanitize_ground_layout``), so a
+    # props and nothing else (``map3d_sanitize.sanitize_ground_layout``), so a
     # surface row there would be a promise the accept path cannot keep.
     surfaces_stored = lay.get("surfaces") if isinstance(lay.get("surfaces"), dict) else {}
     surfaces_missing = (not is_yard
@@ -1371,7 +1371,7 @@ def _apply_surfaces(location_id: str, room_id: str,
     """
     if not surfaces:
         return False
-    from app.core.world_ops import _sanitize_room_layout
+    from app.core.map3d_sanitize import _sanitize_room_layout
     from app.models.world import (GROUND_ROOM_ID, _load_world_data,
                                   upsert_location, world_write_lock)
     if room_id == GROUND_ROOM_ID:

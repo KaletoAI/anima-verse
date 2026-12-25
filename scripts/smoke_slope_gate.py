@@ -916,7 +916,7 @@ def main() -> int:
             ]
     _save_world_data(_dh_data)
     set_known_locations(AVATAR, [LEDGE, GROVE, HOUSE, DOOR_HOUSE])
-    from app.core.world_ops import location_entry_geometry  # noqa: E402
+    from app.core.worldmap_payload import location_entry_geometry  # noqa: E402
     _dh_doors = location_entry_geometry(DOOR_HOUSE)["doors"]
     check("door house east door sits at (3004, 3040)",
           _dh_doors and _dh_doors[0]["at_world"], [3004.0, 3040.0])

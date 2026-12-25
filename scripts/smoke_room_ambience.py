@@ -16,8 +16,8 @@ from app.core import paths
 def main():
     with tempfile.TemporaryDirectory(prefix='room-ambience-') as tmp:
         paths.init(Path(tmp))
-        from app.core import world_ops, scene_recipe, db
-        clean = world_ops.sanitize_ambience
+        from app.core import scene_recipe, db, world_ops, map3d_sanitize
+        clean = map3d_sanitize.sanitize_ambience
         assert clean({'daylight':1.4,'tint':'#BCD8FF'}) == {'daylight':1.,'tint':'#bcd8ff'}
         assert clean({'daylight':1,'tint':None}) is None
         assert clean({'daylight':'x'}) is None

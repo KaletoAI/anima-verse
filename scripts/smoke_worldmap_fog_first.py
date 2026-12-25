@@ -27,7 +27,7 @@ from app.core import paths
 
 # Reuse the seed module's throwaway world and make the redirect explicit.
 paths.init(seed.STORAGE)
-from app.core import exploration, timeutils, world_ops
+from app.core import exploration, timeutils, worldmap_payload
 from app.models import character
 
 baseline = seed.load_head_module()
@@ -82,7 +82,7 @@ for label, loc, route, target, show_all, visible in cases:
             print(f"--  baseline 718322ce no longer runs against this tree ({e}) — skipped")
             baseline = None
     fixture(loc, route, target)
-    current, loads = build(world_ops.build_worldmap_payload, show_all)
+    current, loads = build(worldmap_payload.build_worldmap_payload, show_all)
     present = bool(seed.row(current, NPC))
     journeys = {"npc_walker": seed.MARKET}
     if route and "started_at_s" in route:
@@ -106,10 +106,10 @@ for label, loc, route, target, show_all, visible in cases:
         failures.append(label)
 
 fixture(seed.HOUSE, None, "")
-first, _ = build(world_ops.build_worldmap_payload, False)
+first, _ = build(worldmap_payload.build_worldmap_payload, False)
 assert seed.row(first, NPC), "first poll sees room-mate"
 fixture(seed.MARKET, None, "")
-second, loads = build(world_ops.build_worldmap_payload, False)
+second, loads = build(worldmap_payload.build_worldmap_payload, False)
 if seed.row(second, NPC) or loads:
     failures.append("move between polls")
 # A profile arriving after the batch may reflect a concurrent move. It must
@@ -127,7 +127,7 @@ def move_on_load(name):
 
 
 with patch.object(character, "get_character_profile", move_on_load):
-    racing = world_ops.build_worldmap_payload(AVATAR, False)
+    racing = worldmap_payload.build_worldmap_payload(AVATAR, False)
 if seed.row(racing, NPC):
     failures.append("move between batch and profile")
 print(f"poll-to-poll move: loads={loads}; failures={failures}")

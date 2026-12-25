@@ -506,7 +506,7 @@ def build_nav_context() -> NavContext:
     hf_generation = heightfield.generation()
     from app.core.boundary_entry import opening_world_points
     from app.core.relief import get_max_slope_deg, get_max_step_height_m
-    from app.core.world_ops import location_entry_geometry
+    from app.core.worldmap_payload import location_entry_geometry
     from app.models.heightfield import draws_built_floor, height_sig
     from app.models.terrain import list_areas, terrain_sig
     from app.models.world import list_locations

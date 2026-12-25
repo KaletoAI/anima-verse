@@ -39,7 +39,7 @@ Hand-derived expectations
         single-threaded assertion.
 
 [2] GALLERY IMAGE -> ROOM — ``POST /world/locations/{id}/gallery/{img}/room``
-    -> ``world_ops.assign_gallery_image_room`` ->
+    -> ``location_gallery.assign_gallery_image_room`` ->
     ``world.set_gallery_image_room``. Reading those three:
       2a  assigning room "taproom" puts the file into
           ``get_gallery_image_rooms(loc)`` with value "taproom",
@@ -49,7 +49,7 @@ Hand-derived expectations
           before touching the meta).
 
 [3] PROMPT CHANGED — ``POST /world/locations/{id}/prompt-changed`` ->
-    ``world_ops.set_location_prompt_changed``. Reading it:
+    ``location_gallery.set_location_prompt_changed``. Reading it:
       3a  value=True on the location sets ``location["prompt_changed"]``,
       3b  value=False clears it (the key is popped, so a fresh read has no
           ``prompt_changed`` at all),
@@ -155,7 +155,7 @@ import inspect  # noqa: E402
 
 from fastapi import HTTPException  # noqa: E402
 
-from app.core import character_ops, world_ops  # noqa: E402
+from app.core import character_ops, location_gallery  # noqa: E402
 from app.core.timeutils import motion_time  # noqa: E402
 from app.core.outfit_compliance import apply_outfit_compliance  # noqa: E402
 from app.core.party_engine import add_to_party, get_party_of  # noqa: E402
@@ -247,15 +247,15 @@ gdir.mkdir(parents=True, exist_ok=True)
 IMG = "smoke_taproom.png"
 (gdir / IMG).write_bytes(b"\x89PNG\r\n\x1a\n")
 
-world_ops.assign_gallery_image_room(INN_ID, IMG, "taproom")
+location_gallery.assign_gallery_image_room(INN_ID, IMG, "taproom")
 check("2a assigned to the room",
       world.get_gallery_image_rooms(INN_ID).get(IMG) == "taproom",
       repr(world.get_gallery_image_rooms(INN_ID)))
-world_ops.assign_gallery_image_room(INN_ID, IMG, "")
+location_gallery.assign_gallery_image_room(INN_ID, IMG, "")
 check("2b empty room clears the assignment",
       IMG not in world.get_gallery_image_rooms(INN_ID),
       repr(world.get_gallery_image_rooms(INN_ID)))
-ok, detail = raises_http(404, world_ops.assign_gallery_image_room,
+ok, detail = raises_http(404, location_gallery.assign_gallery_image_room,
                          INN_ID, "does_not_exist.png", "taproom")
 check("2c unknown image -> 404", ok, detail)
 
@@ -263,10 +263,10 @@ check("2c unknown image -> 404", ok, detail)
 # ── [3] prompt changed ──────────────────────────────────────────────────────
 
 print("\n[3] prompt changed")
-world_ops.set_location_prompt_changed(INN_ID, "", True)
+location_gallery.set_location_prompt_changed(INN_ID, "", True)
 check("3a set on the location",
       world.get_location_by_id(INN_ID).get("prompt_changed") is True)
-world_ops.set_location_prompt_changed(INN_ID, "", False)
+location_gallery.set_location_prompt_changed(INN_ID, "", False)
 check("3b cleared on the location",
       "prompt_changed" not in world.get_location_by_id(INN_ID),
       repr(world.get_location_by_id(INN_ID).get("prompt_changed")))
@@ -277,12 +277,12 @@ def _room(loc_id, room_id):
     return next((r for r in loc.get("rooms", []) if r.get("id") == room_id), {})
 
 
-world_ops.set_location_prompt_changed(INN_ID, "taproom", True)
+location_gallery.set_location_prompt_changed(INN_ID, "taproom", True)
 check("3c set on the room", _room(INN_ID, "taproom").get("prompt_changed") is True)
-world_ops.set_location_prompt_changed(INN_ID, "taproom", False)
+location_gallery.set_location_prompt_changed(INN_ID, "taproom", False)
 check("3c cleared on the room",
       "prompt_changed" not in _room(INN_ID, "taproom"))
-ok, detail = raises_http(404, world_ops.set_location_prompt_changed,
+ok, detail = raises_http(404, location_gallery.set_location_prompt_changed,
                          INN_ID, "no_such_room", True)
 check("3d unknown room -> 404", ok, detail)
 

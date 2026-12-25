@@ -118,7 +118,7 @@ with patch.object(types, '_shared_path', return_value=seed):
         'map3d': {'boundary': [[-5,-5],[5,-5],[5,5],[-5,5]]}}, sync_world=True))
     wp.delete_world_prop(placement['id'])
     from app.core import heightfield
-    from app.core.world_ops import build_worldmap_payload
+    from app.core.worldmap_payload import build_worldmap_payload
     terrain._bump_terrain_generation()
     with patch.object(heightfield, 'current_sig', return_value='fixture'), patch.object(terrain, 'list_areas', wraps=terrain.list_areas) as area_reads:
         build_worldmap_payload(show_all=True)

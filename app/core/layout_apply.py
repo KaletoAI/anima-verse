@@ -32,9 +32,9 @@ three layers, same vocabulary, same undo:
   :data:`MAX_SNAPSHOTS`. That is the undo the floor-plan editor does not have.
 
 THE SANITIZER IS THE JUDGE. Every room layout goes through
-``world_ops._sanitize_room_layout`` — the very function ``PUT
+``map3d_sanitize._sanitize_room_layout`` — the very function ``PUT
 /world/locations/{id}`` calls — and every boundary opening and staircase
-through ``world_ops._sanitize_map3d``. This module only decides what to hand
+through ``map3d_sanitize._sanitize_map3d``. This module only decides what to hand
 them and what to say about the result.
 """
 
@@ -261,7 +261,7 @@ def sanitize_layout(data: Any, *,
     and the apply give a new room different ids — which is harmless, since a
     room that does not exist yet has nothing to reference it), and ``layout``
     is already through
-    ``world_ops._sanitize_room_layout``. ``boundary_openings`` and ``stairs``
+    ``map3d_sanitize._sanitize_room_layout``. ``boundary_openings`` and ``stairs``
     are ``None`` when the draft did not mention them at all, which means "leave
     what is there".
 
@@ -278,7 +278,7 @@ def sanitize_layout(data: Any, *,
     """
     from app.models.world import (
         GROUND_ROOM_ID, _generate_room_id, is_floor_room)
-    from app.core.world_ops import _sanitize_map3d, _sanitize_room_layout
+    from app.core.map3d_sanitize import _sanitize_map3d, _sanitize_room_layout
 
     if not isinstance(data, dict):
         raise ValueError("layout must be an object")

@@ -360,7 +360,7 @@ def play_scene(user=Depends(get_current_user), limit: int = 100):
     # Movement context: the rooms of the location + the current room's name
     loc_obj = get_location_by_id(loc) if loc else None
     location_name = (loc_obj.get("name", "") if loc_obj else "")
-    from app.core.world_ops import build_avatar_rooms
+    from app.core.worldmap_payload import build_avatar_rooms
     from app.models.character import get_character_language
     lang = get_character_language(avatar) or "de"
     # Icons behind each present name (address chips) — packages contribute
@@ -770,7 +770,7 @@ async def play_travel(request: Request, user=Depends(get_current_user)):
          ``travel_engine._arrival_gate`` (the ticker's arrival, which is what
          makes it bite for NPCs and for conditions that flip while someone is
          on the road) and the SetLocation skill. All four read the same
-         ``world_ops.conditions_pass``.
+         ``worldmap_payload.conditions_pass``.
          The SetLocation skill still does not ask before it sets off; the
          arrival gate refuses at the door (ledgered separately),
       4. ``danger_system.check_location_access`` — may it enter the target.
@@ -834,13 +834,13 @@ async def play_travel(request: Request, user=Depends(get_current_user)):
             "reason": "block_leave", "message": leave_reason})
 
     # ``accessible_when`` — the same field the world map greys a place out
-    # with, read by the same reader (``world_ops.conditions_pass``). No rule
+    # with, read by the same reader (``worldmap_payload.conditions_pass``). No rule
     # row backs it, so it is exactly as strong as the movement paths that ask:
     # this route, the free-walker gate in ``play_pos`` below, the ticker's
     # ``travel_engine._arrival_gate`` and the SetLocation skill. Four places,
     # one reader — a missing check in any of them makes the condition
     # decoration for that path.
-    from app.core.world_ops import conditions_pass
+    from app.core.worldmap_payload import conditions_pass
     if not conditions_pass(target.get("accessible_when") or [],
                            avatar, target_id):
         logger.info("Travel refused (accessible_when): %s -> %s",
@@ -1171,7 +1171,7 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
     it stands. Otherwise:
 
       * ENTRY (a different, non-empty location): ``boundary_entry.may_enter``
-        judges the point against the cached ``world_ops.location_entry_geometry``
+        judges the point against the cached ``worldmap_payload.location_entry_geometry``
         — a fenced plot (non-empty ``boundary_openings``) requires crossing at
         a gate (within ``GATE_TOLERANCE_M``, else 403 ``no_opening``), and
         entering a walled level-0 room requires crossing at one of its outside
@@ -1504,7 +1504,7 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
             at_door, at_gate, fenced, may_enter, may_leave,
             room_at_point, room_is_open, room_level, segment_crosses_door,
         )
-        from app.core.world_ops import location_entry_geometry
+        from app.core.worldmap_payload import location_entry_geometry
         from app.models.world import GROUND_ROOM_ID
         if current_id:
             current_loc = get_location_by_id(current_id) or {}
@@ -1570,7 +1570,7 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
                        if enter_geo_reason == "no_opening"
                        else t("There is no door here.", lang))
                 refuse(403, enter_geo_reason, msg)
-            from app.core.world_ops import conditions_pass
+            from app.core.worldmap_payload import conditions_pass
             if not conditions_pass(derived.get("accessible_when") or [],
                                    avatar, derived_id):
                 logger.info("pos refused (accessible_when): %s into %s",
@@ -2164,7 +2164,7 @@ def _play_scene_preview_sync(_, data: Any):
     from app.models.world import get_location_by_id
     from app.core.scene_recipe import compose_scene, scene_inputs
     from app.core.surface_textures import library_kinds
-    from app.core.world_ops import _sanitize_map3d, _sanitize_rooms_layout
+    from app.core.map3d_sanitize import _sanitize_map3d, _sanitize_rooms_layout
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Body must be an object")
     rooms = [{"id": str(r.get("id") or ""),
@@ -4478,7 +4478,7 @@ def play_worldmap(user=Depends(get_current_user),
     t0 = time.monotonic()
     from app.models.account import get_active_character
     from app.core import hot_path_stats
-    from app.core.world_ops import build_worldmap_payload
+    from app.core.worldmap_payload import build_worldmap_payload
 
     is_admin = (user.get("role") == users.ROLE_ADMIN)
     if show_all and not is_admin:

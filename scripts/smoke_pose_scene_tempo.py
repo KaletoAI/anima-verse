@@ -239,7 +239,7 @@ class SceneTempo(unittest.TestCase):
             self.assertEqual(clock("tempo-i5"), (5.0, 1.0))
 
     def test_6_solo_furniture_place(self):
-        from app.core import world_ops as WO
+        from app.core import worldmap_payload
         from app.core import prop_action_engine as A
         from app.core import prop_action_store as R
         name, target, _pid = RUNS.setup_run()
@@ -260,13 +260,13 @@ class SceneTempo(unittest.TestCase):
         self.assertEqual((SEEN[0]["scene_id"], SEEN[0]["members"]), (sid, [name]))
         with motion(4):
             self.assertEqual(clock(sid), (2.0, 0.5))
-            place = WO._place_payload(name, F.C.get_character_profile(name))
+            place = worldmap_payload._place_payload(name, F.C.get_character_profile(name))
             self.assertEqual(set(place), {"id", "slot", "x", "z", "facing", "room_id"})
         with motion(10):
             self.assertEqual(clock(sid), (5.0, 0.5))
         self.assertFalse(hasattr(S, "solo_clock") or hasattr(S, "clip_clock"))
         A.cancel(name, sid)
-        self.assertIsNone(WO._place_payload(name, F.C.get_character_profile(name)))
+        self.assertIsNone(worldmap_payload._place_payload(name, F.C.get_character_profile(name)))
 
 
 if __name__ == "__main__":

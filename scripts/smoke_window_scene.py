@@ -17,7 +17,7 @@ from app.core import paths
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         paths.init(tmp)
-        from app.core import scene_recipe as sr, door_models as dm, world_ops as wo
+        from app.core import scene_recipe as sr, door_models as dm, world_ops as wo, map3d_sanitize
         from app.core.window_styles import load_window_styles
         styles = load_window_styles()
         assert hasattr(sr, 'window_choice'), 'missing window resolution'
@@ -27,8 +27,8 @@ def main():
             assert sr.window_choice({'window_style':own}, default_window_style=default,
                 hull_style={'window_style':hull}, window_styles=styles) == expected
         op = dict(edge='N', at=.5, type='window', width_m=1.2, height_m=1.2, sill_m=.9)
-        assert wo._sanitize_opening({**op,'window_style':'stone'})['window_style']=='stone'
-        assert 'window_style' not in wo._sanitize_opening({**op,'window_style':'gone'})
+        assert map3d_sanitize._sanitize_opening({**op,'window_style':'stone'})['window_style']=='stone'
+        assert 'window_style' not in map3d_sanitize._sanitize_opening({**op,'window_style':'gone'})
         pane = dict(level=0, room_id='a', **{'from':[1.4,0], 'to':[2.6,0]},
                     base_y=.9,height=1.2,glass=True,outward_normal=[0,-1],window_style='plain')
         calls=[]

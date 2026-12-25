@@ -99,7 +99,7 @@ def main():
         from app.plugins import registry
         from app.plugins.loader import discover_packages
         from app.plugins.registry import RigSpec
-        from app.core import model3d, world_ops
+        from app.core import model3d, worldmap_payload
         from app.models.character import get_character_dir, save_character_profile
         import yaml
 
@@ -338,7 +338,7 @@ def main():
         os.utime(mesh, ns=(mesh.stat().st_atime_ns, other.stat().st_mtime_ns + 1000000))
         check(model3d.find_model3d_serving("demo")[0] == mesh, "real selector first candidate")
         def row():
-            return next(c for c in world_ops.build_worldmap_payload(show_all=True)["characters"]
+            return next(c for c in worldmap_payload.build_worldmap_payload(show_all=True)["characters"]
                         if c["name"] == "demo")
         initial = row()
         check(initial["motion"] == motion and initial["model_sig"] == "example" and bool(initial["model_rev"]),

@@ -143,17 +143,17 @@ def seed_admin():
 
 def payloads():
     """What the clients get, by the functions behind the routes."""
-    from app.core import item_world, props, scene_recipe, world_ops
+    from app.core import item_world, props, scene_recipe, worldmap_payload
     from app.models import world
     from app.routes import inventory as inventory_routes
     from app.routes import world as world_routes
     from app.routes import play
     loc = lambda: world.get_location_by_id("L1")  # noqa: E731
     admin = {"role": "admin"}
-    places = world_ops.build_locations_payload("", is_admin=True)
+    places = worldmap_payload.build_locations_payload("", is_admin=True)
     for one in places["locations"]:
         one.pop("revision", None)  # came later: the base of a place save (smoke_room_identity.py)
-    worldmap = world_ops.build_worldmap_payload(show_all=True)
+    worldmap = worldmap_payload.build_worldmap_payload(show_all=True)
     worldmap["sync"] = sorted(worldmap["sync"])  # its values measure this very call
     return {
         "worldmap": worldmap,
@@ -161,8 +161,8 @@ def payloads():
         "room items": item_world.build_items_payload(loc(), "demo", "en"),
         "items here": play._items_here("demo"),
         "places, admin": places,
-        "places, player": world_ops.build_locations_payload("demo"),
-        "places, 3d": world_ops.build_locations_payload_3d(),
+        "places, player": worldmap_payload.build_locations_payload("demo"),
+        "places, 3d": worldmap_payload.build_locations_payload_3d(),
         "room entries": inventory_routes.list_room_items_route("L1", "hall", user=admin),
         # "source_version" came later, here and in the single record: the version in the address of the picture, read by the
         # library, the prop editor and the map's palette (smoke_prop_pictures.py)
@@ -359,8 +359,9 @@ def main():
 
 
 def run_play():
-    from app.core import (accessory_parts, content_io, db, play_origin, props, quest_effects, quest_engine, quest_types,
-                          world_dev_tools, world_dev_undo, world_ops)
+    from app.core import (
+        accessory_parts, content_io, db, play_origin, props, quest_effects, quest_engine, quest_types,
+        world_dev_tools, world_dev_undo, world_ops, worldmap_payload)
     from app.models import inventory, quests, world, world_props
     from app.routes import inventory as inventory_routes
     conn = db.get_connection()
@@ -517,7 +518,7 @@ def run_play():
         world_props.save_world_prop({**row, "x": 80.0}, must_exist=True),
         world_props.save_world_props_bulk([{**row, "x": 81.0}], []),
         world_ops.update_location_with_extras("L1", next(
-            l for l in world_ops.build_locations_payload("", is_admin=True)["locations"] if l["id"] == "L1")),
+            l for l in worldmap_payload.build_locations_payload("", is_admin=True)["locations"] if l["id"] == "L1")),
     ]
     check("the answers show none", marks_in(answers), [])
     check("collect() after the edits", collect(), made)

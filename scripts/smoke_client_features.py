@@ -27,7 +27,7 @@ contributor counts as nothing":
 * a contributor answering None                           -> [] (``fn() or []``)
 * after every smoke owner is unregistered                -> [] again
 
-The worldmap wiring: ``world_ops.build_worldmap_payload`` puts ``"client_features":
+The worldmap wiring: ``worldmap_payload.build_worldmap_payload`` puts ``"client_features":
 _client_features()`` at the payload root (checked on its source text; building a payload
 needs a world and is ``smoke_docs_schnittstellen_3d.py``'s job, which holds the documented
 root list against a built payload).
@@ -95,10 +95,11 @@ def main() -> int:
         reset()
     check("after cleanup", cf.enabled(), [])
 
-    # Read as text: importing world_ops would reach the world DB modules.
-    src = (ROOT / "app" / "core" / "world_ops.py").read_text(encoding="utf-8")
+    # Read as text: importing worldmap_payload would reach the world DB modules.
+    src = (ROOT / "app" / "core" / "worldmap_payload.py").read_text(encoding="utf-8")
     start = src.index("def build_worldmap_payload(")
-    src = src[start:src.index("\ndef ", start + 1)]
+    end = src.find("\ndef ", start + 1)
+    src = src[start:end if end > 0 else None]
     check("worldmap root carries client_features",
           '"client_features": _client_features()' in src, True)
     check("worldmap imports the collector",

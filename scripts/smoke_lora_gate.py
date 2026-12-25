@@ -8,7 +8,7 @@ The rule (CLAUDE.md, plan-lora-library.md): every LoRA dropdown is scoped to
 the SELECTED backend, and the server rejects a pick the library does not
 associate with the backend the render resolved to. Entries whose LoRA the
 sync flagged "(missing)" stay offered and MAY still generate. Until this fix
-the gate existed only on the location-image path (``world_ops``); the
+the gate existed only on the location-image path (``location_gallery``); the
 profile-image, character-image and video paths passed the dialog's selection
 through unchecked.
 
@@ -24,7 +24,7 @@ different places:
   broken expression/outfit pipeline for that character.
 
 Expected values, derived by hand from ``config.get_lora_options`` and the
-gate block of ``world_ops.generate_image_core``:
+gate block of ``location_gallery.generate_gallery_image_core``:
 
 * an empty selection and the "None" placeholder of an unused slot pass —
   ``get_lora_options`` is never even consulted;

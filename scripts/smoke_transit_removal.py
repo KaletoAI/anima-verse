@@ -21,7 +21,7 @@ Hand-derived expectations, on a throwaway world with four records:
   is_area_location: {"map3d": {"area_model": True}} -> True;
   {"passable": True} -> False (the flag means nothing any more);
   {} -> False.
-  world_ops.build_worldmap_payload(avatar_name=None)["locations"]: no row
+  worldmap_payload.build_worldmap_payload(avatar_name=None)["locations"]: no row
   carries a key "passable".
 Runs against a THROWAWAY storage directory.
 
@@ -84,7 +84,7 @@ check("area via area_model", is_area_location({"map3d": {"area_model": True}}), 
 check("passable means nothing", is_area_location({"passable": True}), False)
 check("plain location", is_area_location({}), False)
 
-from app.core.world_ops import build_worldmap_payload
+from app.core.worldmap_payload import build_worldmap_payload
 rows = build_worldmap_payload(avatar_name=None).get("locations", [])
 check("worldmap rows carry no passable", [r for r in rows if "passable" in r], [])
 

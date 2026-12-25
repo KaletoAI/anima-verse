@@ -3,7 +3,7 @@ numbers derived by hand from the game's room-marker rule, never recorded from a 
 
 The draft (frontend/src/tabs/poses/placePicker.ts `groundRoom`): room x=-3, y=-3, w=6, d=6, one marker
 ``{group, at: [3, 3], rotation: 0, capacity: n}``, NO spacing_m / slot_axis — so the server's defaults apply:
-``world_ops._spacing`` 0.6 m, ``_slot_axis`` 90°.
+``map3d_sanitize._spacing`` 0.6 m, ``_slot_axis`` 90°.
 
 By hand (``scene_recipe.marker_slots``, facing 0 = south, row = compass facing + slot_axis = 90° → unit (sin 90°,
 cos 90°) = (1, 0), i.e. along +x; the anchor = room min corner + at = (-3 + 3, -3 + 3) = (0, 0)):

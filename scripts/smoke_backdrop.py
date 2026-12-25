@@ -93,7 +93,7 @@ paths.init(STORAGE)
 from app.core import backdrop, config, config_admin, config_scope, db  # noqa: E402
 from app.core.backdrop_migration import FLAT_KEYS, migrate  # noqa: E402
 from app.core.config_schema import SECTIONS  # noqa: E402
-from app.core.world_ops import build_worldmap_payload  # noqa: E402
+from app.core.worldmap_payload import build_worldmap_payload  # noqa: E402
 
 BASE_COMMIT = "a2c018552"
 

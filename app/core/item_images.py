@@ -233,7 +233,7 @@ def _generate_item_image(item_id: str, overrides: Dict[str, Any] | None, *,
         # Backend selection goes through the image-service façade — the LAST
         # holdout that fished the skill out of the skill manager broke when the
         # take_photo plugin took over SKILL_ID "image_generation" without the
-        # old class API (world_ops has used get_image_service() all along).
+        # old class API (location_gallery has used get_image_service() all along).
         from app.imagegen.service import get_image_service
         from app.imagegen.routing import route_meta, run_routed
         from app.core.lora_library import LoraNotAllowedError, dialog_loras

@@ -3,9 +3,9 @@
 
 Two pure helpers, no world, no DB and no image backend:
 
-* ``world_ops._clamp_image_dim`` — the caller-chosen pixel edge, snapped to
+* ``location_gallery._clamp_image_dim`` — the caller-chosen pixel edge, snapped to
   the 64-px grid every diffusion backend wants and clamped to 256..2048;
-* ``world_ops.room_shape_hint`` — the BUILDER that turns a room's layout
+* ``location_gallery.room_shape_hint`` — the BUILDER that turns a room's layout
   rectangle into a :class:`prompt_compose.ShapeHint`, plus
   ``prompt_compose.render_hint`` — the RENDERER that words that hint per
   prompt family. (The old single-function ``room_proportions_hint`` was split
@@ -72,8 +72,7 @@ from app.core import paths  # noqa: E402
 paths.init(STORAGE)
 
 from app.core.prompt_compose import render_hint  # noqa: E402
-from app.core.world_ops import (_clamp_image_dim,  # noqa: E402
-                                room_shape_hint)
+from app.core.location_gallery import _clamp_image_dim, room_shape_hint  # noqa: E402
 
 FAILURES = []
 

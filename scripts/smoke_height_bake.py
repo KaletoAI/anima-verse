@@ -1715,7 +1715,7 @@ print("\n[9] the fifth bake stage and everything that fed it is deleted")
 # still existed would keep a room's water alive silently.
 import inspect  # noqa: E402
 from app.core import terrain_layers as TL2  # noqa: E402
-from app.core import world_ops as WO  # noqa: E402
+from app.core import map3d_sanitize  # noqa: E402
 
 for _name in ("ZoneWaterInput", "ZoneWaterStamp"):
     check(f"red: heightfield.{_name} is gone", hasattr(hf, _name), False)
@@ -1739,7 +1739,7 @@ check("red: a Floor carries no water fields at all",
       [f for f in TL2.Floor._fields if "water" in f or "shore" in f], [])
 check("red: the terrain-layers index ships no `waters` list",
       "waters" in inspect.getsource(TL2.index_payload), False)
-_lay = WO._sanitize_room_layout({"x": 0, "y": 0, "w": 4, "d": 4,
+_lay = map3d_sanitize._sanitize_room_layout({"x": 0, "y": 0, "w": 4, "d": 4,
                             "water_level": 1.0, "water_depth_m": 2.0,
                             "shore_ramp_m": 3.0,
                             "surfaces": {"floor": "water", "wall": "brick"}})
@@ -1747,7 +1747,7 @@ check("red: a room layout keeps NONE of the three water fields",
       [k for k in _lay if "water" in k or "shore" in k], [])
 check("red: ...and a WATER floor kind is stripped at sanitize time",
       _lay.get("surfaces"), {"wall": "brick"})
-_dry = WO._sanitize_room_layout({"x": 0, "y": 0, "w": 4, "d": 4,
+_dry = map3d_sanitize._sanitize_room_layout({"x": 0, "y": 0, "w": 4, "d": 4,
                             "surfaces": {"floor": "sand"}})
 check("...while a dry floor kind is untouched", _dry.get("surfaces"),
       {"floor": "sand"})

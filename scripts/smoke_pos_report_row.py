@@ -72,7 +72,7 @@ from app.core import users, auth_dependency as auth
 from app.core.keyed_lock import keyed_lock
 from app.core.exploration import mark_explored
 from app.core.timeutils import motion_time
-from app.core.world_ops import build_worldmap_payload
+from app.core.worldmap_payload import build_worldmap_payload
 from app.models.character import save_character_profile, set_character_pos, get_character_pos
 from app.models.world import set_world_frozen
 from app.core import avatar_reports

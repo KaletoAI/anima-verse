@@ -2,7 +2,7 @@
  * Output-resolution helpers for the image-generation dialogs.
  *
  * The server coerces a caller-picked size to the same 64-pixel grid and the
- * same range (``world_ops._clamp_image_dim``), so the fields never promise a
+ * same range (``location_gallery._clamp_image_dim``), so the fields never promise a
  * size that will not be generated — keep the two in lockstep.
  */
 export const RES_MIN = 256

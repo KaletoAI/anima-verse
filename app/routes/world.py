@@ -32,7 +32,7 @@ from app.models.world import (
     set_gallery_image_meta, get_gallery_image_metas,
     get_room_by_id,
     clear_room_prompt_changed, clear_location_prompt_changed)
-from app.core import world_ops
+from app.core import location_gallery, world_ops, worldmap_payload
 from app.core.task_queue import BEING_MADE
 from app.imagegen.base import MediaGenerationDisabled
 
@@ -61,14 +61,14 @@ def get_locations_route(request: Request,
     if view == "3d":
         if character_name:
             raise HTTPException(400, "view=3d is the world view; agent_name is not allowed")
-        etag = f'"{world_ops.locations_rev()}"'
+        etag = f'"{worldmap_payload.locations_rev()}"'
         headers = {"ETag": etag, "Cache-Control": "no-cache"}
         if etag_matches(request.headers.get("if-none-match"), etag):
             return Response(status_code=304, headers=headers)
-        return JSONResponse(world_ops.build_locations_payload_3d(), headers=headers)
+        return JSONResponse(worldmap_payload.build_locations_payload_3d(), headers=headers)
     if view == "names":
-        return world_ops.location_names()
-    return world_ops.build_locations_payload(character_name, is_admin=user.get("role") == "admin")
+        return worldmap_payload.location_names()
+    return worldmap_payload.build_locations_payload(character_name, is_admin=user.get("role") == "admin")
 
 
 @router.post("/locations")
@@ -3323,7 +3323,7 @@ def get_location_background(
     Day/night is deliberately NOT a query parameter: the selection asks the
     game calendar, not the browser's clock.
     """
-    bg_path = world_ops.resolve_background_path(location_name, room=room,
+    bg_path = location_gallery.resolve_background_path(location_name, room=room,
                                                 file=file)
     if not bg_path or not bg_path.exists():
         raise HTTPException(status_code=404, detail="No background image available")
@@ -3353,7 +3353,7 @@ async def upload_location_background(location_name: str, request: Request) -> Di
     filename = getattr(file, "filename", "") or ""
     contents = await read_upload_capped(file, what="Background image")
     ensure_image(contents, filename=filename, what="Background image")
-    return world_ops.save_uploaded_background(
+    return location_gallery.save_uploaded_background(
         location_name, filename, contents, room_id)
 
 
@@ -3364,7 +3364,7 @@ async def generate_location_background(location_name: str, request: Request) -> 
     try:
         data = await request.json()
         custom_prompt = data.get("prompt", "").strip()
-        return await world_ops.generate_location_background(location_name, custom_prompt)
+        return await location_gallery.generate_location_background(location_name, custom_prompt)
     except (HTTPException, MediaGenerationDisabled):
         # The media master switch reaches the server's 409 handler untouched.
         raise
@@ -3387,7 +3387,7 @@ def _delete_location_background_sync(location_name: str,
     threadpool."""
     try:
         user_id = data.get("user_id", "").strip()
-        return world_ops.clear_location_backgrounds(location_name)
+        return location_gallery.clear_location_backgrounds(location_name)
     except HTTPException:
         raise
     except Exception as e:
@@ -3400,7 +3400,7 @@ def _delete_location_background_sync(location_name: str,
 def get_location_gallery(
     location_name: str) -> Dict[str, Any]:
     """Lists all gallery images of a location (with background status)."""
-    return world_ops.build_gallery_payload(location_name)
+    return location_gallery.build_gallery_payload(location_name)
 
 
 @router.get("/locations/{location_name}/gallery/{image_name}")
@@ -3449,7 +3449,7 @@ def get_imagegen_options(occasion: str = "", character: str = "",
     controls (see ``_routing_character_for_caller``), otherwise ignored."""
     from app.imagegen.occasions import UnknownOccasionError
     try:
-        return world_ops.build_imagegen_options(
+        return location_gallery.build_imagegen_options(
             occasion.strip(), _routing_character_for_caller(character.strip()),
             use_source_as_reference=use_source_as_reference)
     except UnknownOccasionError as e:
@@ -3527,7 +3527,7 @@ async def compose_preview(request: Request) -> Dict[str, Any]:
     """
     data = await request.json()
     # Into a thread: resolving the scale anchor may read the building GLB.
-    return await asyncio.to_thread(world_ops.compose_preview_core, data)
+    return await asyncio.to_thread(location_gallery.compose_preview_core, data)
 
 
 @router.post("/locations/{location_name}/gallery/batch")
@@ -3560,7 +3560,7 @@ async def generate_gallery_batch(location_name: str, request: Request) -> Dict[s
             job.get("label", "Location image"),
             agent_name=location.get("name", location_name),
             start_running=False,
-            makes=world_ops.gallery_makes(location, job))
+            makes=location_gallery.gallery_makes(location, job))
         _batch_track_ids.append(_tid)
 
     async def _run_batch():
@@ -3621,7 +3621,7 @@ async def generate_gallery_image(location_name: str, request: Request) -> Dict[s
         # Batch mode: synchronous — the batch loop (``generate_gallery_batch``)
         # awaits every job.
         if batch_track_id:
-            return await world_ops.generate_gallery_image_core(location_name, data)
+            return await location_gallery.generate_gallery_image_core(location_name, data)
 
         # Single mode: fire-and-forget. Validate up front so a 404/503 reaches
         # the client instead of getting lost in the background task.
@@ -3644,7 +3644,7 @@ async def generate_gallery_image(location_name: str, request: Request) -> Dict[s
             "image_gen", "Location image",
             agent_name=location.get("name", location_name),
             start_running=False,
-            makes=world_ops.gallery_makes(location, data),
+            makes=location_gallery.gallery_makes(location, data),
             alone=bool(data.get("once")))
         if not _track_id:
             raise HTTPException(status_code=409, detail=BEING_MADE)
@@ -3658,7 +3658,7 @@ async def generate_gallery_image(location_name: str, request: Request) -> Dict[s
             # only a track that is still open, so the core's own error and
             # duration stay as it wrote them.
             try:
-                await world_ops.generate_gallery_image_core(location_name, data)
+                await location_gallery.generate_gallery_image_core(location_name, data)
             except HTTPException as he:
                 logger.warning("Gallery background render refused: %s", he.detail)
                 _tq.track_finish_if_open(_track_id, error=str(he.detail)[:200])
@@ -3687,7 +3687,7 @@ def delete_gallery_image(
     """Deletes a gallery image (by ID or name)."""
     if ".." in image_name or "/" in image_name:
         raise HTTPException(status_code=400, detail="Ungueltiger Dateiname")
-    return world_ops.delete_gallery_image(location_name, image_name)
+    return location_gallery.delete_gallery_image(location_name, image_name)
 
 
 @router.post("/locations/{location_name}/gallery/{image_name}/move")
@@ -3738,7 +3738,7 @@ def _set_gallery_image_room_route_sync(location_name: str, image_name: str,
     room_id = body.get("room", "").strip()
     if ".." in image_name or "/" in image_name:
         raise HTTPException(status_code=400, detail="Ungueltiger Dateiname")
-    return world_ops.assign_gallery_image_room(location_name, image_name, room_id)
+    return location_gallery.assign_gallery_image_room(location_name, image_name, room_id)
 
 
 @router.post("/locations/{location_name}/gallery/{image_name}/type")
@@ -3760,7 +3760,7 @@ def _set_gallery_image_type_route_sync(location_name: str, image_name: str,
     image_type = body.get("type", "").strip()
     if ".." in image_name or "/" in image_name:
         raise HTTPException(status_code=400, detail="Ungueltiger Dateiname")
-    return world_ops.assign_gallery_image_type(location_name, image_name, image_type)
+    return location_gallery.assign_gallery_image_type(location_name, image_name, image_type)
 
 
 @router.post("/locations/{location_name}/gallery/{image_name}/time-variant")
@@ -3792,7 +3792,7 @@ async def generate_time_variant(
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
-        return await world_ops.generate_time_variant_core(
+        return await location_gallery.generate_time_variant_core(
             location_name, image_name, target_type=target_type,
             backend_name=backend_name, custom_prompt=custom_prompt, loras=loras)
     except (HTTPException, MediaGenerationDisabled):
@@ -3825,7 +3825,7 @@ def _set_prompt_changed_flag_sync(location_id: str,
         user_id = body.get("user_id", "").strip()
         room_id = body.get("room_id", "").strip()
         value = body.get("value", False)
-        return world_ops.set_location_prompt_changed(location_id, room_id, value)
+        return location_gallery.set_location_prompt_changed(location_id, room_id, value)
     except HTTPException:
         raise
     except Exception as e:

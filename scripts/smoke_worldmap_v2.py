@@ -150,7 +150,7 @@ from app.core import db  # noqa: E402
 db.init_schema()
 
 from app.core import config, terrain_query, terrain_types  # noqa: E402
-from app.core.world_ops import build_worldmap_payload  # noqa: E402
+from app.core.worldmap_payload import build_worldmap_payload  # noqa: E402
 from app.models import terrain  # noqa: E402
 from app.models.character import (  # noqa: E402
     save_character_current_location, save_character_profile,

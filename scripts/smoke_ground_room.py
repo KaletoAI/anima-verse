@@ -111,7 +111,7 @@ from app.models.world import (  # noqa: E402
 from app.core.world_db_schema import rooms_rebuild_needed  # noqa: E402
 from app.core.surface_textures import resolve_terrain_kind  # noqa: E402
 from app.core import scene_recipe  # noqa: E402
-from app.core.world_ops import _sanitize_rooms_layout  # noqa: E402
+from app.core.map3d_sanitize import _sanitize_rooms_layout  # noqa: E402
 
 FAILURES = []
 

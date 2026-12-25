@@ -310,7 +310,7 @@ def main():
             except HTTPException as exc: assert exc.status_code == 503
             else: raise AssertionError('Ordinary explicit route accepted upscale')
             # Actual option producers, including the HTTP payloads.
-            from app.core.world_ops import build_imagegen_options
+            from app.core.location_gallery import build_imagegen_options
             from app.core.character_ops import skill_option_source
             from app.core.improvements.types.subjects import image_backend_options
             from app.routes.world import surface_textures_admin, props_admin

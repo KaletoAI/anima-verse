@@ -599,11 +599,9 @@ _orig = world_ops._sanitize_map3d
 
 
 def _boom(raw):
-    # Only the writer's own call crashes; the tool's map3d pre-check
-    # (world_dev_tools._map3d_dropped) calls the same sanitizer before the
-    # write and gets the real one.
-    if sys._getframe(1).f_globals.get("__name__") != "app.core.world_ops":
-        return _orig(raw)
+    # Patched in world_ops, so only the writer's own call crashes; the tool's
+    # map3d pre-check (world_dev_tools._map3d_dropped) calls the sanitizer in
+    # map3d_sanitize before the write and gets the real one.
     raise RuntimeError("simulated writer crash")
 
 
@@ -916,9 +914,7 @@ run8 = wr.create_run("partial", "m", "p", "u", 40, 300000)
 ctx8 = wt.ToolCtx(run_id=run8, turn=1)
 
 
-def _bad(raw):
-    if sys._getframe(1).f_globals.get("__name__") != "app.core.world_ops":
-        return _orig(raw)  # the tool's pre-check, see _boom
+def _bad(raw):  # the writer's binding only, see _boom
     raise ValueError("simulated bad value")
 
 

@@ -768,7 +768,7 @@ def regenerate_gallery_image(location_id: str, filename: str,
 
     from fastapi import HTTPException
 
-    from app.core.world_ops import generate_gallery_image_core
+    from app.core.location_gallery import generate_gallery_image_core
     from app.imagegen.base import BackendBusyError
     from app.models.world import get_background_images, remove_background_image
     entry = next((g for g in gallery_images(location_id)
@@ -1041,7 +1041,7 @@ def image_backend_options() -> List[Dict[str, str]]:
     shape.  Inpaint backends are left out: they need a mask, so they can never
     be the source or the target of a plain re-render — the render dialogs
     filter them the same way."""
-    from app.core.world_ops import build_imagegen_options
+    from app.core.location_gallery import build_imagegen_options
     return [{"value": o["name"], "label": o["label"]}
             for o in build_imagegen_options().get("options", [])
             if is_generator_backend(o)]

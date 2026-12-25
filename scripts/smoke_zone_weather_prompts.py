@@ -227,7 +227,7 @@ def prompt_labels(name: str) -> List[Tuple[str, Callable[[], str]]]:
 
 
 def test_callers() -> None:
-    from app.core.world_ops import gallery_conditions
+    from app.core.location_gallery import gallery_conditions
     from app.models.world import get_location_by_id
     set_world(None, RAIN_ZONE)
     MOTION[0] = 1250.0

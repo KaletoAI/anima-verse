@@ -8,7 +8,7 @@ renderer samples under it, and the light's own fields
 intensity, range, flicker, when, glow).
 
 Lights INSIDE a location are not here: they belong to the room (or the ground
-room) they shine in, ``rooms[].layout.lights`` (world_ops.sanitize_room_lights).
+room) they shine in, ``rooms[].layout.lights`` (map3d_sanitize.sanitize_room_lights).
 
 The worldmap payload carries every row as ``world_lights`` (contract § A9c),
 unfiltered by fog like the world props; a spot's ``dir_deg`` is already a

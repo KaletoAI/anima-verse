@@ -1024,7 +1024,7 @@ def test_rooms_without_layout() -> None:
     # And a location without rooms at all keeps quiet too: there is nothing
     # that HAS no layout, and the empty room list is visible by itself. The
     # reserved GROUND room counts as nothing here — it never carries a layout
-    # (world_ops._sanitize_rooms_layout strips one), so it must not be blamed
+    # (map3d_sanitize._sanitize_rooms_layout strips one), so it must not be blamed
     # for the missing one. Every migrated location owns it.
     from app.models.world import GROUND_ROOM_ID
     empty = scene_recipe.compose_scene({**fixture(), "rooms": []},
@@ -2413,7 +2413,7 @@ def test_door_props() -> None:
     # prop shows is settled where the prop is BUILT: its own defaults and its
     # picture variants. One mechanism, and deliberately no fallback reader for
     # the old field.
-    from app.core.world_ops import _sanitize_opening, _sanitize_props
+    from app.core.map3d_sanitize import _sanitize_opening, _sanitize_props
     values = {"glass": {"preset": "glass"}}   # a slot `door1` really declares
     stored = _sanitize_props([{"prop_id": "door1", "at": [1.0, 1.0],
                                "slot_values": values}])
@@ -3108,7 +3108,7 @@ def test_building_spec() -> None:
         building_meta=BUILDING_META), "building")
     check("a stray map3d.size scales NOTHING (v6 Nr. 3: the dial is gone)",
           near(ignored["max_m"], EXTENT), str(ignored.get("max_m")))
-    from app.core.world_ops import _sanitize_map3d
+    from app.core.map3d_sanitize import _sanitize_map3d
     kept = _sanitize_map3d({"plan_width_m": 10, "rotation": 90, "size": 0.5,
                             "style": "house"})
     check("...and a submitted size does not even survive the save",
@@ -4128,7 +4128,7 @@ def test_prop_on_support() -> None:
     check("red: three storeys is the limit, not two", ON_MAX_DEPTH == 3)
 
     # ── d) THE SANITIZER keeps every piece, links or no links ──
-    from app.core.world_ops import _sanitize_props
+    from app.core.map3d_sanitize import _sanitize_props
     deep = [{"prop_id": "table", "at": [1.0, 1.0], "id": "p0"}]
     for i in range(1, 5):
         deep.append({"prop_id": "mug", "at": [0.1, 0.0], "id": f"p{i}",
@@ -4167,7 +4167,7 @@ def test_prop_on_support() -> None:
 
     # Every repair says so ONCE, naming the placement and the reason.
     import logging
-    from app.core import world_ops as WO
+    from app.core import map3d_sanitize
     seen: list = []
 
     class _Sink(logging.Handler):
@@ -4175,13 +4175,13 @@ def test_prop_on_support() -> None:
             seen.append(record.getMessage())
 
     sink = _Sink()
-    WO.logger.addHandler(sink)
+    map3d_sanitize.logger.addHandler(sink)
     try:
         _sanitize_props(
             [{"prop_id": "mug", "at": [2.0, 2.0], "id": "aaa", "on": "bbb"},
              {"prop_id": "mug", "at": [3.0, 3.0], "id": "bbb", "on": "aaa"}])
     finally:
-        WO.logger.removeHandler(sink)
+        map3d_sanitize.logger.removeHandler(sink)
     check("the 2-cycle warns once per piece, with the reason",
           len(seen) == 2 and all("cycle" in m for m in seen), str(seen))
     check("...naming both placements",
@@ -4294,8 +4294,8 @@ def test_prop_depth_cut() -> None:
     check("...and an uncut prop carries no key",
           "cut_plane" not in whole, str(sorted(whole)))
 
-    # THE SANITIZER (world_ops._sanitize_props): the stored statement.
-    from app.core.world_ops import _sanitize_props
+    # THE SANITIZER (map3d_sanitize._sanitize_props): the stored statement.
+    from app.core.map3d_sanitize import _sanitize_props
     def one(**kw):
         return (_sanitize_props([{"prop_id": "table", "at": [1.0, 1.0], **kw}])
                 or [{}])[0]
@@ -5015,7 +5015,7 @@ def test_ground_placements() -> None:
               no_edge, plan_width_m=PLAN_W)["models"]
               if m["role"] == "prop"]) == 1)
     # ── The sanitizer: geometry submitted for the ground is stripped ────
-    from app.core.world_ops import _sanitize_rooms_layout, sanitize_ground_layout
+    from app.core.map3d_sanitize import _sanitize_rooms_layout, sanitize_ground_layout
     clean = sanitize_ground_layout({
         "x": 1.0, "y": 2.0, "w": 3.0, "d": 4.0,
         "outline": [[0, 0], [3, 0], [3, 4]], "level": 2, "always_visible": True,

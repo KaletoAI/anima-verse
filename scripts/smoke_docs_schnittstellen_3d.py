@@ -26,7 +26,7 @@ C) A PAYLOAD FIELD IS UNDOCUMENTED OR DOCUMENTED BUT NOT SENT. The two big
      * the scene root and every one of its sub-objects (§ B1).
 
    The expected sets are NOT hard-coded: the payload side is composed by
-   `world_ops.build_worldmap_payload` / `scene_recipe.compose_scene`, the
+   `worldmap_payload.build_worldmap_payload` / `scene_recipe.compose_scene`, the
    documented side is read out of the spec's own tables and code blocks. The
    only hand-written list is OPTIONAL_* — keys that appear when the data
    calls for them and would otherwise look "missing" in a minimal fixture.
@@ -147,7 +147,7 @@ def worldmap_payload():
     paths.init(Path(tempfile.mkdtemp(prefix="docs3d-world-")))
     from app.core import db
     db.init_schema()
-    from app.core.world_ops import build_worldmap_payload
+    from app.core.worldmap_payload import build_worldmap_payload
     from app.models.world import (_load_world_data, _save_world_data,
                                   add_location)
     add_location("Inn", "inn")
@@ -317,8 +317,8 @@ def main():
     # The optional root keys (`**({"key": key} if key else {})`) are off in this
     # fixture: read them off the source, so a new one cannot go undocumented.
     import inspect
-    from app.core import world_ops
-    src = inspect.getsource(world_ops.build_worldmap_payload)
+    from app.core.worldmap_payload import build_worldmap_payload
+    src = inspect.getsource(build_worldmap_payload)
     emitted |= set(re.findall(r'\*\*\(\{"([a-z_]+)": \1\} if \1 else', src))
     check("no root key missing from the spec", not (emitted - doc_root),
           str(sorted(emitted - doc_root)))

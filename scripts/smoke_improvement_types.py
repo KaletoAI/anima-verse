@@ -302,8 +302,8 @@ _legacy_bb.is_base_pipeline = lambda *_a, **_k: False
 
 from fastapi import HTTPException  # noqa: E402
 
-from app.core import (expression_regen, location_model3d, model3d,  # noqa: E402
-                      model_refs, model_surface, props, world_ops)
+from app.core import (  # noqa: E402
+    expression_regen, location_gallery, location_model3d, model3d, model_refs, model_surface, props)
 from app.core.improvements import registry  # noqa: E402
 from app.core.improvements.base import CandidateBusy  # noqa: E402
 from app.core.improvements.types import subjects  # noqa: E402
@@ -524,7 +524,7 @@ props._generate = fake_prop_generate
 location_model3d._generate = fake_building_generate
 expression_regen.render_character_image = fake_expression_image
 image_regenerate.regenerate_image = fake_regenerate_image
-world_ops.generate_gallery_image_core = fake_gallery_generate
+location_gallery.generate_gallery_image_core = fake_gallery_generate
 # The backend INVENTORY, not an asset reader: without configured mesh
 # backends `list_mesh_backends` answers {"backends": [], "default": ""} and
 # every "which backend is the default" expectation would be vacuous.

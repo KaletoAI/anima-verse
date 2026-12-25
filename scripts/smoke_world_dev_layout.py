@@ -81,7 +81,7 @@ every other code (including room_overlap) refuses.
   (f) update_location patch map3d {stairs []} -> refused "use set_room_layout";
       map3d {wall_kind "x"} -> refused "floor-plan editor".
   (j) every sent value the sanitizer would REWRITE refuses (row unchanged),
-      each expected stored value derived from world_ops by hand:
+      each expected stored value derived from map3d_sanitize by hand:
       level 1.5 -> int(1.5) = 1 ("would be stored as 1");
       w 5000 -> _metre clamps to +-500 ("would be stored as 500.0");
       opening at 1.7 -> min(max(at, 0), 1) = 1.0; sill_m 9 -> clamp 0…3 = 3.0;

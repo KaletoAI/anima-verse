@@ -86,7 +86,7 @@ Props (fixtures through props.create_prop, no mesh):
     (hypot(0.9, 0.3) + 0.3 = 1.25 m) -> scene_recipe.compose_uncached is
     not called. One at (200, 6), 1 m before the house door -> composed for
     loc_bp_house only (the yard has no rooms, house90 does not exist yet),
-    and world_ops.location_entry_geometry (the all-places block) never.
+    and worldmap_payload.location_entry_geometry (the all-places block) never.
 (k) follower hints (item 7): set_prop_blocking{CRATE, false}; a CRATE with
     no own blocks at the yard gate G (100, 95) -> no gate hint;
     set_prop_blocking{CRATE, true} -> "1 placed world props follow it" and
@@ -410,11 +410,11 @@ check("(i) step ok", res.ok and bool(P7), res.line)
 check("(i) journal done", wr.steps(run6)[-1].get("state") == "done", wr.steps(run6)[-1])
 
 print("(j) far blocker composes no place")
-from app.core import scene_recipe, world_ops  # noqa: E402
+from app.core import scene_recipe, worldmap_payload  # noqa: E402
 calls = []
 block_calls = []
 orig_compose = scene_recipe.compose_uncached
-orig_geom = world_ops.location_entry_geometry
+orig_geom = worldmap_payload.location_entry_geometry
 
 
 def counting_compose(loc, lid, *a, **k):
@@ -428,7 +428,7 @@ def counting_geom(lid, *a, **k):
 
 
 scene_recipe.compose_uncached = counting_compose
-world_ops.location_entry_geometry = counting_geom
+worldmap_payload.location_entry_geometry = counting_geom
 try:
     res = call(1, "place_world_prop", {"prop_id": BENCH, "x": 1000, "z": 1000, "blocks": True},
                rid=run6)
@@ -441,7 +441,7 @@ try:
     check("(j) no all-places block", block_calls == [], block_calls)
 finally:
     scene_recipe.compose_uncached = orig_compose
-    world_ops.location_entry_geometry = orig_geom
+    worldmap_payload.location_entry_geometry = orig_geom
 
 print("(k) follower hints")
 res = call(1, "set_prop_blocking", {"prop_id": CRATE, "blocks": False}, rid=run6)

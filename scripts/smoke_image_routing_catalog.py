@@ -166,7 +166,7 @@ C2. Nothing in app/, plugins/, frontend/src, static/admin reads a removed key
     not the removed per-character skill field, and is exempt.
 C2b. (binding review C1) The four request handlers that used to pass a
     request-body "workflow" on as an image soft glob no longer do:
-    app/routes/world.py, app/core/world_ops.py, app/routes/instagram.py,
+    app/routes/world.py, app/core/location_gallery.py, app/routes/instagram.py,
     app/routes/characters.py contain no `<data|body|payload>.get("workflow")`,
     no `<data|body|payload>["workflow"]` (read or write), no name
     `workflow_name` and no `resolve_imagegen_target(` call. The character's
@@ -179,7 +179,7 @@ C3. Every meta writer of the spec's review list either calls route_meta( or
     copies the routing fields (the string literal "fallback_from" or the name
     ROUTE_META_KEYS in its code) — by AST, so a comment or docstring does not
     count:
-    service.py, expression_regen.py, world_ops.py, image_regenerate.py,
+    service.py, expression_regen.py, location_gallery.py, image_regenerate.py,
     describe_room_skill.py, routes/inventory.py, surface_textures.py,
     props.py, model3d.py, location_model3d.py, video_generation_skill.py,
     routes/instagram.py, scene_render.py, event_images.py.
@@ -456,7 +456,7 @@ DYNAMIC_OK = {
     ("app/imagegen/routing.py", "run_routed"),
 }
 META_WRITERS = [
-    "app/imagegen/service.py", "app/core/expression_regen.py", "app/core/world_ops.py",
+    "app/imagegen/service.py", "app/core/expression_regen.py", "app/core/location_gallery.py",
     "app/skills/image_regenerate.py", "app/skills/describe_room_skill.py",
     "app/core/item_images.py", "app/core/surface_textures.py", "app/core/props.py",
     "app/core/model3d.py", "app/core/location_model3d.py",
@@ -477,7 +477,7 @@ REMOVED = ["_IMAGEGEN_DEFAULT", "imagegen_default", "messaging_frame.target",
 REMOVED_EXEMPT = [
     ("app/core/config_schema.py", '"type": "imagegen_model"'),
 ]
-SOFT_GLOB_FILES = ["app/routes/world.py", "app/core/world_ops.py",
+SOFT_GLOB_FILES = ["app/routes/world.py", "app/core/location_gallery.py",
                    "app/routes/instagram.py", "app/routes/characters.py"]
 _BODY_NAMES = {"data", "body", "payload"}
 
@@ -565,7 +565,7 @@ def part_c():
                     check(f"C1 {f}:{fn.name} passes a variable occasion",
                           (f, fn.name) in DYNAMIC_OK, True)
     # Counted by hand at Task 19: 8 constant call sites (event, prop,
-    # scene_view, 3x world_ops, item, describe_room) plus 6 dynamic
+    # scene_view, 3x location_gallery, item, describe_room) plus 6 dynamic
     # hand-throughs — the scan must not quietly come back (nearly) empty.
     check("C1 the scan found the routed callers (>= 10)", n_calls >= 10, True)
 

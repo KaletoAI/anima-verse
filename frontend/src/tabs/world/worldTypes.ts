@@ -17,7 +17,7 @@ import type { SceneFloor, SurfaceMaterialSpec, SurfacePbrMaps, SurfacePbrMode } 
 // `level` is the floor (0 = ground, negative = basement). Absent layout =
 // client auto-grid. Stored resolution: centimetres, clamped to ±500 m.
 export interface RoomLayout {
-  /** Paket 3: lights without a model in this room (`world_ops.sanitize_room_lights`). */
+  /** Paket 3: lights without a model in this room (`map3d_sanitize.sanitize_room_lights`). */
   lights?: import('./LightEditors').RoomLight[]
   level?: number
   /** Min corner, LOCATION-LOCAL metres around the anchor pin (may be < 0).
@@ -43,7 +43,7 @@ export interface RoomLayout {
    *  — for outdoor rooms not covered by the building model. */
   always_visible?: boolean
   /** How wide THIS floor's transition to the layer under it is, in metres
-   *  (server window 0…8, 2 decimals, `world_ops._sanitize_layout` →
+   *  (server window 0…8, 2 decimals, `map3d_sanitize._sanitize_room_layout` →
    *  `terrain_layers.sanitize_edge_blend`). DEFAULT 0 — the hard cut, because
    *  a floor is drawn, not grown; 0 is a VALUE and has to survive a save. */
   edge_blend_m?: number
@@ -203,7 +203,7 @@ export interface RoomOpening {
  * A door in the building's SHELL, on the contour of one storey (§ 6) — what a
  * hallway storey needs, because its corridor room has no walls to hang a door
  * in. Stored in `map3d.hull_openings` and sanitized by the SAME whitelist a
- * room opening goes through (`world_ops._sanitize_opening`), which is why the
+ * room opening goes through (`map3d_sanitize._sanitize_opening`), which is why the
  * fields below are the room opening's.
  *
  * TWO FIELDS ARE NOT THE ROOM OPENING'S, and both are what the hull is:

@@ -91,7 +91,7 @@ export interface EditorLocation extends MapGeometry {
    *  field is how the map editor hears about it anyway. */
   boundary_problems?: string[]
   /** The location's ROOMS with their floor-plan layouts, exactly as the full
-   *  record carries them (`world_ops.build_locations_payload` returns
+   *  record carries them (`worldmap_payload.build_locations_payload` returns
    *  `list_locations()` untouched, so nothing had to be added server-side for
    *  this). The map's "Rooms" view draws their hulls over the painted ground
    *  — see `roomShapes`. Only the two fields it needs are declared: this is

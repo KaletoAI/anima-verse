@@ -243,7 +243,7 @@ async def main():
         check("items, position and the mark are no edit",
               ((await loaded(B)).get("revision") == now.get("revision"), now.get("revision") is None), (True, False))
         check("a player's list carries no revision", "revision" in json.dumps(
-            __import__("app.core.world_ops", fromlist=["x"]).build_locations_payload("", is_admin=False)), False)
+            __import__("app.core.worldmap_payload", fromlist=["x"]).build_locations_payload("", is_admin=False)), False)
 
         print("[6] what the editor writes at once")
         check("accept: before", (accepted.get("revision_before"), base_b is None), (base_b, False))

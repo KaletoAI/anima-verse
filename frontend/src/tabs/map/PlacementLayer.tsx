@@ -99,7 +99,7 @@ const ARROW_PX = 18
  *  about the missing outline, never about a size the place has. */
 const PIN_HINT_R = 9
 const PIN_HIT_PX = 12
-/** Metre coordinates are stored with 2 decimals (`world_ops._sanitize_map3d`
+/** Metre coordinates are stored with 2 decimals (`map3d_sanitize._sanitize_map3d`
  *  rounds the boundary to the centimetre); rounding the local points here
  *  keeps what the editor draws identical to what it sent. */
 const r2 = (v: number): number => Math.round(v * 100) / 100

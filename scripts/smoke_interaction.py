@@ -392,7 +392,7 @@ check("both poses are embracing",
 
 # ── [7a] payload while running ──────────────────────────────────────────
 print("\n[7] worldmap payload")
-from app.core.world_ops import build_worldmap_payload  # noqa: E402
+from app.core.worldmap_payload import build_worldmap_payload  # noqa: E402
 wm = build_worldmap_payload(show_all=True)
 rows = {c["name"]: c for c in wm["characters"]}
 check("Ann's row carries the interaction",

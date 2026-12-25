@@ -725,7 +725,7 @@ set_game_factor(1.0)
 # ahead is starts_in_s 2.23 at every factor; once the start has passed, both
 # go back to their normal value.
 print("\n[the roster says 'not yet']")
-from app.core import world_ops as _wo                          # noqa: E402
+from app.core import worldmap_payload  # noqa: E402
 
 _ROSTER_NPC = "roster_npc"
 try:
@@ -744,7 +744,7 @@ try:
                 "speed_m_s": 1.0, "exit_clip": "standup", "exit_s": 2.23}
             _p["movement_target"] = "somewhere"
             save_character_profile(_ROSTER_NPC, _p)
-        _rows = _wo.build_worldmap_payload(show_all=True)["characters"]
+        _rows = worldmap_payload.build_worldmap_payload(show_all=True)["characters"]
         return next((c for c in _rows if c["name"] == _ROSTER_NPC), None)
 
     # 2.23: that is what `start_journey` writes for a 2.23 s clip.
@@ -787,7 +787,7 @@ try:
         check(f"factor {_factor}: the journey starts", _why, "")
         approx(f"factor {_factor}: it starts 2.23 real s after the order",
                ((_j or {}).get("started_at_s") or 0.0) - MOTION[0], 2.23, tol=1e-9)
-        _row = next((c for c in _wo.build_worldmap_payload(show_all=True)
+        _row = next((c for c in worldmap_payload.build_worldmap_payload(show_all=True)
                      ["characters"] if c["name"] == _ROSTER_NPC), None) or {}
         _in = (_row.get("travel") or {}).get("starts_in_s")
         approx(f"factor {_factor}: starts_in_s = 2.23", _in, 2.23)

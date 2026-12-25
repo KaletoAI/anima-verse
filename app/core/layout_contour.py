@@ -5,7 +5,7 @@ are metres RELATIVE to layout.x/y, whereas returned contours are absolute
 plot metres (x east, y south). Rings are open, start at the smallest (x,y),
 and have positive shoelace area: counter-clockwise in mathematical x/y,
 clockwise on the editor's y-down map. This matches ``_hull_fixtures`` and
-``world_ops``; ``RoomLayoutEditor.writeLevelOutline`` preserves click order
+``map3d_sanitize``; ``RoomLayoutEditor.writeLevelOutline`` preserves click order
 and ``scene_recipe._outline_world`` parses that same frame without a turn.
 
 Integer 0.05 m ticks avoid floating-point decisions at the strict 0.3 m

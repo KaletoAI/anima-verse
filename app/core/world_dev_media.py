@@ -374,7 +374,7 @@ def _sha(value: Any) -> str:
 def _gallery_fp(loc: Dict[str, Any], room_id: str, prompt_type: str) -> str:
     """sha256 of what a gallery render of (room, type) reads: the composed
     subject and the use case (the same readers the gallery core calls)."""
-    from app.core.world_ops import gallery_use_case, resolve_gallery_subject
+    from app.core.location_gallery import gallery_use_case, resolve_gallery_subject
     return _sha([prompt_type, room_id, resolve_gallery_subject(loc, room_id, prompt_type),
                  gallery_use_case(loc, room_id, prompt_type)])
 
@@ -1845,11 +1845,11 @@ def _gallery_target(step: StepSpec) -> Tuple[str, str]:
 
 def _produce_gallery(ctx: ProduceCtx, kind: str, target_id: str, step: StepSpec) -> Tuple[str, List[dict]]:
     """A location gallery image through the routed gallery core
-    (``world_ops.generate_gallery_image_core``, the batch path: no backend
+    (``location_gallery.generate_gallery_image_core``, the batch path: no backend
     pick, the "location" occasion), recorded by the name it returns. Runs the
     async core with ``asyncio.run`` — the lane is a queue worker thread."""
     import asyncio
-    from app.core import world_ops
+    from app.core import location_gallery
     from app.models.world import get_gallery_dir
     prompt_type, room_id = _gallery_target(step)
     # get_gallery_dir creates nothing (it resolves the location to its dir):
@@ -1872,7 +1872,7 @@ def _produce_gallery(ctx: ProduceCtx, kind: str, target_id: str, step: StepSpec)
         return [{"type": "gallery_dir", "path": _rel(gdir)}]
 
     try:
-        result = asyncio.run(world_ops.generate_gallery_image_core(
+        result = asyncio.run(location_gallery.generate_gallery_image_core(
             str(target_id), {"prompt_type": prompt_type, "room_id": room_id}))
     except Exception as e:  # noqa: BLE001 — the core writes its image only on success
         raise _as_step_error(e, created_dir()) from e
@@ -2265,10 +2265,10 @@ def _remove_file_artefact(art: dict, path) -> None:
         _forget_thumb(path)
         if get_location_by_id(str(art.get("location_id") or "")):
             from fastapi import HTTPException
-            from app.core import world_ops
+            from app.core import location_gallery
             from app.models.world import _drop_gallery_prompt, get_gallery_dir
             try:
-                world_ops.delete_gallery_image(str(art["location_id"]), str(art["image"]))
+                location_gallery.delete_gallery_image(str(art["location_id"]), str(art["image"]))
             except HTTPException as e:
                 if e.status_code != 404:
                     raise

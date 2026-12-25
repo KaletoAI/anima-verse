@@ -500,7 +500,7 @@ def section_e() -> None:
     from app.core.atmosphere import DEFAULTS, get_atmosphere_zones, payload_block
     from app.core.game_time import GameTime
     from app.core.timeutils import set_game_time
-    from app.core.world_ops import build_worldmap_payload
+    from app.core.worldmap_payload import build_worldmap_payload
 
     def store(settings: Any = None, *zones: dict) -> None:
         config._CONFIG["atmosphere"] = {"settings": settings or {}, "zones": list(zones)}

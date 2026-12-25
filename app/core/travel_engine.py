@@ -529,7 +529,7 @@ def _arrival_point(loc: Dict[str, Any],
         entry_room = str(loc.get("entry_room") or "").strip()
         lid = str(loc.get("id") or "")
         if lid and entry_room and not room_is_open(loc, entry_room):
-            from app.core.world_ops import location_entry_geometry
+            from app.core.worldmap_payload import location_entry_geometry
             doors = location_entry_geometry(lid).get("doors") or []
             entry_doors = [d for d in doors if d.get("room") == entry_room]
             if entry_doors:
@@ -619,7 +619,7 @@ def _departure_points(loc: Dict[str, Any], room_id: str,
         return []
     if _room_level(loc, room_id) != 0:
         return []
-    from app.core.world_ops import location_entry_geometry
+    from app.core.worldmap_payload import location_entry_geometry
     doors = [d for d in location_entry_geometry(lid).get("doors") or []
              if d.get("room") == room_id]
     if not doors:
@@ -987,7 +987,7 @@ def _bake_route_ex(start: Point, goal: Point,
             if current_loc is not None and start_room else [])
     geo: Dict[str, Any] = {}
     if door:
-        from app.core.world_ops import location_entry_geometry
+        from app.core.worldmap_payload import location_entry_geometry
         geo = location_entry_geometry(str(current_loc.get("id") or ""))
         if not _start_in_room(geo, start_room, start):
             door = []                       # stale room: the start is outside it
@@ -1909,11 +1909,11 @@ def _arrival_gate(name: str, target_id: str, target: Dict[str, Any],
     it: it is enforced only where a movement path asks for it, and that is
     FOUR places — ``POST /play/travel`` and ``POST /play/pos`` (the free
     walker) in ``routes/play.py``, the SetLocation skill, and this arrival.
-    All four read ``world_ops.conditions_pass``. This one is what makes the
+    All four read ``worldmap_payload.conditions_pass``. This one is what makes the
     condition bite for every NPC and for every rule that flips while someone
     is already on the road.
     """
-    from app.core.world_ops import conditions_pass
+    from app.core.worldmap_payload import conditions_pass
     from app.models.rules import check_access
 
     ok, reason = check_access(name, target_id, room_id=entry_room)
@@ -2061,7 +2061,7 @@ def _settle_arrival(name: str, journey: Dict[str, Any],
     from app.core.boundary_entry import at_door, room_at_point
     from app.core.places import inside as places_inside
     from app.core.room_stand import stand_up
-    from app.core.world_ops import location_entry_geometry
+    from app.core.worldmap_payload import location_entry_geometry
     from app.models.character import (clear_pose_intent, get_movement_target,
                                       record_access_denied,
                                       save_character_current_location,

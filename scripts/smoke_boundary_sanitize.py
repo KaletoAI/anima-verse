@@ -4,7 +4,7 @@
 Usage:
     ./.venv/bin/python scripts/smoke_boundary_sanitize.py
 
-Standalone — no server, no world DB. It calls ``world_ops._sanitize_map3d``
+Standalone — no server, no world DB. It calls ``map3d_sanitize._sanitize_map3d``
 and the pure helpers of ``scene_recipe`` directly. Every expected number is
 derived BY HAND from the v6 preamble of docs/schnittstellen-3d.md, never
 read back out of a run.
@@ -83,11 +83,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import tempfile  # noqa: E402
 from app.core import paths  # noqa: E402
-# world_ops opens the world DB; keep any lazy reach in a throwaway world.
+# map3d_sanitize reads catalogs; keep any lazy reach in a throwaway world.
 _STORAGE = tempfile.TemporaryDirectory(prefix="boundary-sanitize-")
 paths.init(_STORAGE.name)
 from app.core import scene_recipe, world_geometry  # noqa: E402
-from app.core.world_ops import _sanitize_map3d  # noqa: E402
+from app.core.map3d_sanitize import _sanitize_map3d  # noqa: E402
 
 FAILURES = []
 

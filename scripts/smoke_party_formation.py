@@ -201,22 +201,22 @@ def P2():
 @section
 def P3():
     world()
-    from app.core import world_ops
+    from app.core import worldmap_payload
     leader, (f0, f1) = party(2)
     loner = npc(2.0, Z0 + 2.0)
-    payload = world_ops.build_worldmap_payload(avatar_name=loner, show_all=True)
+    payload = worldmap_payload.build_worldmap_payload(avatar_name=loner, show_all=True)
     rows = {r["name"]: r for r in payload["characters"]}
     check("P3 follower 0", rows[f0].get("follow", "absent"), {"leader": leader, "slot": 0})
     check("P3 follower 1", rows[f1].get("follow", "absent"), {"leader": leader, "slot": 1})
     check("P3 the leader carries no field", "follow" in rows[leader], False)
     check("P3 a character outside every party carries no field", "follow" in rows[loner], False)
-    real = world_ops._visible_row
+    real = worldmap_payload._visible_row
 
     def without_leader(name, *a, **kw):
         return False if name == leader else real(name, *a, **kw)
 
-    with patch.object(world_ops, "_visible_row", without_leader):
-        payload = world_ops.build_worldmap_payload(avatar_name=loner, show_all=True)
+    with patch.object(worldmap_payload, "_visible_row", without_leader):
+        payload = worldmap_payload.build_worldmap_payload(avatar_name=loner, show_all=True)
     rows = {r["name"]: r for r in payload["characters"]}
     check("P3 the leader's row is not in the payload", leader in rows, False)
     check("P3 without the leader's row: follow null",

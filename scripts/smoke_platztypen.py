@@ -195,7 +195,7 @@ Hand-derived expectations
       and the symptom was an empty room rather than a message. Counted by
       hand, with the four-group fixture catalog above (so `bed` and `counter`
       are unknown):
-        - `world_ops._sanitize_markers` over [bed, seat] returns BOTH, the
+        - `map3d_sanitize._sanitize_markers` over [bed, seat] returns BOTH, the
           `bed` verbatim (no fallback, no correction), and logs exactly 1
           warning naming `m1` and `'bed'`;
         - `props.sanitize_markers` over [counter, lie]: same, 1 warning;
@@ -788,11 +788,11 @@ def captured(name: str):
         lg.removeHandler(sink)
 
 
-from app.core import furnish_needs, scene_recipe, world_ops  # noqa: E402
+from app.core import furnish_needs, map3d_sanitize, scene_recipe  # noqa: E402
 
 # ── the two sanitizers ──────────────────────────────────────────────────
 with captured("world") as _log:
-    _kept = world_ops._sanitize_markers([
+    _kept = map3d_sanitize._sanitize_markers([
         {"id": "m1", "group": "bed", "at": [1.0, 1.0]},
         {"id": "m2", "group": "seat", "at": [2.0, 2.0]}])
 check("the layout sanitizer keeps BOTH markers", len(_kept) == 2, str(_kept))

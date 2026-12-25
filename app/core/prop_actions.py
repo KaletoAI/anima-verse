@@ -33,7 +33,7 @@ def derive_bindings(document: dict, variant: dict, *, poses: dict | None = None)
     """
     from app.core.pose_catalog import get_catalog
     from app.core.prop_action_access import entry_pose
-    from app.core.world_ops import _capacity
+    from app.core.map3d_sanitize import _capacity
     poses = get_catalog('pose') if poses is None else poses
     result = []
     actions = document.get('actions', [])
@@ -251,7 +251,7 @@ def validate_document(prop: dict, *, catalogs: dict | None = None, pack: bool = 
                 issue(f'{p}.markers.{marker_index}.exclude_actions', 'invalid_action_reference', 'Unknown excluded action')
             if 'access' not in marker:
                 continue
-            from app.core.world_ops import _capacity
+            from app.core.map3d_sanitize import _capacity
             access = marker['access']
             marker_path = f'{p}.markers.{marker_index}.access'
             roles = {'actor', 'partner'} if _capacity(marker.get('capacity')) >= 2 else {'actor'}

@@ -36,7 +36,7 @@ Fixtures:
     column of its ``rooms`` rows, read straight from SQLite.
 
 Allowed values, by hand from the code that stores them:
-  stat_rates: world_ops._sanitize_stat_rates keeps {stat, per_hour} with
+  stat_rates: map3d_sanitize._sanitize_stat_rates keeps {stat, per_hour} with
     per_hour = int clamped to -50…50, at most ten entries.
   event categories: random_events.CATEGORIES = ambient, social, disruption,
     danger (four keys).
@@ -45,7 +45,7 @@ Allowed values, by hand from the code that stores them:
     adds the defaults template "", briefing "", room "", when "", radius_m 0,
     character "" (count_min 1, count_max max(1, count_min) when not sent).
     "18:00-02:00" is already canonical for npc_windows.normalize_when.
-  ambience: world_ops.sanitize_ambience clamps daylight to 0…1 and returns
+  ambience: map3d_sanitize.sanitize_ambience clamps daylight to 0…1 and returns
     None (= the key is dropped) for daylight 1.0 without a tint — so
     {daylight: 1.5} would be stored as nothing at all.
   room_types: shared/furniture/room_types.json — "tavern" is one of them

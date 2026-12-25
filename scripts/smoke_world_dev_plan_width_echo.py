@@ -12,7 +12,7 @@ Usage:
 
 WHAT IS CHECKED, and where every expected value comes from
 ----------------------------------------------------------
-``plan_width_m`` is derived by world_ops._sanitize_map3d as the wider side of
+``plan_width_m`` is derived by map3d_sanitize._sanitize_map3d as the wider side of
 the boundary's bounding box (world_geometry.polygon_plan_width_m). The seed
 square of create_location without an outline is map_layout_apply.SEED_BOUNDARY_M
 = 10 m wide (±5 around the pin) -> plan_width_m 10.0.

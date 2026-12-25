@@ -164,7 +164,7 @@ def polygon_plan_width_m(points: Any) -> float:
     box, rounded to the centimetre; 0.0 for a degenerate outline.
 
     Since v6 Nr. 2 the field is a DERIVED quantity and nothing else — never a
-    dial, never an input (``world_ops._sanitize_map3d`` drops whatever a
+    dial, never an input (``map3d_sanitize._sanitize_map3d`` drops whatever a
     client submits). It lives here so the sanitizer that stores it and the
     payload that reports it cannot answer differently.
 

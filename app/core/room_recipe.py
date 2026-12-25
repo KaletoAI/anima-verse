@@ -546,7 +546,7 @@ def compose_room_lights(lay: Dict[str, Any], place: Any, room_yaw: float,
     """The model-less lights of one layout (Paket 3, ``layout.lights``) in the
     payload frame: ``at`` through the carrier's ``place`` like a prop
     placement, a spot's ``dir_deg`` plus the room's own turn."""
-    from app.core.world_ops import sanitize_room_lights
+    from app.core.map3d_sanitize import sanitize_room_lights
     out: List[Dict[str, Any]] = []
     for light in sanitize_room_lights(lay.get("lights")):
         at = light.pop("at", None) or [default_u, default_v]

@@ -509,7 +509,7 @@ export function RoomLayoutEditor({ onReload, revision, rooms, onChange, location
       .catch(() => setSurfaceKinds([]))
   }, [])
   // WHICH GROUNDS ARE WATER — the terrain catalog's own flag (W1). The floor
-  // picker must not offer one: `world_ops._sanitize_room_layout` strips a water
+  // picker must not offer one: `map3d_sanitize._sanitize_room_layout` strips a water
   // floor kind at the one write path, so a pick would vanish on the next save
   // with nothing said. A failed fetch leaves the set EMPTY and therefore
   // filters nothing — "no catalog" and "no water kinds" are not the same
@@ -679,7 +679,7 @@ export function RoomLayoutEditor({ onReload, revision, rooms, onChange, location
 
   // Width of the location in REAL metres. SINCE v6 A DERIVED VALUE: the
   // server overwrites it with the boundary's bounding-box width on every save
-  // (world_ops._sanitize_map3d), and nothing here scales by it any more — the
+  // (map3d_sanitize._sanitize_map3d), and nothing here scales by it any more — the
   // layouts carry their own metres. It survives as the fallback edge for a
   // location that has no boundary at all.
   const planW = map3d?.plan_width_m || 0

@@ -49,9 +49,7 @@ paths.init(WORLD)
 
 from app.core import db, props, room_description_sync  # noqa: E402
 from app.core.room_furnish import FurnishError, furnish_job_id  # noqa: E402
-from app.core.world_ops import (  # noqa: E402
-    _sanitize_room_layout, sanitize_ground_layout,
-)
+from app.core.map3d_sanitize import _sanitize_room_layout, sanitize_ground_layout  # noqa: E402
 from app.models.world import (  # noqa: E402
     GROUND_ROOM_ID, _load_world_data, _save_world_data, add_location,
     get_room_by_id,

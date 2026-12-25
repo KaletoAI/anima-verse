@@ -67,7 +67,7 @@
  *   screenToWorld(390, 120) = ((390−210)/30, (120−210)/30) = (6, −3)
  *   commit = [[−5,−5], [6,−3], [5,5], [−5,5]]
  *
- * That list has to survive `world_ops._sanitize_map3d` UNCHANGED, or the
+ * That list has to survive `map3d_sanitize._sanitize_map3d` UNCHANGED, or the
  * read-back would move the handles the hand just placed. Two rules decide it:
  *   * ≥ 3 points, none further than the coordinate bound from the pin
  *     -> `boundaryComplaint` says nothing;

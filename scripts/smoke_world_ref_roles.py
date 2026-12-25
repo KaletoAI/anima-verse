@@ -24,13 +24,13 @@ C25. Expected values, derived by hand from the rules:
     B3 EVENT_PLACE_SENTENCE on Flux2-9B: "a, b. It happens in the place shown in the image: keep its layout and
        architecture."
     B4 no slot sent: the role sentence is dropped whole (docs §3 step 4 — another sentence remains), "a, b." stays.
-    B5 ``world_ops._view_noun``: building_back -> "building", building_outdoor_side -> "outdoor scene",
+    B5 ``location_gallery._view_noun``: building_back -> "building", building_outdoor_side -> "outdoor scene",
        room_model_back -> "set piece", room_model_outdoor_back -> "open-air area", location -> "subject".
 [C] event image (``event_images._do_generate``), the location background as reference:
     C1 a 1-slot backend: sent = the composed prompt + ". " + EVENT_PLACE_SENTENCE; reference_roles =
        {input_reference_image_1: room "the place"}.
     C2 a 0-slot backend: sent = the composed prompt, no reference_roles.
-[D] day/night variant (``world_ops.generate_time_variant_core``, source = slot 1): sent = the composed prompt + ". " +
+[D] day/night variant (``location_gallery.generate_time_variant_core``, source = slot 1): sent = the composed prompt + ". " +
     TIME_VARIANT_KEEP, reference_roles {1: canvas "the place"}; the STORED gallery prompt (save_gallery_prompt) is the
     composed prompt alone — no sentence, no token.
 [E] prop source render (``props._render_source``), routed, front_reference=True:
@@ -72,7 +72,7 @@ from app.core import db  # noqa: E402
 db.init_schema()
 from PIL import Image  # noqa: E402
 
-from app.core import event_images, props, world_ops  # noqa: E402
+from app.core import event_images, location_gallery, props  # noqa: E402
 from app.core.view_prompts import view_reference_sentence  # noqa: E402
 from app.imagegen import edit_prompt as ep  # noqa: E402
 
@@ -147,7 +147,7 @@ check("B1 P-H3", ep.normalise(ep.with_role_sentence("a, b", VIEW), ONE, FakeBack
       "Edit <Picture 1>. a, b. <Picture 1> " + TAIL)
 check("B1 Qwen", ep.normalise(ep.with_role_sentence("a, b", VIEW), ONE, FakeBackend(*QWEN, 10))[0],
       "a, b. The image " + TAIL)
-KEEP = world_ops.TIME_VARIANT_KEEP
+KEEP = location_gallery.TIME_VARIANT_KEEP
 check("B2 P-H3", ep.normalise(ep.with_role_sentence("a, b", KEEP), ONE, FakeBackend(*PH3, 4))[0],
       "Edit <Picture 1>. a, b. Keep the layout, every building and object, and the camera angle of <Picture 1> "
       "exactly as they are; change only the time of day and the light.")
@@ -158,7 +158,7 @@ check("B3 Flux", ep.normalise(ep.with_role_sentence("a, b", event_images.EVENT_P
                               FakeBackend(*FLUX, 1))[0],
       "a, b. It happens in the place shown in the image: keep its layout and architecture.")
 check("B4 no slot", ep.normalise(ep.with_role_sentence("a, b", VIEW), {}, FakeBackend(*FLUX, 1))[0], "a, b.")
-check("B5", [world_ops._view_noun(u) for u in ("building_back", "building_outdoor_side", "room_model_back",
+check("B5", [location_gallery._view_noun(u) for u in ("building_back", "building_outdoor_side", "room_model_back",
                                               "room_model_outdoor_back", "location")],
       ["building", "outdoor scene", "set piece", "open-air area", "subject"])
 
@@ -198,22 +198,22 @@ Image.new("RGB", (64, 64), "white").save(gal / "day.png")
 stored = {}
 ph3 = FakeBackend(*PH3, 4)
 with ExitStack() as st:
-    st.enter_context(patch.object(world_ops, "resolve_location",
+    st.enter_context(patch.object(location_gallery, "resolve_location",
                                   lambda *a, **k: {"id": "L1", "name": "Market", "description": "a market square"}))
-    st.enter_context(patch.object(world_ops, "get_gallery_dir", lambda *a, **k: gal))
-    st.enter_context(patch.object(world_ops, "get_gallery_image_rooms", lambda *a, **k: {}))
-    st.enter_context(patch.object(world_ops, "is_outdoor_room", lambda *a, **k: False))
-    st.enter_context(patch.object(world_ops, "save_gallery_prompt",
+    st.enter_context(patch.object(location_gallery, "get_gallery_dir", lambda *a, **k: gal))
+    st.enter_context(patch.object(location_gallery, "get_gallery_image_rooms", lambda *a, **k: {}))
+    st.enter_context(patch.object(location_gallery, "is_outdoor_room", lambda *a, **k: False))
+    st.enter_context(patch.object(location_gallery, "save_gallery_prompt",
                                   lambda loc, name, prompt: stored.update(prompt=prompt)))
     for name in ("toggle_background_image", "set_gallery_image_type", "set_gallery_image_room",
                  "set_gallery_image_meta"):
-        st.enter_context(patch.object(world_ops, name, lambda *a, **k: None))
+        st.enter_context(patch.object(location_gallery, name, lambda *a, **k: None))
     st.enter_context(patch("app.core.task_queue.get_task_queue",
                            lambda: SimpleNamespace(track_start=lambda *a, **k: "t", track_activate=lambda *a, **k: None,
                                                    track_finish=lambda *a, **k: None)))
     st.enter_context(patch("app.imagegen.service.get_image_service", lambda: FakeService(ph3)))
     st.enter_context(patch("app.imagegen.routing.run_routed", routed_to(ph3)))
-    asyncio.run(world_ops.generate_time_variant_core("Market", "day.png", "night", "", ""))
+    asyncio.run(location_gallery.generate_time_variant_core("Market", "day.png", "night", "", ""))
 d = ph3.calls[-1]
 check("D sent = stored + sentence", d["prompt"], stored.get("prompt", "") + ". " + KEEP)
 check("D stored without token", "<ref" in stored.get("prompt", "<ref"), False)

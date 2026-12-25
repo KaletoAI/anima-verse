@@ -423,7 +423,7 @@ def V1_V3():
 @section
 def V5():
     world()
-    from app.core.world_ops import build_worldmap_payload
+    from app.core.worldmap_payload import build_worldmap_payload
     watcher = npc(-100.0, Z0)
     traveller = npc(0.0, Z0)
     give(traveller)
@@ -908,7 +908,7 @@ def _head_motion_orders():
 def PR():
     world()
     from app.core import party_engine
-    from app.core.world_ops import build_worldmap_payload
+    from app.core.worldmap_payload import build_worldmap_payload
     lens = npc(-100.0, Z0)
     travellers = [npc(0.0, Z0) for _ in range(3)]
     for name in travellers:

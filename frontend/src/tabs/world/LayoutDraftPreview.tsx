@@ -9,7 +9,7 @@
  * THE GEOMETRY IS THE SERVER'S.
  * `POST /world/locations/{id}/building-assistant/propose` runs the raw
  * model JSON through the very sanitizer the floor-plan editor saves with
- * (`world_ops._sanitize_room_layout`), and this component only projects what
+ * (`map3d_sanitize._sanitize_room_layout`), and this component only projects what
  * came back: rooms already in location-local metres, outlines already folded
  * onto their own min corner, openings already clamped. Nothing is recomputed
  * here — a preview that derived its own rectangles would show a plan the apply

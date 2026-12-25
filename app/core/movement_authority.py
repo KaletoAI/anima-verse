@@ -12,7 +12,7 @@ from typing import Any, Dict, Iterable
 
 def _movement_gate(character_name: str, location_id: str, room_id: str = "") -> tuple[bool, str, str]:
     from app.core.danger_system import check_location_access
-    from app.core.world_ops import conditions_pass
+    from app.core.worldmap_payload import conditions_pass
     from app.models.character import get_character_current_location
     from app.models.rules import check_access, check_leave
     from app.models.world import get_location_by_id, get_location_rooms

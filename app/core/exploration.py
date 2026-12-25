@@ -17,7 +17,7 @@ veil arrived):
     ``explored_sig`` moves;
   * the FILTER — :func:`seen_cells` / :func:`point_explored` drop the FIGURES
     standing on that ground out of the player's worldmap payload
-    (``core/world_ops.build_worldmap_payload``). The haze is not a curtain a
+    (``core/worldmap_payload.build_worldmap_payload``). The haze is not a curtain a
     client could pull aside: what is under it never leaves the server.
 
 **THE UNIT IS A 64 m CELL, ANCHORED AT THE WORLD ORIGIN.** The same edge length

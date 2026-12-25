@@ -292,7 +292,7 @@ def picks(where="P"):
 def own_picture(how, name):
     """An own picture beside this one of the base -> its name."""
     from types import SimpleNamespace
-    from app.core import variant_media, world_ops
+    from app.core import location_gallery, variant_media
     from app.imagegen import routing, service
     kind, room = SEEN[name]
     if how == "make":
@@ -301,10 +301,10 @@ def own_picture(how, name):
         backend = SimpleNamespace(name="none", api_type="none", model="")
         service.get_image_service = lambda: SimpleNamespace(enabled=True, pool=None)
         routing.run_routed = lambda *a, **k: ({"images": [f"own {name}".encode()], "backend": backend, "full_prompt": "a prompt", "params": {}, "warnings": []}, None)
-        return asyncio.run(world_ops.generate_gallery_image_core("P", row["make"]["body"]))["image"]
+        return asyncio.run(location_gallery.generate_gallery_image_core("P", row["make"]["body"]))["image"]
     time.sleep(1.1)         # an uploaded picture is named by the second
-    mine = world_ops.save_uploaded_background("P", "x.png", f"own {name}".encode(), room)["image"]
-    world_ops.assign_gallery_image_type("P", mine, kind)
+    mine = location_gallery.save_uploaded_background("P", "x.png", f"own {name}".encode(), room)["image"]
+    location_gallery.assign_gallery_image_type("P", mine, kind)
     return mine
 
 
@@ -345,20 +345,20 @@ def seen(root, how):
 
 
 def deleted(root):
-    from app.core import world_ops
+    from app.core import location_gallery
     tell(texts=False)
     beside = own_picture("upload", "day.png")
     out = {"same text": picks()["place"]}
-    world_ops.delete_gallery_image("P", beside)
+    location_gallery.delete_gallery_image("P", beside)
     tell()
     for name in SEEN:
-        world_ops.delete_gallery_image("P", own_picture("upload", name))
+        location_gallery.delete_gallery_image("P", own_picture("upload", name))
     out["deleted"] = picks()
     moved = own_picture("upload", "day.png")
     out["day"] = picks()["place"]
-    world_ops.assign_gallery_image_type("P", moved, "night")
+    location_gallery.assign_gallery_image_type("P", moved, "night")
     out["night"] = picks()["place"]
-    world_ops.assign_gallery_image_room("P", own_picture("upload", "day.png"), SHED)
+    location_gallery.assign_gallery_image_room("P", own_picture("upload", "day.png"), SHED)
     out["shed"] = picks()["place"]
     return out
 
@@ -391,46 +391,46 @@ def moved(root):
 
 
 def by_hand(root):
-    from app.core import world_ops
+    from app.core import location_gallery
     from app.models import world
     tell()
     out = {}
     assert not world.toggle_background_image("P", "day.png")
-    world_ops.assign_gallery_image_type("P", "front.png", "")
+    location_gallery.assign_gallery_image_type("P", "front.png", "")
     for name in ("day.png", "front.png"):
-        world_ops.delete_gallery_image("P", own_picture("upload", name))
+        location_gallery.delete_gallery_image("P", own_picture("upload", name))
     out["the base's off"] = [exactly()["background_images"], exactly()["gallery_meta.json"]["image_types"]]
     mine = own_picture("upload", "hall.png")
-    world_ops.clear_location_backgrounds("P")
-    world_ops.delete_gallery_image("P", mine)
+    location_gallery.clear_location_backgrounds("P")
+    location_gallery.delete_gallery_image("P", mine)
     out["all off"] = exactly()["background_images"]
     return out
 
 
 def one_by_one(root):
     """The own pictures of the hall and of P by day go, in this order; the own front is still seen."""
-    from app.core import world_ops
+    from app.core import location_gallery
     tell()
     before, mine = exactly()["background_images"], {name: own_picture("upload", name) for name in SEEN}
     for name in ("hall.png", "day.png"):
-        world_ops.delete_gallery_image("P", mine[name])
+        location_gallery.delete_gallery_image("P", mine[name])
     return [[one for one in names if one in ("day.png", "hall.png")] for names in (before, exactly()["background_images"])]
 
 
 def handed_out(root):
     import io
     import zipfile
-    from app.core import content_io, world_ops
+    from app.core import content_io, worldmap_payload
     from app.models import world
     tell()
     own_picture("upload", "day.png")
     noted = lambda: [mark["name"] for mark in world.get_location_by_id("P").get("pictures_aside") or []]  # noqa: E731
     out = {"noted": noted()}
-    said = [json.dumps(world_ops.build_locations_payload("", is_admin=admin)) for admin in (False, True)]
+    said = [json.dumps(worldmap_payload.build_locations_payload("", is_admin=admin)) for admin in (False, True)]
     with zipfile.ZipFile(io.BytesIO(content_io.export_location_to_zip("P"))) as pack:
         said.append(pack.read("db/location.json").decode())
     out["said"], out["names the place"] = ["pictures_aside" in one for one in said], all('"P"' in one for one in said)
-    asyncio.run(_saved_again(world_ops.build_locations_payload("", is_admin=True)["locations"]))
+    asyncio.run(_saved_again(worldmap_payload.build_locations_payload("", is_admin=True)["locations"]))
     out["after a save"] = noted()
     return out
 
@@ -468,7 +468,7 @@ def started(root):
 
 def two_days(root, step):
     """An own picture by day of P; the base changes the file of its own one, and later has another picture instead."""
-    from app.core import variant_sync, variant_undo, world_ops
+    from app.core import location_gallery, variant_sync, variant_undo
     from app.core.variant_decide import parse
     if step == "own":
         tell()
@@ -484,16 +484,16 @@ def two_days(root, step):
     if step == "keep":
         variant_sync.sync(parse([{"change": "conflict", "kind": row["kind"], "id": row["id"], "take": "variant", "mark": row["mark"]} for row in deviations()["conflict"]]))
         return [[row["id"] for row in deviations()["conflict"]], picks()["place"]]
-    world_ops.delete_gallery_image("P", step)
+    location_gallery.delete_gallery_image("P", step)
     return picks()["place"]
 
 
 def new_day(root):
-    from app.core import world_ops
+    from app.core import location_gallery
     from app.models import world
-    world_ops.delete_gallery_image("P", "day.png")
+    location_gallery.delete_gallery_image("P", "day.png")
     worlds.put(root, "world_gallery/P/day2.png", "the base's day2.png")
-    world_ops.assign_gallery_image_type("P", "day2.png", "day")
+    location_gallery.assign_gallery_image_type("P", "day2.png", "day")
     world.toggle_background_image("P", "day2.png")
     return worlds.write_export(root)
 
@@ -502,7 +502,7 @@ def described(root):
     """The room picture of the skill that describes a room, in the hall and without a type; the base has one like that as well."""
     import threading
     from types import SimpleNamespace
-    from app.core import world_ops
+    from app.core import location_gallery
     from app.imagegen import routing, service
     from app.skills.describe_room_skill import DescribeRoomSkill
     service.get_image_service = lambda: SimpleNamespace(enabled=True, pool=None)
@@ -516,13 +516,13 @@ def described(root):
             thread.join(30)
     out = [picks()["hall"]]
     for name in set(exactly()["prompts.json"]) - before:
-        world_ops.delete_gallery_image("P", name)
+        location_gallery.delete_gallery_image("P", name)
     return [*out, picks()["hall"]]
 
 
 def plain_hall(root):
-    from app.core import world_ops
-    world_ops.assign_gallery_image_type("P", "hall.png", "")
+    from app.core import location_gallery
+    location_gallery.assign_gallery_image_type("P", "hall.png", "")
     return worlds.write_export(root)
 
 
@@ -595,7 +595,8 @@ def side_by_side(root):
 def media(root, cup):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from app.core import item_images, item_mesh, location_model3d, props, task_queue, variant_base, variant_media, world_ops
+    from app.core import (
+        item_images, item_mesh, location_gallery, location_model3d, props, task_queue, variant_base, variant_media)
     from app.core.auth_dependency import require_admin
     from app.imagegen import base as imagegen
     from app.models import inventory, world
@@ -627,7 +628,7 @@ def media(root, cup):
     async def picture(name, data):
         asked_for.append(["place", name, {k: v for k, v in data.items() if v and k not in ("_batch_track_id", "once")}])
         return {}
-    world_ops.generate_gallery_image_core = picture
+    location_gallery.generate_gallery_image_core = picture
     item_images.generate_item_image_sync = lambda ident, overrides=None, **more: asked_for.append(["item picture", ident, overrides]) or True
     item_mesh._generate_worker = lambda ident, image, *more: asked_for.append(["item mesh", ident, Path(image).name])
     location_model3d._run = lambda place, source, backend, room, *more: asked_for.append(["place model", place, room, source, more[-1]])
@@ -692,7 +693,7 @@ def media(root, cup):
         worlds.put(root, f"world_gallery/P/{name}", name)
         if room:
             world.set_gallery_image_room("P", name, room)
-        world_ops.assign_gallery_image_type("P", name, kind)
+        location_gallery.assign_gallery_image_type("P", name, kind)
     worlds.put(root, f"items/{cup}/red.png", "a red cup")
     assert inventory.replace_item_image(cup, "red.png")
     worlds.give_model(root, "stool", "a red stool")
@@ -704,7 +705,7 @@ def media(root, cup):
     out["twice later"] = make(now)
     finish()
     worlds.put(root, "world_gallery/P/back2.png", "back")
-    world_ops.assign_gallery_image_type("P", "back2.png", "building-back")
+    location_gallery.assign_gallery_image_type("P", "back2.png", "building-back")
     out["with its back"] = [row["make"]["body"].get("view_images") for row in found() if named(row) == ["place", "P", "3D model"]]
     worlds.put(root, "locations/P/model3d/building_1700000100.glb", worlds.glb("our building"), int(time.time()) + 5)
     out["with its model"] = [named(row) for row in found() if named(row) == ["place", "P", "3D model"]]

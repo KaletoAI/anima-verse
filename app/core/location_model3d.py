@@ -274,7 +274,7 @@ def _explicit_plan_width(map3d: Any) -> float:
 
 def derive_plan_width_m(location_id: str, map3d: Any) -> float:
     """The location's width in METRES — the bounding box of its boundary, as
-    ``world_ops._sanitize_map3d`` derived it; 0.0 when it has no area.
+    ``map3d_sanitize._sanitize_map3d`` derived it; 0.0 when it has no area.
 
     ``has_scale_anchor`` went with contract v6 Nr. 2: room geometry carries
     its own metres, so there is no anchor left to require."""

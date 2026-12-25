@@ -21,7 +21,7 @@ join while both stand in loc-dest on (303, 0) and (303, 1); afterwards their
 points are written raw, as the ticker does — R on (100, 0), F on (0, 1) —
 and their stored location stays loc-dest. The observer A (an avatar) stands
 out in the open on (100, 4) and knows loc-dest, so the fog lets R's row through
-(``world_ops._visible_row``) and A sees R's journey. N is an NPC on (102, 4)
+(``worldmap_payload._visible_row``) and A sees R's journey. N is an NPC on (102, 4)
 beside A with a ``walk`` order published after the start.
 
 The window a non-participant sees (``motion_orders.travel_window``, back 5 s,
@@ -198,7 +198,7 @@ def W4_W6():
 
 @section
 def W7():
-    from app.core.world_ops import build_worldmap_payload
+    from app.core.worldmap_payload import build_worldmap_payload
     R = S["R"]
 
     def row(overseer):

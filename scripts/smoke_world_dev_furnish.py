@@ -31,7 +31,7 @@ kits; which one is irrelevant, the solver is patched).
       ``room_furnish._geometry`` returns origin [0.0, 0.0] for a real room
       (only the ground gets the boundary's min corner), ``furnish_location``
       adds that origin to the solver's at (1 + 0, 1 + 0), and
-      ``world_ops._sanitize_room_layout`` stores a placement's at in metres
+      ``map3d_sanitize._sanitize_room_layout`` stores a placement's at in metres
       relative to the room's min corner — so the room's x 2 / y 3 is NOT
       added (the plan's "[3, 4]" mixed the two frames). The line has
       "furnished 1 room with kit KIT", "Bedroom (1 piece)" and names Store
@@ -94,7 +94,7 @@ undo of its own turn, which must give back exactly HOUSE_ROW.
       "write" with a line starting "failed:" (``_Step.writing`` reconciles
       against storage and attaches the inverse).
   (i) turn 8, the stored piece count: the solver returns TWO placements per
-      room ([1,1] and [2,2]) and ``world_ops._sanitize_room_layout`` is
+      room ([1,1] and [2,2]) and ``map3d_sanitize._sanitize_room_layout`` is
       wrapped to drop the LAST prop of a layout holding more than one -> the
       solver reports 2 placed, storage holds 1, the line has "North room
       (1 piece)" and "South room (1 piece)" and no "2 pieces".
@@ -286,7 +286,7 @@ check("(e2) store keeps the foreign edit",
 
 # Second fixture (turn 5)
 from app.core import places  # noqa: E402
-from app.core import world_ops  # noqa: E402
+from app.core import map3d_sanitize  # noqa: E402
 
 res = call("create_location", {
     "data": {"name": "Demo House", "rooms": [
@@ -369,7 +369,7 @@ check("(h) journal row kind write, line failed:",
 undone_exactly("(h)", 7)
 
 # (i) the stored piece count
-_real_sanitize = world_ops._sanitize_room_layout
+_real_sanitize = map3d_sanitize._sanitize_room_layout
 
 
 def _drop_last(layout):
@@ -383,11 +383,11 @@ furniture_kits.solve_kit = lambda **_kw: {
     "placed": [{"prop_id": BED, "at": [1, 1], "rot": 0},
                {"prop_id": BED, "at": [2, 2], "rot": 0}],
     "unplaced": [], "missing_roles": []}
-world_ops._sanitize_room_layout = _drop_last
+map3d_sanitize._sanitize_room_layout = _drop_last
 try:
     res = call("furnish_rooms", {"location_id": HOUSE, "kit": KIT}, turn=8)
 finally:
-    world_ops._sanitize_room_layout = _real_sanitize
+    map3d_sanitize._sanitize_room_layout = _real_sanitize
     furniture_kits.solve_kit = fake_solve_kit
 check("(i) ok", res.ok and res.wrote, res)
 for nd in ("North room (1 piece)", "South room (1 piece)"):

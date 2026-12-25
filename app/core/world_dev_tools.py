@@ -536,7 +536,7 @@ _LOC_KEYS = (set(_LOC_STR) | set(_LOC_INT) | set(_LOC_BOOL) | set(_LOC_EXTRA)
 #: does not store it: the writable keys plus the id and the map position.
 _LOC_READ_KEYS = _LOC_KEYS | {"id", "pos_x", "pos_z", "yaw_deg"}
 # A room's image_prompt_building has a reader of the ROOM key
-# (world_ops.resolve_gallery_subject, the room-model source image).
+# (location_gallery.resolve_gallery_subject, the room-model source image).
 _ROOM_STR = ("id", "name", "description", "indoor", "decency", "style_hint",
              "image_prompt", "image_prompt_day", "image_prompt_night",
              "image_prompt_building", "activity_hint", "room_type")
@@ -545,7 +545,7 @@ _ROOM_KEYS = set(_ROOM_STR) | set(_ROOM_BOOL) | {"ambience", "stat_rates"}
 #: The map3d keys create_location / update_location take (E3; plan_width_m
 #: is derived from the boundary, never an input — an echo of the derived
 #: value is dropped by _drop_derived_plan_width). The other keys
-#: world_ops._sanitize_map3d keeps are refused there with a pointer, unless
+#: map3d_sanitize._sanitize_map3d keeps are refused there with a pointer, unless
 #: update_location gets them back unchanged (_drop_map3d_echo); their stored
 #: values survive the map3d merge of update_location.
 _MAP3D_KEYS = {"floors", "footprint", "style", "color", "ground_corridor",
@@ -699,7 +699,7 @@ def _check_stat_rates(value: Any, what: str) -> None:
     at most once (the sanitizer would keep a second entry and the hourly
     tick would apply both) — then nothing the editor's sanitizer would
     rewrite."""
-    from app.core.world_ops import _sanitize_stat_rates
+    from app.core.map3d_sanitize import _sanitize_stat_rates
     if not isinstance(value, list):
         raise ToolRefusal(f"'{what}' must be a list of {{stat, per_hour}}")
     if len(value) > 10:
@@ -735,7 +735,7 @@ def _check_event_settings(value: Any) -> None:
     """A SENT event_settings object (a patch carries only the keys it
     changes; _update_location lays it over the stored object)."""
     from app.core.random_events import default_event_settings
-    from app.core.world_ops import _sanitize_event_settings
+    from app.core.map3d_sanitize import _sanitize_event_settings
     if not isinstance(value, dict):
         raise ToolRefusal("'event_settings' must be an object (list_catalog event_settings)")
     _only_keys(value, set(default_event_settings()) | {"stat_effects"}, "event_settings")
@@ -931,7 +931,7 @@ def _check_location_extras(data: Dict[str, Any]) -> None:
 
 
 def _check_room_extras(room: Dict[str, Any], what: str) -> None:
-    from app.core.world_ops import sanitize_ambience
+    from app.core.map3d_sanitize import sanitize_ambience
     if "room_type" in room and room["room_type"] != "":
         types = _room_type_ids()
         if room["room_type"] not in types:
@@ -959,10 +959,10 @@ def _expected_extra(key: str, value: Any) -> Any:
         from app.core.npc_spawn import normalize_slots
         return normalize_slots(value) or None
     if key == "stat_rates":
-        from app.core.world_ops import _sanitize_stat_rates
+        from app.core.map3d_sanitize import _sanitize_stat_rates
         return _sanitize_stat_rates(value)
     if key == "event_settings":
-        from app.core.world_ops import _sanitize_event_settings
+        from app.core.map3d_sanitize import _sanitize_event_settings
         return _sanitize_event_settings(value)
     return value
 
@@ -986,7 +986,7 @@ def _verify_room_extras(lid: str, sent_rooms: List[Dict[str, Any]],
     """Raise (inside step.writing) when a SENT room extra was not stored as
     the writer's sanitizer keeps it. A sent room with an id is matched by id,
     a new one by name among the rooms the write added (ids not in old_ids)."""
-    from app.core.world_ops import _sanitize_stat_rates, sanitize_ambience
+    from app.core.map3d_sanitize import _sanitize_stat_rates, sanitize_ambience
     from app.models.world import get_location_by_id
     stored = [r for r in (get_location_by_id(lid) or {}).get("rooms") or []
               if isinstance(r, dict)]
@@ -1029,7 +1029,7 @@ def _entry_room_choices(rooms: List[Dict[str, Any]],
     means "arrive on the ground". A room without an id yet has id "".
     ``previous`` = the stored room list (None on create): a corridor the
     sync brings back takes its stored name from there, as in the writer."""
-    from app.core.world_ops import _sanitize_map3d
+    from app.core.map3d_sanitize import _sanitize_map3d
     from app.models.world import (GROUND_ROOM_ID, ensure_floor_rooms,
                                   floor_room_level)
     sim = copy.deepcopy([r for r in rooms if isinstance(r, dict)])
@@ -1299,7 +1299,7 @@ def _check_location_fields(data: Dict[str, Any], what: str,
                                   f"server — omit the id")
 
 
-#: The map3d flags open ground stands for (world_ops._sanitize_map3d).
+#: The map3d flags open ground stands for (map3d_sanitize._sanitize_map3d).
 _OPEN_GROUND_FLAGS = ("open_ground", "area_model", "area_detail")
 
 
@@ -1347,7 +1347,7 @@ def _open_ground_text(loc: Dict[str, Any]) -> str:
 def _map3d_dropped(sent: Dict[str, Any], merged: Dict[str, Any]) -> List[str]:
     """The sent map3d keys whose (non-empty) value the writer's sanitizer
     would drop — refused instead of silently losing the stored value."""
-    from app.core.world_ops import _sanitize_map3d
+    from app.core.map3d_sanitize import _sanitize_map3d
     clean = _sanitize_map3d(merged)
     return sorted(k for k, v in sent.items()
                   if k not in clean and v not in (None, False, "", [], {}))
@@ -1356,7 +1356,7 @@ def _map3d_dropped(sent: Dict[str, Any], merged: Dict[str, Any]) -> List[str]:
 def _refuse_boundary_under_gates(sent: Dict[str, Any], stored: Any) -> None:
     """A gate names a side of the boundary by its number, so another boundary would leave the stored gates on other
     sides. The map route refuses it too (``world_ops._placement_change``); the gates belong to set_room_layout."""
-    from app.core.world_ops import _sanitize_map3d
+    from app.core.map3d_sanitize import _sanitize_map3d
     stored = stored if isinstance(stored, dict) else {}
     if "boundary" not in sent or not stored.get("boundary_openings"):
         return
@@ -3971,7 +3971,7 @@ def _rooms_removed_by(cur: Dict[str, Any], new_rooms: Optional[List[Dict[str, An
                       new_map3d: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The stored rooms (and corridors) a patch would take away — simulated
     with the corridor sync the writers run (ensure_floor_rooms)."""
-    from app.core.world_ops import _sanitize_map3d
+    from app.core.map3d_sanitize import _sanitize_map3d
     from app.models.world import GROUND_ROOM_ID, ensure_floor_rooms
     stored = [r for r in cur.get("rooms") or [] if isinstance(r, dict)]
     sim = copy.deepcopy(new_rooms if new_rooms is not None else stored)
@@ -4285,7 +4285,7 @@ _LAYOUT_CONTENT_TOOLS = {"lights": "place_light / update_light / delete_light"}
 #: 1e-4; a sent number within this of the stored one is that rounding, any
 #: larger difference is a clamp and refuses.
 _LAYOUT_TOL = 0.006
-#: The opening types a room wall takes (world_ops._sanitize_opening).
+#: The opening types a room wall takes (map3d_sanitize._sanitize_opening).
 _OPENING_TYPES = ("door", "window", "passage")
 
 
@@ -5794,7 +5794,7 @@ def _furnish_rooms(step: _Step, args: Dict[str, Any]) -> str:
     return line
 
 
-#: Maximum manual prop placements stored per room (world_ops._sanitize_props).
+#: Maximum manual prop placements stored per room (map3d_sanitize._sanitize_props).
 _MAX_ROOM_PROPS = 100
 
 
@@ -6209,7 +6209,7 @@ def _remove_room_prop(step: _Step, args: Dict[str, Any]) -> str:
 def _move_room_prop(step: _Step, args: Dict[str, Any]) -> str:
     from app.core import places
     from app.core.props import get_prop
-    from app.core.world_ops import _sanitize_room_layout
+    from app.core.map3d_sanitize import _sanitize_room_layout
     from app.models.world import (append_room_props, get_location_by_id,
                                   remove_room_props, upsert_location,
                                   world_write_lock)
@@ -8310,7 +8310,7 @@ def _blocker_warnings_inner(box_ids: set, box_prefixes: Tuple[str, ...],
 def _place_doors(loc: Dict[str, Any]) -> List[Dict[str, Any]]:
     """The level-0 outside doors of ONE place (boundary_entry
     .outside_door_frames over its own composed scene) — never through
-    world_ops' location block, which recomposes EVERY place once a world-prop
+    worldmap_payload's location block, which recomposes EVERY place once a world-prop
     write has moved its key."""
     from app.core import scene_recipe
     from app.core.boundary_entry import outside_door_frames
@@ -12251,9 +12251,9 @@ def _delete_world_prop(step: _Step, args: Dict[str, Any]) -> str:
 
 # ── Lights (Paket 3): prop lights, lights without a model, the budget check ──
 
-#: Most room lights one room (or the ground) carries (world_ops cap).
+#: Most room lights one room (or the ground) carries (map3d_sanitize cap).
 def _max_room_lights() -> int:
-    from app.core.world_ops import MAX_ROOM_LIGHTS
+    from app.core.map3d_sanitize import MAX_ROOM_LIGHTS
     return MAX_ROOM_LIGHTS
 
 

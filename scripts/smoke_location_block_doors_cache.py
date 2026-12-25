@@ -37,7 +37,7 @@ paths.init(STORAGE)
 from app.core import db  # noqa: E402
 db.init_schema()
 
-from app.core import scene_recipe, world_ops  # noqa: E402
+from app.core import scene_recipe, worldmap_payload  # noqa: E402
 from app.models.world import (  # noqa: E402
     GROUND_ROOM_ID, _load_world_data, _save_world_data, add_location,
     update_location_position,
@@ -92,8 +92,8 @@ def main() -> int:
 
     # Clear caches and wrap _compose_stored with a call counter.
     scene_recipe._scene_cache.clear()
-    world_ops._loc_block_cache = None
-    world_ops._entry_geo_cache.clear()
+    worldmap_payload._loc_block_cache = None
+    worldmap_payload._entry_geo_cache.clear()
 
     compose_calls = 0
     real_compose = scene_recipe._compose_stored
@@ -106,7 +106,7 @@ def main() -> int:
     scene_recipe._compose_stored = counted_compose
     try:
         print("[1] cold block build over 40 buildings")
-        block1 = world_ops._location_block()
+        block1 = worldmap_payload._location_block()
         check("initial build composes all 40 buildings", compose_calls, 40)
         check("_scene_cache LRU stays empty (0 entries)",
               len(scene_recipe._scene_cache), 0)
@@ -117,10 +117,10 @@ def main() -> int:
 
         print("[2] unrelated world writes bump generation; rebuilds compose 0")
         add_location(name="Bare Pin 1", description="no layout")
-        block2 = world_ops._location_block()
+        block2 = worldmap_payload._location_block()
         check("first unrelated rebuild composes 0", compose_calls, 40)
         add_location(name="Bare Pin 2", description="no layout")
-        block3 = world_ops._location_block()
+        block3 = worldmap_payload._location_block()
         check("second unrelated rebuild composes 0", compose_calls, 40)
         check("_scene_cache LRU still empty", len(scene_recipe._scene_cache), 0)
         row0_hit = next(entry for _loc, entry in block3.rows if entry["id"] == bldg_ids[0])
@@ -136,7 +136,7 @@ def main() -> int:
                     if r.get("id") == "hall":
                         r["layout"]["openings"][0]["width_m"] = 1.4
         _save_world_data(data2)
-        block4 = world_ops._location_block()
+        block4 = worldmap_payload._location_block()
         check("editing one building composes exactly 1 more (40 + 1 = 41)",
               compose_calls, 41)
         check("_scene_cache LRU still empty", len(scene_recipe._scene_cache), 0)

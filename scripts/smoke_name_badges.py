@@ -95,7 +95,7 @@ def main():
         from app.models.character import set_character_pos
         set_character_pos('A', 10.0, 10.0)
         set_character_pos('B', 12.0, 10.0)
-        from app.core.world_ops import build_worldmap_payload
+        from app.core.worldmap_payload import build_worldmap_payload
         rows = {c['name']: c for c in build_worldmap_payload('A', show_all=True).get('characters', [])}
         check('A badges', (rows.get('A') or {}).get('badges'), [{'icon': '🔒', 'title': 'Private'}])
         check('B has no key', 'badges' in (rows.get('B') or {'badges': 1}), False)

@@ -228,7 +228,7 @@ from app.core import db  # noqa: E402
 db.init_schema()
 
 from app.core import props as prop_store  # noqa: E402
-from app.core.world_ops import build_worldmap_payload  # noqa: E402
+from app.core.worldmap_payload import build_worldmap_payload  # noqa: E402
 from app.models import world_props as wp  # noqa: E402
 from app.routes.world import get_world_props_route  # noqa: E402
 

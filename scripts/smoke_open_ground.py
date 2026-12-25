@@ -51,7 +51,7 @@ from app.core import world_dev_runs as wr  # noqa: E402
 from app.core import world_dev_tools as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.core.world_geometry import is_area_location, is_open_ground  # noqa: E402
-from app.core.world_ops import _sanitize_map3d  # noqa: E402
+from app.core.map3d_sanitize import _sanitize_map3d  # noqa: E402
 from app.models.world import get_location_by_id, list_locations, upsert_location  # noqa: E402
 
 failures = []

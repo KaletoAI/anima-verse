@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Smoke run for DATA-7: the worldmap payload loads ONE profile per character.
 
-``world_ops.build_worldmap_payload`` is polled every 3 seconds by every
+``worldmap_payload.build_worldmap_payload`` is polled every 3 seconds by every
 connected client (the browser scene's ``main.ts``: ``WORLDMAP_POLL_MS = 3000``). It
 walks every roster character and used to ask ``get_character_profile`` again
 for almost every field it reports, although it already held the merged profile
@@ -158,7 +158,7 @@ from app.core import db  # noqa: E402
 db.init_schema()
 
 from app.core import places, pose_catalog, timeutils  # noqa: E402
-from app.core import world_ops  # noqa: E402
+from app.core import worldmap_payload  # noqa: E402
 from app.core.expression_pose_maps import resolve_pose_animation  # noqa: E402
 from app.core.game_time import GameTime  # noqa: E402
 from app.core.height import height_cm  # noqa: E402
@@ -482,7 +482,7 @@ def align_to_baseline(old_payload, new_payload, *, avatar, fogged, journeys):
 
 def main() -> int:
     print("[0] the seed")
-    admin, calls, secs = build_counted(world_ops.build_worldmap_payload,
+    admin, calls, secs = build_counted(worldmap_payload.build_worldmap_payload,
                                        None, True)
     check("five characters on the map",
           sorted(c["name"] for c in admin["characters"]), sorted(NAMES))
@@ -505,7 +505,7 @@ def main() -> int:
     # One profile for each of the five roster characters.
     check_bound("get_character_profile calls per admin build", calls, 5)
     fog, fog_calls, fog_secs = build_counted(
-        world_ops.build_worldmap_payload, "npc_lead", False)
+        worldmap_payload.build_worldmap_payload, "npc_lead", False)
     print(f"  --  fogged build took {fog_secs * 1000:.1f} ms")
     # The fogged view adds the avatar's own four reads outside the loop:
     # get_character_language, visibility_context, `_avatar_loc` and the
@@ -532,7 +532,7 @@ def main() -> int:
         check(f"{name}.avatar_url", r.get("avatar_url"),
               f"/characters/{name}/images/{_img}" if _img else "")
         check(f"{name}.place", r.get("place"),
-              world_ops._place_payload(name, prof))
+              worldmap_payload._place_payload(name, prof))
         # No journey in this fixture carries an exit_clip, so the departure
         # bridge never fires and the animation is the pose key's clip.
         check(f"{name}.activity_animation", r.get("activity_animation"),
@@ -581,7 +581,7 @@ def main() -> int:
                 print_json_differences(old_payload, comparable)
 
         old_ms = repeat_ms(head.build_worldmap_payload, None, True)
-        new_ms = repeat_ms(world_ops.build_worldmap_payload, None, True)
+        new_ms = repeat_ms(worldmap_payload.build_worldmap_payload, None, True)
         print(f"  --  718322ce: {old_calls} profile loads, {old_ms:.2f} ms/build"
               f"  ->  now: {calls} profile loads, {new_ms:.2f} ms/build"
               f"  ({100 * (1 - new_ms / old_ms):.0f} % faster)")
@@ -608,7 +608,7 @@ def main() -> int:
             orders[n] = published["order_id"]
     try:
         fog_o, fog_o_calls, _ = build_counted(
-            world_ops.build_worldmap_payload, "npc_lead", False)
+            worldmap_payload.build_worldmap_payload, "npc_lead", False)
         for name in NAMES:
             got = row(fog_o, name).get("order")
             check(f"{name} order_id on its row", (got or {}).get("order_id"), orders.get(name))

@@ -33,7 +33,7 @@ The seed (hand-built):
     block rule "Barred gate"    scope location, E,        condition "always",
                                 message "The gate is barred."
 
-Part 1 — rooms of the avatar's location (world_ops.build_avatar_rooms).
+Part 1 — rooms of the avatar's location (worldmap_payload.build_avatar_rooms).
   A room chip carries {id, name, is_entry, is_ground, enterable, reason};
   `reason` is empty exactly when `enterable` is true.
     hall       -> True,  ""                         no rule names it
@@ -105,7 +105,7 @@ from app.core import db  # noqa: E402
 
 db.init_schema()
 
-from app.core.world_ops import build_avatar_rooms  # noqa: E402
+from app.core.worldmap_payload import build_avatar_rooms  # noqa: E402
 from app.models.account import set_active_character  # noqa: E402
 from app.models.character import save_character_profile  # noqa: E402
 from app.models.rules import add_rule, check_access  # noqa: E402

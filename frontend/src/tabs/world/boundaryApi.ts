@@ -11,7 +11,7 @@
  */
 import type { Map3D } from './worldTypes'
 
-/** How many points a boundary may hold (`world_ops._sanitize_map3d` slices at
+/** How many points a boundary may hold (`map3d_sanitize._sanitize_map3d` slices at
  *  64) and the fewest that still enclose an area. Mirrored so an editor says
  *  why instead of losing vertices to a silent truncation. */
 export const BOUNDARY_MAX_POINTS = 64

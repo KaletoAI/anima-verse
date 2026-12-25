@@ -491,7 +491,7 @@ check("… and is no occupancy", "b1" not in places.occupancy(HOUSE, "lounge"))
 # ── [4] the setter, the SSE and the worldmap row ────────────────────────
 print("\n[4] the setter, the SSE and the worldmap row")
 from app.core import state_events  # noqa: E402
-from app.core.world_ops import build_worldmap_payload  # noqa: E402
+from app.core.worldmap_payload import build_worldmap_payload  # noqa: E402
 
 EVENTS = []
 _orig_publish = state_events.publish

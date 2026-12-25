@@ -71,7 +71,7 @@ def shown(place: str, kind: Kind, units: Units) -> List[str]:
 
 def own_text(place: str, kind: Kind, base: Units, now: Units) -> bool:
     """Whether the text a picture of this kind is made from is not the base's."""
-    from app.core.world_ops import resolve_gallery_subject
+    from app.core.location_gallery import resolve_gallery_subject
     texts = [_texts(units, place, kind[0]) for units in (now, base)]
     return resolve_gallery_subject(texts[0], *kind) != resolve_gallery_subject(texts[1], *kind)
 

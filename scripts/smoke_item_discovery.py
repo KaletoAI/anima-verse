@@ -220,7 +220,7 @@ def main():
         from app.routes.inventory import list_room_items_route, _patch_room_item_route_sync
         from fastapi import HTTPException
         from app.core.auth_dependency import is_admin_only_path
-        from app.core.world_ops import build_locations_payload, VIEW_3D_ROOM_FIELDS
+        from app.core.worldmap_payload import build_locations_payload, VIEW_3D_ROOM_FIELDS
         remove_item_from_room(loc, room, notebook, quantity=999)
         add_item_to_room(loc, room, notebook, quantity=3, hidden=True, discovery_difficulty=72)
         boost(expired=True)

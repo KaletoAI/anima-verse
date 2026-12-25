@@ -94,7 +94,7 @@ Hand-derived expectations:
       refuses with the sentence the travel route and the arrival ticker use
       ("This place is not accessible to you.") — no journey, no movement
       target — and with the key in the inventory the very same call starts
-      one. The field is read through ``world_ops.conditions_pass``, the ONE
+      one. The field is read through ``worldmap_payload.conditions_pass``, the ONE
       reader all three enforcement points share; before this the skill was the
       hole through which an NPC set off for a place the ticker would then turn
       away at the door.

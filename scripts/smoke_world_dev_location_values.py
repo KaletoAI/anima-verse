@@ -68,7 +68,7 @@ Turn 5, a new room name with surrounding whitespace: rooms [Hall, Kitchen,
   to the one before turn 5.
 Turn 6, the ground-floor corridor: fixture "Demo Tower" written OUTSIDE the
   run by world_ops.create_location_with_extras with one layout room "Lobby"
-  (layout {level 0, x 0, y 0, w 6, d 6} — world_ops._sanitize_room_layout keeps a
+  (layout {level 0, x 0, y 0, w 6, d 6} — map3d_sanitize._sanitize_room_layout keeps a
   layout only with x/y/w/d) — the tools cannot give a room a layout. No corridor yet
   (models.world.floor_levels drops level 0 unless map3d.ground_corridor).
   update {map3d {ground_corridor true}, entry_room "__floor__0"} -> ok; the
@@ -96,7 +96,7 @@ Turns 11/12, the by-name entry write fails AFTER the main write
   create_location {name "Demo Fail", rooms [Cellar], entry_room "Cellar"} -> the
   RuntimeError again, the newest row is a "write" whose inverse deletes the new place, the place
   exists; undo(run, 12) -> complete, no place "Demo Fail".
-Turn 2 (q), one rate per stat (F8d; world_ops._sanitize_stat_rates keeps a
+Turn 2 (q), one rate per stat (F8d; map3d_sanitize._sanitize_stat_rates keeps a
   second entry of the same stat, and the hourly tick would apply both — one
   entry per stat is the editor's meaning): the character templates are read
   from a temp directory with ONE template whose one field has store
