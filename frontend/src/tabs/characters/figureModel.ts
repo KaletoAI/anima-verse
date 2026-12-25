@@ -219,12 +219,12 @@ export function switchOffWarning(current: MeshMode, next: MeshMode, info: OwnMes
   if (error || !info) {
     return {
       title,
-      message: t('The stored files of its own mesh could not be counted ({error}). They stay stored until the improvement “Clean up orphaned derived files” runs (a standing one runs by itself) or the character no longer has the piece; Own mesh then costs hub jobs again.')
+      message: t('The stored files of its own mesh could not be counted ({error}). They stay stored until the improvement “Clean up orphaned derived files” runs (a standing one runs by itself), “Delete stale” under “All outfits…” is used or the character no longer has the piece; Own mesh then costs hub jobs again.')
         .replace('{error}', error || t('no answer')),
     }
   }
   if (info.files <= 0) return null
-  const removed = t('This piece’s own mesh and its fits ({files}, {size}) stay stored and are used again in Own mesh. They are removed when the improvement “Clean up orphaned derived files” runs (a standing one runs by itself) or when the character no longer has the piece.')
+  const removed = t('This piece’s own mesh and its fits ({files}, {size}) stay stored and are used again in Own mesh. They are removed when the improvement “Clean up orphaned derived files” runs (a standing one runs by itself), when “Delete stale” under “All outfits…” is used or when the character no longer has the piece.')
     .replace('{files}', filesLabel(info.files, t)).replace('{size}', sizeLabel(info.bytes))
   const cost = info.hub_jobs === null
     ? t('After that Own mesh costs hub jobs again (count unknown: {note}) plus the fit on the CPU.')
