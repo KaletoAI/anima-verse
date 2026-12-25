@@ -3,7 +3,9 @@ import type { ReactNode } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiDelete, apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { useUnsavedGuard } from '../../lib/useDraft'
+import { DetailToolbar } from '../../components/DetailToolbar'
+import { sameValue } from '../../lib/recordDraft'
+import { useRecordDraft } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 import { useConfirm } from '../../lib/useConfirm'
 
@@ -29,50 +31,60 @@ function errorMessages(error: unknown): string[] {
     ? error.detail.map(String) : [error instanceof Error ? error.message : String(error)]
 }
 
-/** Each card owns its draft, so writes cannot replace neighbouring drafts. */
+/** Each card owns its draft, so writes cannot replace neighbouring drafts. "Reset to default" fills the shipped value;
+ *  saved like that, the world's override goes. A stat without a shipped rule has nothing to go back to: its rule can only
+ *  be deleted, which is a named step and asks. */
 function ValueCard<T,>({ title, path, initial, shipped, source: initialSource, setting = false, children, onRemove }: {
   title: string; path: string; initial: T; shipped: T | null; source: Source; setting?: boolean
   children: (value: T, change: (value: T) => void) => ReactNode; onRemove?: () => void
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
-  const [value, setValue] = useState(() => structuredClone(initial))
-  const [saved, setSaved] = useState(() => JSON.stringify(initial))
-  const dirty = JSON.stringify(value) !== saved
-  useUnsavedGuard(dirty)
-  const [source, setSource] = useState(initialSource)
-  const [busy, setBusy] = useState(false)
-  const { ask, dialog: confirmDialog } = useConfirm()
+  const [stored, setStored] = useState(() => ({ value: initial, source: initialSource }))
   const [errors, setErrors] = useState<string[]>([])
-  const write = async (reset: boolean) => {
-    setBusy(true)
+  const [deleting, setDeleting] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
+  const send = async (request: Promise<{ ok: boolean }>) => {
     setErrors([])
     try {
-      const result = reset ? await apiDelete<{ ok: boolean }>(path)
-        : await apiPut<{ ok: boolean }>(path, setting ? { value } : value)
-      if (!result.ok) throw new Error(t('Could not save values.'))
-      setSource(reset ? 'shared' : 'world')
-      if (reset) {
-        if (shipped !== null) { setValue(structuredClone(shipped)); setSaved(JSON.stringify(shipped)) }
-        else onRemove?.()
-      } else setSaved(JSON.stringify(value))
-      toast(t('Saved'))
+      if (!(await request).ok) throw new Error(t('Could not save values.'))
     } catch (error) {
-      setErrors(errorMessages(error))
-      toast(t('Error'), 'error')
-    } finally { setBusy(false) }
+      const messages = errorMessages(error)
+      setErrors(messages)
+      throw new Error(messages.join(' '))
+    }
   }
+  const { draft, set, dirty, saving, save, discard } = useRecordDraft({
+    id: path, stored,
+    save: async (_, next) => {
+      await send(next.source === 'shared' ? apiDelete<{ ok: boolean }>(path)
+        : apiPut<{ ok: boolean }>(path, setting ? { value: next.value } : next.value))
+      return {}
+    },
+  })
+  const change = (value: T) => set({ value, source: sameValue(value, stored.value) ? stored.source : 'world' })
+  const remove = async () => {
+    setDeleting(true)
+    try {
+      await send(apiDelete<{ ok: boolean }>(path))
+      onRemove?.()
+    } catch (error) {
+      toast(t('Error') + ': ' + (error as Error).message, 'error')
+    } finally { setDeleting(false) }
+  }
+  const busy = saving || deleting
   return <section className="ga-form" style={{ marginBottom: 12 }}>
-    <h3>{title} <span className={`ga-source ga-source-${source}`}>{source === 'shared' ? t('Default') : t('World')}</span></h3>
+    <h3>{title} <span className={`ga-source ga-source-${draft.source}`}>{draft.source === 'shared' ? t('Default') : t('World')}</span></h3>
     <fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0 }}>
-      {children(value, setValue)}
+      {children(draft.value, change)}
       {errors.length > 0 && <ul role="alert">{errors.map((error, i) => <li key={i}>{error}</li>)}</ul>}
-      <div className="ga-form-row">
-        <button type="button" className="ga-btn ga-btn-primary" disabled={!dirty} onClick={() => void write(false)}>{t('Save')}</button>
-        {source === 'world' && <button type="button" className="ga-btn ga-btn-sm"
-          onClick={() => ask({ title: t('Reset to default'), confirmLabel: t('Reset to default'), run: () => write(true),
-            message: t('Discard this world override and restore the default?') })}>{t('Reset to default')}</button>}
-      </div>
+      <DetailToolbar inline dirty={dirty} saving={saving} disabled={deleting} onDiscard={discard}
+        onSave={() => { void save().then((ok) => { if (ok) setStored(draft) }) }}
+        onDelete={shipped === null && stored.source === 'world' ? () => ask({ title: t('Delete the rule of this value?'), run: remove,
+          message: t('No character template declares this value any more, so there is no default to go back to. Its rule is removed from this world.') }) : undefined}
+        extra={shipped !== null && draft.source === 'world' ? <button type="button" className="ga-btn ga-btn-sm"
+          title={t('Puts the defaults into the fields — Save stores them')}
+          onClick={() => set({ value: shipped, source: 'shared' })}>{t('Reset to default')}</button> : null} />
     </fieldset>
     {confirmDialog}
   </section>

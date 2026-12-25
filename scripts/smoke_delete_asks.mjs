@@ -185,7 +185,6 @@ const EXEMPT = {
   'tabs/rules/RulesTab.tsx#move': 'the rule is stored in the other layer first',
   'tabs/setup/SchemaNode.tsx#run': 'the schema brings its own question',
   'tabs/setup/UseCaseStyles.tsx#delete': 'a cache of composed prompts',
-  'tabs/states/ValuesPane.tsx#write': 'the Save of the same function; its reset goes through ask',
   'tabs/terrain/TerrainTab.tsx#resetType': 'TerrainDetail asks before onReset',
   'tabs/variant/VariantTab.tsx#deleteParked': 'ParkedList asks before onDelete',
   'tabs/variant/VariantTab.tsx#step': 'CharacterList asks before a step that takes a character away',
