@@ -33,8 +33,9 @@ dirs and ``paths.init(<tmp>)`` BEFORE any world-DB module is imported). Expected
      cleared the scope). get_item is NOT in the scope (no Task 0 baseline showed a three-digit count), so no item
      check.
 [S9] Source guard (ast over every app/**/*.py, a file scan, untracked files included): ``read_scope.scope(`` occurs
-     exactly 4x, in figure_build._figure_info, figure_build._compute_open, routes/figure._template_cut_payload and
-     routes/characters.get_character_model3d; figure_build._run_step_inner, figure_batch.py, garment_refit.py and
+     exactly 5x, in figure_build._figure_info, figure_build._compute_open, routes/figure._template_cut_payload,
+     routes/characters.get_character_model3d and routes/characters.built_models_route (GET /characters/built-models: the
+     roster query and ``find_model3d_serving`` per character, reads only); figure_build._run_step_inner, figure_batch.py, garment_refit.py and
      refit_pool.py contain none.
 [S10] Fixture of smoke_template_cut_first.py [3] (item, picture, routing, media and the drape stubbed; the inner
      ``_cut_key`` body stubbed to the ready key "c1" and counting tally "cut_key"; ``gtc.run`` stubbed to a run that
@@ -234,7 +235,8 @@ def main() -> int:
         walk(tree, "<module>")
     check("S9 the scope openings", sorted(hits), sorted([
         "app/core/figure_build.py::_figure_info", "app/core/figure_build.py::_compute_open",
-        "app/routes/figure.py::_template_cut_payload", "app/routes/characters.py::get_character_model3d"]))
+        "app/routes/figure.py::_template_cut_payload", "app/routes/characters.py::get_character_model3d",
+        "app/routes/characters.py::built_models_route"]))
     check("S9 no scope in a build path", [h for h in hits if h.split("::")[1] == "_run_step_inner"
                                           or h.split("::")[0].endswith(("figure_batch.py", "garment_refit.py",
                                                                          "refit_pool.py"))], [])
