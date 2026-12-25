@@ -744,6 +744,16 @@ def package_active(pose_key: str) -> bool:
     return any(package.id == owner for package in declared_packages())
 
 
+def inactive_poses() -> frozenset:
+    """Keys of the poses that :func:`package_active` answers False for. Free text is never matched onto one."""
+    owners = {k: e["requires_package"] for k, e in get_catalog("pose").items() if e.get("requires_package")}
+    if not owners:
+        return frozenset()
+    from app.plugins.loader import declared_packages
+    active = {package.id for package in declared_packages()}
+    return frozenset(k for k, owner in owners.items() if owner not in active)
+
+
 def poses_without_place() -> List[str]:
     """Every pose that needs no marker — the "anywhere here" menu, without the
     poses of a package that is not active. Group by group in catalog order,
@@ -1037,7 +1047,9 @@ def resolve_to_catalog(text: str, axis: str, _embed=None, *, set_id: str = "",
     unknown key. `_embed` overrides the embedding function (tests).
 
     Order: exact alias → decision model (plan-decision-models.md § 4.2,
-    only when its point is active) → embedding → default.
+    only when its point is active) → embedding → default. Only an exact alias
+    names a pose of a package that is not active (the caller refuses it); the
+    two matches that guess leave such poses out.
 
     ``wait=False`` is the request-path mode: it never waits on an embedding
     or the decision model. Whatever an exact alias does not answer returns
@@ -1086,7 +1098,7 @@ def _decide_catalog_key(cleaned: str, axis: str) -> Tuple[Optional[Tuple[str, st
             decision.mark_taken(point, dkey)
             record_candidate(axis, cleaned, "", None)
             return (get_default_key(axis), "decision_none"), point, dkey
-        if entry.value in activity_catalog(axis):
+        if entry.value in activity_catalog(axis) and not (axis == "pose" and entry.value in inactive_poses()):
             decision.mark_taken(point, dkey)
             return (entry.value, "decision"), point, dkey
         return None, point, dkey
@@ -1121,7 +1133,10 @@ def _resolve_by_embedding(cleaned: str, axis: str, index: Dict[str, str],
     query = embedding.embedder_for(model_key, _embed)(cleaned)
     if query:
         best_alias, best_score = "", 0.0
+        hidden = inactive_poses() if axis == "pose" else frozenset()
         for alias, vec in _alias_embeddings(axis, _embed, model_key=model_key).items():
+            if hidden and index.get(alias) in hidden:
+                continue
             score = cosine_similarity(query, vec)
             if score > best_score:
                 best_alias, best_score = alias, score

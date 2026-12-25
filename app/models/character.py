@@ -2868,8 +2868,9 @@ def set_pose_intent(character_name: str, pose: str, prefer: str = "",
     ``arriving``: the pose a journey's arrival strikes — the figure comes
     out of walking, not out of the pose it held (``transition_misses``).
 
-    Returns False when nothing was written for lack of a place (or without a
-    name), True otherwise."""
+    Returns False when nothing was written: for lack of a place, for a solo
+    pose whose package is not active (``pose_catalog.package_active``; one
+    already held stays), or without a name. True otherwise."""
     if not character_name:
         return False
     raw = (pose or "").strip()
@@ -2903,6 +2904,11 @@ def set_pose_intent(character_name: str, pose: str, prefer: str = "",
                      and running.get("pose_key") == key)
             if not bound:
                 raise PairPoseWithoutPartner(key)
+        elif key != (profile.get("pose_key") or ""):
+            from app.core.pose_catalog import package_active
+            if not package_active(key):
+                logger.info("pose %r for %s not written: its package is not active", key, character_name)
+                return False
     unchanged = ((profile.get("pose_key") or "") == key
                  and (profile.get("pose_flavor") or "") == flavor)
     if unchanged and not prefer:

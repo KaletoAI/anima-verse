@@ -879,6 +879,8 @@ def _group_lines(location_id: str, room_id: str,
             else:
                 continue
             covered.add(k)
+        if not poses:
+            continue  # nothing this viewer can do there (a package that is not active or rules it out)
         state = ("free" if not row["who"]
                  else f"{row['free']} of {row['cap']} free, {', '.join(row['who'])} here")
         lines.append(f"- {head} ({state}): {', '.join(poses)}")

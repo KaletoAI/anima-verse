@@ -199,10 +199,10 @@ def catalog_questions(axis: str, *, set_id: str = "") -> Tuple[Dict[str, Choice]
     groups (pose): step 1 asks the group, ``then`` asks the entries of THAT
     group (openjev scores every option on its own, so fewer options = faster).
     Without groups: one question over all entries. Every entry question offers
-    NONE_KEY. Option texts share the budget of ``_option_budget(n)``: a group is
+    NONE_KEY; a pose of a package that is not active is no option. Option texts share the budget of ``_option_budget(n)``: a group is
     described by its poses, an entry by its ``prompt`` + synonyms in a small
     question (≤ _PROMPT_MAX_OPTIONS options), by its synonyms alone otherwise."""
-    from app.core.pose_catalog import activity_catalog, get_groups, poses_in_group
+    from app.core.pose_catalog import activity_catalog, get_groups, inactive_poses, poses_in_group
     if axis == "expression":
         from app.core.expression_sets import catalog_snapshot, ExpressionSetError
         cat = catalog_snapshot()
@@ -211,6 +211,9 @@ def catalog_questions(axis: str, *, set_id: str = "") -> Tuple[Dict[str, Choice]
         entries = {key: cat.entries[key] for key in cat.sets[set_id].members}
     else:
         entries = activity_catalog(axis)
+        if axis == "pose":
+            hidden = inactive_poses()
+            entries = {k: e for k, e in entries.items() if k not in hidden}
     grouped: Dict[str, Dict[str, Any]] = {}
     for k, e in entries.items():
         grouped.setdefault(e.get("group") or "", {})[k] = e
@@ -230,7 +233,7 @@ def catalog_questions(axis: str, *, set_id: str = "") -> Tuple[Dict[str, Choice]
         budget = _option_budget(len(usable))
         first = {"group": Choice(
             instructions=_GROUP_INSTRUCTIONS,
-            options={g: _group_option(str(spec.get("label") or g), poses_in_group(g), budget)
+            options={g: _group_option(str(spec.get("label") or g), [k for k in poses_in_group(g) if k in grouped[g]], budget)
                      for g, spec in usable.items()})}
 
         def then(answers: Dict[str, Answer]) -> Optional[Dict[str, Choice]]:

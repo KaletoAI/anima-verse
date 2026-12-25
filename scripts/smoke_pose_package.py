@@ -23,6 +23,17 @@ stand in the open 1 m apart. "active" = the package is in the registry.
 [5] ROUTE. PUT duet "" removes the field, "other-pack" stores it although no such package is there (it may be
     installed later), "../x" and a non-string -> 400; a save without the field leaves it; POST and the approval of a
     candidate store it; the rows of GET /poses carry it ("" when not stored).
+[6] NOT REACHED BY OTHER WAYS. Place type "mat" (needs a place) whose only pose is ``stretching`` (package); the room
+    has one mat place and one furniture piece. The fake embedding gives the text "strike it" the vector of the alias
+    "posing" and of nothing else (every other alias is orthogonal: score 0, below any threshold).
+    Package not active: the place offer has no "Mat" row (a row without a pose says nothing) and the player's places
+    are the furniture alone (it has ``poses: []`` by design). The name resolves exactly, free text falls back to the
+    default. The decision's question: one group is left with poses (stand), so it asks the entries at once -> hug,
+    none, standing. A model that answers "posing" all the same is not followed. Nobody strikes it: the setter returns
+    False and writes nothing, SetActivity refuses by name (solo and pair), every shape of the player's click is a 400.
+    Active: the row "- Mat (free): stretching", the place with that pose, "strike it" -> posing, two groups to ask
+    ("Mat: stretching" beside stand), stand has duet, hug, none, posing, standing, and the setter writes posing.
+    Then the package goes: a pose already held keeps its key, its words may still change; after standing it is refused.
 """
 import json
 import os
@@ -196,6 +207,89 @@ def run(pc, tmp):
     rows = {r["key"]: r["requires_package"] for r in R.list_entries(axis="pose", _={}, set_id="")["entries"]}
     check("rows", (rows["waving"], rows["duet"]), (PACK, ""))
     registry.unregister_package(PACK)
+    # The route checks above wrote entries of their own: back to the fixture, plus the mat.
+    pc.replace_world_entries("pose", {
+        "posing": {"prompt": "posing", "animation": "idle", "group": "stand", "requires_package": PACK},
+        "stretching": {"prompt": "stretching", "animation": "idle", "group": "mat", "requires_package": PACK},
+        "hug": {"prompt": "hug", "animation": "hug", "group": "stand", "participants": 2, "places": 2},
+        "duet": {"prompt": "duet", "animation": "duet", "group": "stand", "participants": 2, "places": 2,
+                 "requires_package": PACK}})
+    shared = pc.catalog_path("pose")
+    document = json.loads(shared.read_text())
+    document["groups"]["mat"] = {"label": "Mat", "default": "stretching", "needs_place": True}
+    shared.write_text(json.dumps(document))
+    pc.reload_catalogs()
+    room = [{"id": "m1", "label": "Mat", "group": "mat", "capacity": 1, "slots": [[0.0, 0.0, 0.0]], "source": "marker"},
+            {"id": "p1", "label": "Sofa", "group": "stand", "capacity": 1, "slots": [[1.0, 0.0, 0.0]], "source": "prop"}]
+    with patch("app.core.places.room_places", return_value=room), \
+            patch("app.core.places.occupancy", return_value={}), \
+            patch("app.core.places.where", return_value=("loc1", "r1")), \
+            patch("app.core.prop_actions.prompt_block", return_value=""):
+        other_ways(pc, on)
+
+
+def other_ways(pc, on):
+    from app.core import decision, decision_points, places
+    from app.models.character import get_character_profile, set_pose_intent, set_pose_key_detail
+    from app.plugins import registry
+    from app.plugins.context import PluginContext
+    from app.routes import play
+    from plugins.set_pose.skill import SetPoseSkill
+    set_pose = SetPoseSkill({"enabled": True}, PluginContext("set_pose"))
+
+    def embed(text):
+        return [1.0, 0.0] if text in ("posing", "strike it") else [0.0, 1.0]
+
+    def mat_rows():
+        return [line for line in places.room_offer("A", "loc1", "r1").splitlines() if "Mat" in line]
+
+    def clickable():
+        return [(p["id"], [pose["key"] for pose in p["poses"]]) for p in play._play_places_sync()["places"]]
+
+    def resolved(text):
+        return pc.resolve_to_catalog(text, "pose", _embed=embed)
+
+    def held():
+        return get_character_profile("A").get("pose_key") or ""
+
+    def struck(**call):
+        return str(set_pose.execute(json.dumps({"agent_name": "A", **call})))
+
+    print("[6] not reached by other ways: package not active")
+    check("place offer", mat_rows(), [])
+    check("the player's places", clickable(), [("p1", [])])
+    check("exact name", resolved("posing"), ("posing", "exact"))
+    check("free text", resolved("strike it"), ("standing", "fallback"))
+    questions, then = decision_points.catalog_questions("pose")
+    check("question", (list(questions), sorted(questions["entry"].options) if "entry" in questions else [], then),
+          (["entry"], ["hug", "none", "standing"], None))
+    answer = decision.Decision(answers={"entry": decision.Answer("posing", None, 0.9, {})})
+    with patch("app.core.decision.is_active", return_value=True), patch("app.core.decision.decide", return_value=answer), \
+            patch("app.core.decision.record_outcome"), patch("app.core.decision.mark_taken"):
+        check("a model's answer", resolved("strike it"), ("standing", "fallback"))
+    check("setter", (set_pose_intent("A", "posing"), held()), (False, ""))
+    refusal = "Error: '{}' is not available in this world. Pick a pose key from the list."
+    check("SetActivity", struck(pose="posing", detail="for a photo"), refusal.format("posing"))
+    check("SetActivity, a pair", struck(pose="duet"), refusal.format("duet"))
+    check("the player's clicks", [status_of(play._play_set_activity_sync, body) for body in (
+        {"pose_key": "posing"}, {"activity": "Posing"}, {"place_id": "m1", "pose": "stretching"})], [400] * 3)
+    check("nothing written", held(), "")
+
+    print("[6] package active")
+    on()
+    check("place offer", mat_rows(), ["- Mat (free): stretching"])
+    check("the player's places", clickable(), [("m1", ["stretching"]), ("p1", [])])
+    check("free text", resolved("strike it"), ("posing", "embedding"))
+    questions, then = decision_points.catalog_questions("pose")
+    check("groups", (sorted(questions["group"].options), questions["group"].options["mat"]),
+          (["mat", "stand"], "Mat: stretching"))
+    check("entries of stand", sorted(then({"group": decision.Answer("stand", None, 0.9, {})})["entry"].options),
+          ["duet", "hug", "none", "posing", "standing"])
+    check("setter", (set_pose_intent("A", "posing"), held()), (True, "posing"))
+    registry.unregister_package(PACK)
+    check("held pose, new words", (set_pose_key_detail("A", "posing", "waving at the crowd"), held()), ("posing", "posing"))
+    set_pose_intent("A", "standing")
+    check("not again", (set_pose_intent("A", "posing"), held()), (False, "standing"))
 
 
 if __name__ == "__main__":

@@ -32,6 +32,10 @@ class SetPoseSkill(PluginSkill):
                         func=self.execute,
                         run_before=(pair_name,) if pair_name else ())
 
+    @staticmethod
+    def _not_available(key: str) -> ToolRefusal:
+        return ToolRefusal(f"'{key}' is not available in this world. Pick a pose key from the list.")
+
     def execute(self, raw_input: str) -> str:
         if not self.enabled:
             return f"{self.name} skill is disabled."
@@ -40,16 +44,15 @@ class SetPoseSkill(PluginSkill):
         if not character_name:
             return "Error: character_name missing."
         try:
+            from app.core.pose_catalog import PairPoseWithoutPartner, package_active, split_key_detail
             key = str(data.get("pose") or "").strip()
             detail = str(data.get("detail") or "").strip()
             if not key and not detail:
                 # Bare text ("standing: waiting" or simply "waiting"): the
                 # split decides what is key and what is detail.
-                from app.core.pose_catalog import split_key_detail
                 key, detail = split_key_detail(str(data.get("input") or ""))
             if not key and not detail:
                 return "Error: no pose given."
-            from app.core.pose_catalog import PairPoseWithoutPartner
             from app.models.character import set_pose_key_detail
             # A known key is written exactly with the detail as display text;
             # an unknown one goes through the resolver net.
@@ -57,6 +60,8 @@ class SetPoseSkill(PluginSkill):
                 written = set_pose_key_detail(character_name, key, detail,
                                               unknown="resolve")
             except PairPoseWithoutPartner as e:
+                if not package_active(str(e)):
+                    return self._not_available(str(e))
                 from app.core.hooks import get_provider
                 _verb = get_provider("pair_verb_name")
                 _name = _verb() if _verb else ""
@@ -69,11 +74,12 @@ class SetPoseSkill(PluginSkill):
                     f"pass a pose key from the list plus a short detail.",
                     correction_tools=(_name,) if _name else ())
             if not written:
+                wanted = split_key_detail(key)[0]
+                if wanted and not package_active(wanted):
+                    return self._not_available(wanted)
                 # A sitting/lying pose the room has no free place for is not
                 # struck in mid-air: the furniture that has it is taken.
                 from app.core import places
-                from app.core.pose_catalog import split_key_detail
-                wanted = split_key_detail(key)[0]
                 if wanted and places.seat_missing(character_name, wanted):
                     from app.core.prop_action_engine import take_furniture_for_pose
                     taken = take_furniture_for_pose(character_name, wanted)

@@ -5048,13 +5048,14 @@ def _play_set_activity_sync(body: Dict[str, Any]) -> Dict[str, Any]:
     a CLICKED catalog pose (the chat's action tree, ``GET /play/solo-poses``):
     400 unknown key, 409 ``pair_pose`` for a pose of more than one person,
     409 ``no_free_place`` when the setter wrote nothing for lack of a place;
-    otherwise the same setter the free text goes through. Validated before
+    otherwise the same setter the free text goes through. A pose of a package
+    that is not active is a 400 in every shape. Validated before
     anything is touched, so a refusal does not wake the avatar either.
     Answer ``{"ok", "activity", "place"}``.
     """
     from app.core import places
     from app.core.pose_catalog import (PairPoseWithoutPartner, get_catalog,
-                                       group_of)
+                                       group_of, package_active, split_key_detail)
     from app.models.character import (clear_pose_intent, get_character_profile,
                                       is_character_sleeping, set_is_sleeping,
                                       set_pose_intent, wake_from_offmap)
@@ -5063,6 +5064,9 @@ def _play_set_activity_sync(body: Dict[str, Any]) -> Dict[str, Any]:
     pose = str(body.get("pose") or "").strip().lower()
     activity = str(body.get("activity") or "").strip()
     pose_key = str(body.get("pose_key") or "").strip().lower()
+    wanted = pose if place_id else pose_key or split_key_detail(activity)[0]
+    if wanted and not package_active(wanted):
+        raise HTTPException(status_code=400, detail=f"'{wanted}' is not available in this world")
     if pose_key and not place_id:
         from app.core.pose_catalog import activity_catalog, pose_participants
         if pose_key not in activity_catalog():
@@ -5238,6 +5242,8 @@ def _play_places_sync() -> Dict[str, Any]:
         poses = ([] if p.get("source") == "prop" else
                  [k for k in poses_in_group(p["group"])
                   if catalog.get(k, {}).get("participants", 1) == 1 and package_active(k)])
+        if not poses and p.get("source") != "prop":
+            continue  # every pose of the group belongs to a package that is not active
         out.append({"id": p["id"], "label": p["label"], "group": p["group"],
                     "capacity": p["capacity"], "free": len(free), "free_slots": free,
                     "poses": [{"key": k, "label": k} for k in poses]})
