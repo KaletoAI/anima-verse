@@ -39,7 +39,7 @@ export function refusalText(refusal: StoredRefusal | undefined, reason: string, 
     case 'running': return t('A run works on it now — delete it after the run.')
     case 'current': return t('The figure stands on it now — take off what is worn in the body, then delete it.')
     case 'needed': return t('An outfit would be built on it now ({reason}).').replace('{reason}', t(reason))
-    case 'head_base': return t('Wearing that hairstyle again uses it; a cleanup you start removes it.')
+    case 'head_base': return t('Wearing that hairstyle again uses it. It is removed when the improvement “Clean up orphaned derived files” runs (a standing one runs by itself) or when the character no longer has that hairstyle.')
     default: return ''
   }
 }

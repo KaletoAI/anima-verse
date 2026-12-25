@@ -7941,7 +7941,7 @@
     "Save or discard your edits first": "Speichere oder verwirf zuerst deine Änderungen",
     "Kept in the library": "In der Bibliothek behalten",
     "Plain body of another owned hairstyle": "Grundkörper einer anderen eigenen Frisur",
-    "Wearing that hairstyle again uses it; a cleanup you start removes it.": "Beim erneuten Tragen dieser Frisur wird er verwendet; eine von dir gestartete Bereinigung entfernt ihn.",
+    "Wearing that hairstyle again uses it. It is removed when the improvement “Clean up orphaned derived files” runs (a standing one runs by itself) or when the character no longer has that hairstyle.": "Beim erneuten Tragen dieser Frisur wird er verwendet. Er wird gelöscht, wenn die Verbesserung „Clean up orphaned derived files“ läuft (eine dauerhafte läuft von selbst) oder der Character diese Frisur nicht mehr hat.",
     "Stored": "Gespeichert",
     "Not worn — its plain body is stored: wearing it costs no hub job.": "Nicht getragen — ihr Grundkörper ist gespeichert: Anziehen kostet keinen Hub-Job.",
     "Solid mesh — underside used as sole": "Massives Mesh — Unterseite als Sohle verwendet",

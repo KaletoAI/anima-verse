@@ -1181,7 +1181,8 @@ SHAPE_CURRENT = "Not deleted: the figure stands on this body shape now — it is
 #: ``delete_stored`` (409): a head plain-body set of another owned hairstyle (decision E2, 2026-11-28).
 HEAD_BASE_KEPT = (
     "Not deleted: this is the plain body of another owned hairstyle — "
-    "wearing that hairstyle again uses it; a cleanup you start removes it."
+    "wearing that hairstyle again uses it. It is removed when the improvement “Clean up orphaned derived files” runs "
+    "(a standing one runs by itself) or when the character no longer has that hairstyle."
 )
 #: ``stored`` reason of a stored plain-body set for another owned hairstyle's head (decision E2).
 HEAD_BASE_REASON = "Plain body of another owned hairstyle"
@@ -1276,8 +1277,8 @@ def stored(character_name: str) -> List[Dict[str, Any]]:
     nothing is deleted automatically (Ruling 5a); when the worn figure cannot
     be resolved, only an unreachable shape is. A texture body is deletable when
     no root reaches it and no run works on it. A head plain-body set is never
-    deletable per entry (``refusal: "head_base"`` — a cleanup a person starts
-    removes it). The current ones first, then newest first. Read-only; only the
+    deletable per entry (``refusal: "head_base"`` — the improvement
+    ``artefact_cleanup`` removes it). The current ones first, then newest first. Read-only; only the
     current plain body (a base) is not listed."""
     from datetime import datetime, timezone
     from app.core import artefact_graph, outfit_bodies
