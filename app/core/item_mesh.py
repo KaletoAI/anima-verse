@@ -834,17 +834,21 @@ def _record_auto_failure(item_id: str, error_msg: str) -> None:
         logger.debug("Item mesh %s: failed to record auto_error: %s", item_id, exc)
 
 
-def _mark_image_step(item_id: str, running: bool) -> None:
+def _mark_image_step(item_id: str, running: bool) -> bool:
     """The mesh record while its missing item image is rendered: "running" with ``step`` "image" — the tab says so and a
-    restart takes it up again. Off: a mark nobody replaced goes."""
+    restart takes it up again. False, with nothing written, when a mesh job of the item started meanwhile. Off: a mark nobody
+    replaced goes."""
     glb_path, meta_path = mesh_paths(item_id)
     with write_gate.writing(), _START_LOCK:
         before = _read_meta(meta_path)
+        if running and before.get("status") == "running":
+            return False
         record = {k: v for k, v in before.items() if k not in ("error", "auto_error", "auto_failed_at", "step")}
         if running:
             _write_meta(meta_path, {**record, "status": "running", "step": "image", "started_at": utc_now_iso()})
         elif before.get("step") == "image" and get_item(item_id):
             _write_meta(meta_path, {**record, "status": "done" if glb_path.is_file() else "none"})
+    return True
 
 
 def _auto_assets_worker(item_id: str) -> None:
@@ -939,7 +943,10 @@ def ensure_world_assets(item_id: str) -> str:
             name=f"item-assets-{iid[:8]}",
         )
         try:
-            _mark_image_step(iid, True)
+            if not _mark_image_step(iid, True):
+                with _AUTO_LOCK:
+                    _AUTO_IN_FLIGHT.discard(iid)
+                return "running"
             worker.start()
         except BaseException:
             with _AUTO_LOCK:

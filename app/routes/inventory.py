@@ -41,6 +41,11 @@ def list_items_route(include_shared: int = Query(0, description="Include shared 
     return {"items": [_as_editor(i, part=True) if is_part(i) else _as_editor(i) for i in items]}
 
 
+def _not_saved(lang: str) -> HTTPException:
+    from app.core.i18n import t
+    return HTTPException(status_code=500, detail=t("The item could not be saved — see the server log.", lang))
+
+
 def _as_editor(item: Dict[str, Any], **marks: Any) -> Dict[str, Any]:
     """An item as the item routes answer it: with the ``revision`` its next save names."""
     from app.models.inventory import item_revision
@@ -255,6 +260,7 @@ async def create_item_route(request: Request, lang: str = "en") -> Dict[str, Any
 
 def _create_item_route_sync(body: Any, lang: str = "en") -> Dict[str, Any]:
     """The blocking body of ``create_item_route`` — runs in the threadpool."""
+    from app.models.inventory import ItemNotSaved
     _refuse_hairstyle(body, lang)
     user_id = body.get("user_id", "")
     name = body.get("name", "").strip()
@@ -298,8 +304,14 @@ def _create_item_route_sync(body: Any, lang: str = "en") -> Dict[str, Any]:
         "tracks_character", "prompt_fragment_back",
     ) if k in body}
     if _extras:
-        item = update_item(item["id"], _extras) or item
-    return {"ok": True, "item": _as_editor(get_item(item["id"]) or item)}
+        try:
+            update_item(item["id"], _extras)
+        except ItemNotSaved:
+            raise _not_saved(lang)
+    stored = get_item(item["id"])
+    if not stored:
+        raise _not_saved(lang)
+    return {"ok": True, "item": _as_editor(stored)}
 
 
 @router.post("/items/suggest-back-text")
@@ -336,7 +348,7 @@ async def update_item_route(item_id: str, request: Request, lang: str = "en") ->
 def _update_item_route_sync(item_id: str, body: Any, lang: str = "en") -> Dict[str, Any]:
     """The blocking body of ``update_item_route`` — runs in the threadpool."""
     from app.core.i18n import t
-    from app.models.inventory import StaleItem
+    from app.models.inventory import ItemNotSaved, StaleItem
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="Body must be a JSON object")
     # Keep the old prompt_fragment: invalidate variants only when this value
@@ -357,6 +369,8 @@ def _update_item_route_sync(item_id: str, body: Any, lang: str = "en") -> Dict[s
     except StaleItem:
         raise HTTPException(status_code=409, detail={"code": "stale", "message": t(
             "This item was changed elsewhere since you opened it. Reload it to continue; your edits here are lost.", lang)})
+    except ItemNotSaved:
+        raise _not_saved(lang)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if not updated:
@@ -378,12 +392,14 @@ def patch_outfit_piece_route(item_id: str, body: Any = Body(...), lang: str = "e
     """The item settings of a garment (Wardrobe row, piece dialog, template dialog): changes only the keys sent inside
     ``outfit_piece`` (``inventory.patch_outfit_piece``), for every wearer, and runs nothing. 400 for a key or value it does
     not know, with nothing stored."""
-    from app.models.inventory import NoSuchItem, patch_outfit_piece
+    from app.models.inventory import ItemNotSaved, NoSuchItem, patch_outfit_piece
     _refuse_hairstyle(get_item(item_id), lang)
     try:
         return {"ok": True, "item": _as_editor(patch_outfit_piece(item_id, body))}
     except NoSuchItem:
         raise HTTPException(status_code=404, detail="Item not found")
+    except ItemNotSaved:
+        raise _not_saved(lang)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

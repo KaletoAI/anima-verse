@@ -279,7 +279,8 @@ export function FootwearSteps({ info, limits, busy, unsaved = false, feedback, o
   info: FootwearInfo
   limits: GarmentLimits
   busy: boolean
-  /** The fit settings are edited: every run ends in the fit, which reads the saved ones, so the run buttons rest. */
+  /** The fit settings are edited: every run ends in the fit, which reads the saved ones, so the run buttons and
+   *  "Accept anyway" (it starts the next step) rest. */
   unsaved?: boolean
   feedback?: RunFeedback
   onRun: (body: GarmentRunBody, slot?: string) => void
@@ -411,7 +412,7 @@ export function FootwearSteps({ info, limits, busy, unsaved = false, feedback, o
         <AttemptThumbs attempts={emptyAttempts} label={label('empty')} chips={EMPTY_CHIPS} limits={limits.empty}
           view="side" />
         <StepAcceptAnyway character={character} itemId={itemId || info.item_id} step="empty" label={label('empty')}
-          s={empty} busy={busy} onRun={onRun} onChanged={onChanged} />
+          s={empty} busy={busy || unsaved} onRun={onRun} onChanged={onChanged} />
       </div>
     </>, 'empty')
 
@@ -487,7 +488,7 @@ export function FootwearSteps({ info, limits, busy, unsaved = false, feedback, o
         <MeshJobFetch url={meshBlocked ? null : meshFetchUrl} disabled={busy} onDone={() => onMeshFetched?.()} />
       </div>
       <StepAcceptAnyway character={character} itemId={itemId || info.item_id} step="mesh" label={label('mesh')}
-        s={mesh} busy={busy} onRun={onRun} onChanged={onChanged} />
+        s={mesh} busy={busy || unsaved} onRun={onRun} onChanged={onChanged} />
       {insoleRefused ? (
         <span style={WARN_STYLE} data-footwear-mesh-refused-by="insole">
           {t('This mesh passed its own checks, but the Insole step refused it — no fit can be made from it. Regenerate the mesh (1 mesh job), or accept the insole anyway.')}
@@ -580,7 +581,7 @@ export function FootwearSteps({ info, limits, busy, unsaved = false, feedback, o
       ) : null}
       {refusal ? <span style={ERROR_STYLE}>{t(refusal)}</span> : null}
       <StepAcceptAnyway character={character} itemId={itemId || info.item_id} step="insole" label={label('insole')}
-        s={insoleStep} busy={busy} onRun={onRun} onChanged={onChanged} />
+        s={insoleStep} busy={busy || unsaved} onRun={onRun} onChanged={onChanged} />
       <span>{t('Local, no hub job')}</span>
     </div>, 'insole')
 

@@ -339,6 +339,7 @@ export function WardrobeTab({ character, onOpenFigure }: {
   const [openGarment, setOpenGarment] = useState('')
   /** The rows' edited item settings. */
   const rows = useUnsavedScope()
+  const editedRows = useRef<Record<string, boolean>>({})
   const closeGarment = useCallback(() => setOpenGarment(''), [])
   // Rows whose mode was changed here: item id -> a counter the wearers line reloads on.
   const [modeChanged, setModeChanged] = useState<Record<string, number>>({})
@@ -540,7 +541,8 @@ export function WardrobeTab({ character, onOpenFigure }: {
                 <button disabled={busy} title={t('Remove from inventory')} style={{ ...btn(), borderColor: 'rgba(224,86,86,0.4)' }}
                   onClick={() => ask({ title: t('Remove from inventory'), confirmLabel: t('Remove'), run: () => removeItem(it.item_id),
                     message: t('“{name}” leaves the inventory of {character}. The item itself stays in the item library.')
-                      .replace('{name}', it.name).replace('{character}', character) })}>✕</button>
+                      .replace('{name}', it.name).replace('{character}', character)
+                      + (editedRows.current[it.item_id] ? ` ${t('Its unsaved settings here are lost.')}` : '') })}>✕</button>
               </div>
               {garments ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingLeft: 50, minWidth: 0,
@@ -550,6 +552,7 @@ export function WardrobeTab({ character, onOpenFigure }: {
                     material={garments.pipeline && isOwnMeshMode(garments.modes?.[it.item_id])
                       ? garments.materials?.[it.item_id] : null}
                     closable={!!garments.closable?.[it.item_id]} namesState={!!garments.names_state?.[it.item_id]}
+                    onDirty={(edited) => { editedRows.current[it.item_id] = edited }}
                     onSaved={(modeSaved) => {
                       if (modeSaved) setModeChanged((prev) => ({ ...prev, [it.item_id]: (prev[it.item_id] || 0) + 1 }))
                       void load()

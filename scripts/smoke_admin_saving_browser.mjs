@@ -37,11 +37,12 @@
  *             (/model3d/options with both), stored
  *   hairstyle text and mode edited -> 0 writes; Save -> 1 write (/hair/settings with both), stored
  *   outfit    hairstyle of the saved outfit chosen -> 0 writes, Apply rests; another outfit asks; Save -> 1 write, stored
- *   piece     "Can be worn open" (on for an outer piece) taken off and the material of a held coat -> 0 writes; a filter asks; Save -> 1 write (/outfit-piece with
+ *   piece     "Can be worn open" (on for an outer piece) taken off and the material of a held coat -> 0 writes; a filter asks, "Remove from inventory" names the edits; Save -> 1 write (/outfit-piece with
  *             exactly both), stored, the slots as before
  *   garment   left sleeve, trunk, depth in the coat's dialog -> 0 writes, Run all rests, closing asks; Save -> 1 write (/fit-settings
  *             with exactly the three), stored
- *   item      name on Details, placeable and size on Mesh -> 0 writes, one Save -> 1 write (the item with all three), nothing made
+ *   item      name on Details, placeable and size on Mesh -> 0 writes, one Save -> 1 write (the item with all three), nothing made; changed
+ *             elsewhere, the next Save is refused and Discard shows the item as it is stored now
  * Run on 2026-12-25 against the bundle and pages before the rule (d2ceaea6e): every case fails, all but late and frame
  * at their first count of writes; piece, garment and item against 0f2e92f09: all three fail. room, building, roommodel, boundary and describe against the bundle of
  * 7969d0eaf: all five fail. Those of 187ef4583 fail late, models (gamma), lora (the scan) and frame.
@@ -475,6 +476,9 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await page.getByText('All slots', { exact: true }).locator('xpath=following::button[1]').click()
     await asksAndStay()
     assert.equal(await open.isChecked(), false)
+    await page.getByTitle('Remove from inventory').click()
+    await page.getByText('Its unsaved settings here are lost.').waitFor()
+    await page.getByRole('button', { name: 'Cancel' }).last().click()
     await saveButton().and(page.locator(':enabled')).click()
     await settle()
     assert.deepEqual(writes, [['/inventory/items/' + ready.coat + '/outfit-piece', { closable: false, material: 'leather' }]])
@@ -524,6 +528,17 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     const item = (await json('/inventory/items')).items.find(i => i.id === ready.coat)
     assert.deepEqual([item.name, item.world_placeable, item.world_size_m, item.image || ''], ['Long coat', true, 0.6, ''])
     assert.equal(await page.getByRole('button', { name: 'Make image and mesh' }).isEnabled(), true)
+    // Changed elsewhere meanwhile: the Save is refused, Discard shows the stored item.
+    await page.request.patch(base + '/inventory/items/' + ready.coat + '/outfit-piece', { data: { material: 'denim' } })
+    await page.request.put(base + '/inventory/items/' + ready.coat, { data: { name: 'Winter coat',
+      base_revision: (await json('/inventory/items')).items.find(i => i.id === ready.coat).revision } })
+    await page.getByPlaceholder('0.25').fill('0.7')
+    await saveButton().first().click()
+    await page.getByText('This item was changed elsewhere').waitFor()
+    await page.getByRole('button', { name: 'Discard changes' }).first().click()
+    await page.locator('[role=dialog]').getByRole('button', { name: 'Discard', exact: true }).click()
+    await page.locator('.ga-items-toolbar-row').getByText('Winter coat').waitFor()
+    assert.deepEqual([await page.getByPlaceholder('0.25').inputValue(), await page.getByText('This item was changed elsewhere').count()], ['0.6', 0])
   })
 
   await run('engine', async () => {

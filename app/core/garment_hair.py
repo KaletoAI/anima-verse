@@ -388,6 +388,14 @@ def _with_settings(item: Dict[str, Any], values: Dict[str, Any]) -> Dict[str, An
     return {key: value for key, value in garment.items() if key not in values or value not in (None, "", {})}
 
 
+def _stored(item_id: str, updates: Dict[str, Any]) -> bool:
+    from app.models import inventory
+    try:
+        return inventory.update_item(item_id, updates) is not None
+    except inventory.ItemNotSaved:
+        return False
+
+
 def set_hairstyle_settings(character_name: str, item_id: str, values: Dict[str, Any]) -> bool:
     """Store settings of one hairstyle (``SETTING_KEYS``; ``""`` / None =
     automatic, the key is dropped) in ONE read-modify-write of the item under
@@ -402,7 +410,7 @@ def set_hairstyle_settings(character_name: str, item_id: str, values: Dict[str, 
         garment = _with_settings(item, values)
         if garment == (item.get("garment") or {}):
             return True
-        return inventory.update_item(item["id"], {"garment": garment}) is not None
+        return _stored(item["id"], {"garment": garment})
 
 
 def save_hairstyle(character_name: str, item_id: str, changes: Dict[str, Any]) -> bool:
@@ -461,7 +469,7 @@ def save_hairstyle(character_name: str, item_id: str, changes: Dict[str, Any]) -
                 updates["name"] = hairstyle_name(text)
         if garment == (item.get("garment") or {}):
             return True
-        return inventory.update_item(item["id"], updates) is not None
+        return _stored(item["id"], updates)
 
 
 def _checked_mode(mode: str) -> str:

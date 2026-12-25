@@ -28,7 +28,7 @@ def convert_record(record: Dict[str, Any]) -> Dict[str, Any] | None:
 def migrate_fit_scale_once() -> Dict[str, Any]:
     """Convert every unmarked top / dress / jacket template record (world and shared items); returns
     ``{"converted": [item ids], "failed": [item ids]}``."""
-    from app.models.inventory import list_items, outfit_piece_lock, get_item, update_item
+    from app.models.inventory import ItemNotSaved, list_items, outfit_piece_lock, get_item, update_item
     out: Dict[str, Any] = {"converted": [], "failed": []}
     for item in list_items(strict=True):
         if item.get("category") != "outfit_piece":
@@ -44,7 +44,11 @@ def migrate_fit_scale_once() -> Dict[str, Any]:
             if new is None:
                 continue
             piece["template"] = new
-            if update_item(item_id, {"outfit_piece": piece}) is None:
+            try:
+                saved = update_item(item_id, {"outfit_piece": piece})
+            except ItemNotSaved:
+                saved = None
+            if saved is None:
                 out["failed"].append(item_id)
                 continue
             out["converted"].append(item_id)

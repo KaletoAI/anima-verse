@@ -1062,6 +1062,10 @@ class NoSuchItem(LookupError):
     """There is no item with this id."""
 
 
+class ItemNotSaved(RuntimeError):
+    """The write of an item failed; the stored item is as before."""
+
+
 def _choices_by_view(key: str, value: Any, views, choices) -> Dict[str, str]:
     if (not isinstance(value, dict) or not value
             or any(view not in views or choice not in choices for view, choice in value.items())):
@@ -1104,7 +1108,8 @@ def patch_outfit_piece(item_id: str, changes: Dict[str, Any]) -> Dict[str, Any]:
     """Change exactly the keys of ``changes`` inside the item's ``outfit_piece``, in one step under its lock (the piece is
     shared by every wearer); everything else stays as stored. Runs nothing. Keys: ``mesh_mode`` (None = the default),
     ``material``, ``closable``, ``ghost_text``, and per view ``piece_views`` / ``cutout_openings``, where a view that is not
-    named stays; "auto" drops a choice. The stored item. NoSuchItem, or ValueError with nothing stored."""
+    named stays; "auto" drops a choice. The stored item. NoSuchItem, ItemNotSaved or
+    ValueError, each with nothing stored."""
     if not isinstance(changes, dict) or not changes:
         raise ValueError("Name at least one setting of the outfit piece")
     with outfit_piece_lock(item_id):
@@ -1127,7 +1132,7 @@ def update_item(item_id: str,
     """Update a world or shared item; callers must be admin-only.
 
     ``base_revision`` (an editor that was open for a while): StaleItem when the stored item has another one by now;
-    looked at under the lock of the write. ``make_assets``: as in ``add_item``, when the item becomes placeable.
+    looked at under the lock of the write. ItemNotSaved when the write failed; then no follow-up ran. ``make_assets``: as in ``add_item``, when the item becomes placeable.
 
     Changing a field that reaches the image prompt invalidates the cached
     renders of every combination this item is part of (see
@@ -1293,7 +1298,11 @@ def update_item(item_id: str,
                     _detail_before = _exposed_detail_of(item)
                     _placeable_before = bool(item.get("world_placeable", False))
                     shared[idx] = _apply_updates(item)
-                    _save_shared_items(shared)
+                    try:
+                        _save_shared_items(shared)
+                    except OSError as e:
+                        _invalidate_shared_items_cache()  # the cached entry was changed in place
+                        raise ItemNotSaved(item_id) from e
                     logger.info("Shared item updated: %s", item_id)
                     found = {**shared[idx], "_shared": True}
                     break
@@ -1307,7 +1316,8 @@ def update_item(item_id: str,
                     _detail_before = _exposed_detail_of(item)
                     _placeable_before = bool(item.get("world_placeable", False))
                     _apply_updates(item)
-                    _save_items([item])
+                    if not _save_items([item]):
+                        raise ItemNotSaved(item_id)
                     logger.info("Item updated: %s", item_id)
                     found = item
                     break

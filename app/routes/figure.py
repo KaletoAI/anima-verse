@@ -556,7 +556,7 @@ def _part_options() -> List[Dict[str, Any]]:
 def put_accessory(character_name: str, item_id: str, body: AccessoryRequest,
                   _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     from app.core import accessory_spec
-    from app.models.inventory import get_item, outfit_piece_lock, update_item
+    from app.models.inventory import ItemNotSaved, get_item, outfit_piece_lock, update_item
     _template_item(character_name, item_id)
     try:
         spec = accessory_spec.normalize(body.jewellery)
@@ -569,6 +569,8 @@ def put_accessory(character_name: str, item_id: str, body: AccessoryRequest,
             saved = update_item(item_id, {"outfit_piece": piece})
         except ValueError as e:     # a link to a missing item or to an item that is no part (design G)
             raise HTTPException(status_code=400, detail=str(e))
+        except ItemNotSaved:
+            saved = None
         if saved is None:
             raise HTTPException(status_code=500, detail="The item could not be saved")
     return {"item_id": item_id, "jewellery": spec}
@@ -586,7 +588,7 @@ def switch_piece_mode(character_name: str, item_id: str, body: ModeSwitchRequest
     ``accessory`` with the buildable ``kind`` it is stored with; one locked read-modify-write of the piece, spends
     nothing. 400 for another mode or a kind this version does not build."""
     from app.core import accessory_spec, garment_set
-    from app.models.inventory import get_item, outfit_piece_lock, update_item
+    from app.models.inventory import ItemNotSaved, get_item, outfit_piece_lock, update_item
     _template_item(character_name, item_id)
     if body.mode not in (garment_set.IN_BODY, garment_set.ACCESSORY):
         raise HTTPException(status_code=400, detail="Only In body or Accessory")
@@ -598,7 +600,11 @@ def switch_piece_mode(character_name: str, item_id: str, body: ModeSwitchRequest
         if body.mode == garment_set.ACCESSORY:
             raw = piece.get("jewellery") if isinstance(piece.get("jewellery"), dict) else {}
             piece["jewellery"] = accessory_spec.normalize({**raw, "kind": body.kind})
-        if update_item(item_id, {"outfit_piece": piece}) is None:
+        try:
+            saved = update_item(item_id, {"outfit_piece": piece})
+        except ItemNotSaved:
+            saved = None
+        if saved is None:
             raise HTTPException(status_code=500, detail="The item could not be saved")
     return {"item_id": item_id, "mode": body.mode, "jewellery": piece.get("jewellery")}
 

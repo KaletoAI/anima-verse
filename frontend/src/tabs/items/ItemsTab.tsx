@@ -289,9 +289,12 @@ export function ItemsTab() {
     if (saved.world_placeable && !before?.world_placeable) {
       const mesh = await apiGet<{ version?: string }>(`/inventory/items/${encodeURIComponent(saved.id)}/mesh/status`)
         .catch(() => null)
-      if (mesh && !mesh.version) return t('Item saved · it has no 3D mesh yet: “Make image and mesh” on the Mesh tab')
+      if (mesh && !mesh.version) {
+        return saved.isNew ? t('Item created · it has no 3D mesh yet: “Make image and mesh” on the Mesh tab')
+          : t('Item saved · it has no 3D mesh yet: “Make image and mesh” on the Mesh tab')
+      }
     }
-    return t('Item saved')
+    return saved.isNew ? t('Item created') : t('Item saved')
   }, [t])
 
   const save = useCallback(async () => {
@@ -311,7 +314,7 @@ export function ItemsTab() {
       if (draft.isNew) {
         const r = await apiPost<{ item?: Item }>('/inventory/items', body)
         saved = r.item
-        toast(t('Item created'))
+        toast(await savedText({ ...draft, id: saved?.id || draft.id }, undefined))
       } else {
         const r = await apiPut<{ item?: Item }>(`/inventory/items/${encodeURIComponent(draft.id)}`, body)
         saved = r.item
@@ -641,6 +644,11 @@ export function ItemsTab() {
             saving={saving}
             saveKind={draft.isNew ? 'create' : undefined}
             onDiscard={draft.isNew ? undefined : () => {
+              // Refused as stale: the list still holds the old item.
+              if (stale) {
+                void reloadOpen()
+                return
+              }
               const it = items.find((x) => x.id === draft.id)
               if (it) loadDraft(itemToDraft(it))
             }}

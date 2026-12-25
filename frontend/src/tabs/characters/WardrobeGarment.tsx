@@ -64,7 +64,7 @@
  * a refused fit.
  */
 import { cpuProgressText } from '../../lib/cpuProgress'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ConfirmDialog } from '@anima/player-ui'
@@ -268,7 +268,7 @@ export function PieceStatusChip({ status, name }: { status: PieceStatus; name: s
  *  files are stored waits for the confirmation (Ruling A63, `switchOffWarning`): Cancel keeps the draft, "Switch anyway"
  *  saves it. `onSaved` says whether the mode was among it (the row then shows its wearers line). */
 export function PieceItemSettings({ itemId, mode, material = null, closable, slots, namesState = false, pipeline, disabled,
-  onSaved }: {
+  onSaved, onDirty }: {
   itemId: string
   mode: MeshMode
   /** null: no own mesh, or the character is off the figure pipeline — no material select. */
@@ -280,6 +280,8 @@ export function PieceItemSettings({ itemId, mode, material = null, closable, slo
   pipeline: boolean
   disabled?: boolean
   onSaved: (modeSaved: boolean) => void
+  /** Whether the row holds unsaved edits. */
+  onDirty?: (dirty: boolean) => void
 }) {
   const { t } = useI18n()
   const choice = material?.choice
@@ -292,6 +294,12 @@ export function PieceItemSettings({ itemId, mode, material = null, closable, slo
       return { message: [t('Saved for every wearer'), due].filter(Boolean).join(' · ') }
     },
   })
+  const onDirtyRef = useRef(onDirty)
+  onDirtyRef.current = onDirty
+  useEffect(() => {
+    onDirtyRef.current?.(dirty)
+    return () => onDirtyRef.current?.(false)
+  }, [dirty])
   const [checking, setChecking] = useState(false)
   /** The open confirmation (Ruling A63): what the switch hands to the cleanup. */
   const [ask, setAsk] = useState<{ title: string; message: string } | null>(null)
