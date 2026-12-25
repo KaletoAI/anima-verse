@@ -18,6 +18,9 @@
  *   d2ceaea6e  before the change: every one of the 56 dialogs of the review had its frame. Files with a frame of their own:
  *              at least 50; ImportExport and ExpressionsTab only as an inline overlay (that is why it is looked for)
  *   now        0 besides ALLOWED
+ * And of every dialog: with `busy` its Cancel and Close rest too, or a way out opens while the request is on its way
+ * (36404c6f7: five did not).
+ * The order of what covers the page, from below: help panel < dialog < question < message; picture viewer < message.
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -116,6 +119,31 @@ for (const [file, kinds] of Object.entries(ALLOWED)) {
   if (kinds.cover && now[file]) {
     const there = covers(readFileSync(join(ROOT, file), 'utf8')).join(', ')
     if (there !== kinds.cover) problems.push(`${file}: covers the page: ${there}; allowed: ${kinds.cover}`)
+  }
+}
+/** The Cancel / Close buttons of a dialog with `busy` that do not rest. */
+const awake = (file, text) => [...code(text).matchAll(/<Modal\b[^]*?<\/Modal>/g)].map(([dialog]) => dialog)
+  .filter((dialog) => /\bbusy=/.test(dialog.slice(0, dialog.indexOf('footer=') + 1 || undefined)))
+  .flatMap((dialog) => dialog.match(/<button\b(?:(?!<\/button>)[^])*?t\('(?:Cancel|Close)'\)[^]*?<\/button>/g) || [])
+  .filter((button) => !/disabled=/.test(button)).map(() => `${file}: Cancel or Close works while the dialog is busy`)
+const AWAKE = ['frontend/src/tabs/quests/GenerateDialog.tsx', 'frontend/src/tabs/quests/StartRunDialog.tsx', 'frontend/src/tabs/quests/QuestImportDialog.tsx',
+  'frontend/src/tabs/improvements/NewImprovementDialog.tsx', 'frontend/src/tabs/props/PictureVariantDialog.tsx']
+const tsx = (files) => files.filter((f) => SCOPE.test(f) && f.endsWith('.tsx'))
+assert.deepEqual(tsx(git('ls-tree', '-r', '--name-only', '36404c6f7').trim().split('\n'))
+  .flatMap((f) => awake(f, git('show', '36404c6f7:' + f))).map((p) => p.split(':')[0]).sort(), [...AWAKE].sort())
+problems.push(...tsx(['frontend/src', 'hud/src', 'packages/player-ui/src'].flatMap(walk)).flatMap((f) => awake(f, readFileSync(join(ROOT, f), 'utf8'))))
+
+const layer = (file, what) => {
+  const text = readFileSync(join(ROOT, file), 'utf8')
+  const rule = what.startsWith('.') ? new RegExp('^' + what.replace('.', '\\.') + ' \\{[^}]*z-index: (\\d+)', 'm') : /zIndex: (\d+)/
+  return Number(rule.exec(text)?.[1])
+}
+const viewer = layer('packages/player-ui/src/Lightbox.css', '.lb-overlay')
+for (const [page, css, below] of [['Game-Admin', 'frontend/src/styles/game-admin.css', Math.max(...['Shell', 'Dock'].map((n) => layer(`frontend/src/help/SidePanel${n}.tsx`, 'inline')))],
+  ['HUD', 'hud/src/hud/hud.css', 20]]) {
+  const [dialog, question, message] = ['.ga-modal-backdrop', '.ga-confirm-backdrop', '.ga-toasts'].map((what) => layer(css, what))
+  if (!(below < dialog && dialog < question && question < message && viewer < message)) {
+    problems.push(`${page}: order of the layers: below ${below}, dialog ${dialog}, question ${question}, viewer ${viewer}, message ${message}`)
   }
 }
 if (problems.length) {

@@ -71,9 +71,10 @@ print("READY " + json.dumps(ready))
     browser = await chromium.launch({ executablePath: chrome })
     const page = await (await browser.newContext({ viewport: { width: 1500, height: 950 }, locale: 'en-US' })).newPage()
     if (process.env.BUNDLE) {
+      // On the context: a check may take back all routes of its page.
       const built = path => ({ path: join(process.env.BUNDLE, path) })
-      await page.route(url => url.pathname === '/game-admin', route => route.fulfill(built('index.html')))
-      await page.route(url => url.pathname.startsWith('/static/game_admin/'), route => route.fulfill(built(new URL(route.request().url()).pathname.slice('/static/game_admin/'.length))))
+      await page.context().route(url => url.pathname === '/game-admin', route => route.fulfill(built('index.html')))
+      await page.context().route(url => url.pathname.startsWith('/static/game_admin/'), route => route.fulfill(built(new URL(route.request().url()).pathname.slice('/static/game_admin/'.length))))
     }
     const errors = []
     page.on('pageerror', e => errors.push(String(e)))

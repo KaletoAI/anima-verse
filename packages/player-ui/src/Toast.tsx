@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useI18n } from './I18nProvider'
 import { NOTE_MS, addToast, visibleToasts, type ToastEntry, type ToastKind } from './toastStack'
 
@@ -12,6 +13,7 @@ const ToastContext = createContext<ToastValue | null>(null)
  * The messages at the edge of the screen. They stack; a note or a success goes by itself. An error stays until it is
  * closed (it often carries the reason of a refusal, which must be readable and copyable), unless the host gives it a
  * time with `errorMs`: over a running game nobody comes to close it. Rules: `toastStack.ts`.
+ * They stand in document.body, above every dialog and picture view: a failure behind an open one must be seen.
  */
 export function ToastProvider({ children, errorMs }: {
   children: ReactNode
@@ -38,7 +40,7 @@ export function ToastProvider({ children, errorMs }: {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      {shown.length ? (
+      {shown.length ? createPortal(
         <div className="ga-toasts">
           {waiting ? (
             <div className="ga-toast">
@@ -56,7 +58,8 @@ export function ToastProvider({ children, errorMs }: {
               ) : null}
             </div>
           ))}
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </ToastContext.Provider>
   )

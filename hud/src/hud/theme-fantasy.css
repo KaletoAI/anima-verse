@@ -30,9 +30,10 @@
  * (panels.css, the inline var() in the panel components, hud.css) — the theme
  * must cover that set completely or a stray /play colour shows through. The
  * --hud-* tokens below are this file's own and nothing outside it reads them.
- * Both blocks are also set on the picker backdrop, which portals out of #hud. */
+ * Both blocks are also set on what portals out of #hud: the dialogs and the messages. */
 #hud,
 #hud-title,
+#hud ~ .ga-toasts,
 #hud ~ .ga-modal-backdrop {
   /* Native widgets (a select's option list above all) follow the dark theme. */
   color-scheme: dark;
@@ -524,7 +525,7 @@
   letter-spacing: 0.09em;
   opacity: 1;
 }
-#hud .ga-toast {
+#hud ~ .ga-toasts .ga-toast {
   background: var(--hud-vellum);
   border-color: rgba(242, 205, 110, 0.42);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);

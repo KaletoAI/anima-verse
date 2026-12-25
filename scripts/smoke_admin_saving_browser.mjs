@@ -61,7 +61,10 @@
  *             /admin/settings#_agent_loop with that page in the frame, also after a reload; the log opened at one turn (as the Agent loop does) keeps its query; "Back to Game-Admin" leads back
  *   dialog    New character from the list: the focus stands in Name, 12 x Tab never leaves the dialog. Clean: Escape closes it and the
  *             focus is on the button again. A name typed: Escape, the × and a click beside it each ask and take nothing; Escape
- *             on the question closes the question alone; Discard closes both. 0 writes. The page behind does not scroll
+ *             on the question closes the question alone; Discard closes both. 0 writes. The page behind does not scroll.
+ *             The name refused by the server (answered here): the message lies over the open dialog, its x can be clicked. With the
+ *             help panel open the dialog lies over the panel. Generate with LLM (Quests, answered here) while the request runs:
+ *             Cancel rests, Escape asks nothing; answered, the dialog closes, and opened again it is empty and nothing asks
  *   preset    choosing -> 0 writes; "Apply preset now" -> 1 write
  *   face      skin colour correction 40 %, then the source "Front view" -> 0 writes and the slider still says 40 (the source was
  *             stored at once before, and its reload put the slider back); another part of the tab asks; Save -> 1 write
@@ -1265,6 +1268,47 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await question.getByRole('button', { name: 'Discard' }).click()
     await box.waitFor({ state: 'detached' })
     assert.deepEqual([writes, await page.evaluate(() => getComputedStyle(document.body).overflow)], [[], 'visible'])
+
+    const onTop = target => target.evaluate(node => {
+      const r = node.getBoundingClientRect()
+      return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    })
+    await page.route(url => url.pathname === '/characters/create', route => route.fulfill({ status: 400, json: { detail: 'not this name' } }))
+    await page.getByRole('button', { name: '? Help' }).click()
+    const panel = page.locator('[data-side-panel]')
+    await panel.waitFor()
+    await opener.click()
+    assert.equal(await onTop(panel), false, 'the dialog covers the help panel')
+    await name.fill('Lena')
+    await box.getByRole('button', { name: 'Create' }).click()
+    const said = page.locator('.ga-toasts [role=alert]')
+    await said.waitFor()
+    await settle()
+    await shot('dialog-message')
+    assert.ok(await onTop(said), 'the message lies over the dialog')
+    await said.getByRole('button', { name: 'Close' }).click()
+    assert.deepEqual([await said.count(), await box.count()], [0, 1])
+
+    await open('Quests')
+    await page.getByRole('tab', { name: 'Templates', exact: true }).click()
+    let answer
+    await page.route(url => url.pathname === '/quests/generate', async route => { await new Promise(resolve => { answer = resolve }); await route.fulfill({ json: { task_id: 't1' } }) })
+    // The job ends at the first look, or the button would rest.
+    await page.route(url => url.pathname === '/quests/generate/jobs', route => route.fulfill({ json: { jobs: [{ task_id: 't1', status: 'failed', state: 'failed', phase: '', error: 'x', issues: [] }] } }))
+    const start = page.getByRole('button', { name: /Generate with LLM/ }), generate = page.getByRole('dialog', { name: 'Generate with LLM' })
+    const brief = generate.locator('textarea'), cancel = generate.getByRole('button', { name: 'Cancel' })
+    await start.click()
+    await brief.fill('Herbs for the inn')
+    await generate.getByRole('button', { name: 'Generate', exact: true }).click()
+    await settle()
+    assert.equal(await cancel.isDisabled(), true)
+    await page.keyboard.press('Escape')
+    assert.deepEqual([await question.count(), await generate.count()], [0, 1])
+    answer()
+    await generate.waitFor({ state: 'detached' })
+    await start.click()
+    await settle()
+    assert.deepEqual([await brief.inputValue(), await question.count(), await cancel.isDisabled()], ['', 0, false])
   })
 
   await run('preset', async () => {

@@ -154,7 +154,7 @@ html, * {
   position: fixed;
   bottom: 20px;
   right: 20px;
-  z-index: 2000;
+  z-index: 5100; /* above every dialog and the picture viewer (5000) */
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -2028,12 +2028,12 @@ select.ga-input optgroup {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  z-index: 1200; /* above the help side panel (1100) */
   padding: 24px;
 }
-/* A question stands above every dialog, also above a page overlay (1100). */
+/* A question stands above every dialog. */
 .ga-confirm-backdrop {
-  z-index: 1200;
+  z-index: 1300;
 }
 
 .ga-modal {
