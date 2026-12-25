@@ -3436,8 +3436,11 @@ def shape_failure(character_name: str, shape: str, bsig: str) -> Optional[Dict[s
 
 def shape_hub_stages(character_name: str, shape: str, bsig: str) -> List[str]:
     """The hub stages that make the stored body shape ``shape`` out of its current views, first attempts: ``rig``
-    alone when only the rig failed (``shape_rig_due``), else a fresh mesh run. Read-only."""
+    alone when only the rig is missing (``shape_rig_due``), without ``mesh`` when the run was stopped before its face
+    (``shape_face_due``), else a fresh mesh run. Read-only."""
     from app.core import model3d
+    if shape_face_due(character_name, shape, bsig):
+        return [s for s in model3d.mesh_hub_stages(character_name, shape) if s != "mesh"]
     return ["rig"] if shape_rig_due(character_name, shape, bsig) else model3d.mesh_hub_stages(character_name, shape)
 
 
@@ -3446,6 +3449,16 @@ def shape_rig_due(character_name: str, shape: str, bsig: str) -> bool:
     from app.core import figure
     return (figure.shape_record_current(character_name, shape, view_shas=shape_view_shas(character_name, shape, bsig))
             and rig_due(character_name, shape))
+
+
+def shape_face_due(character_name: str, shape: str, bsig: str) -> bool:
+    """Whether the shape's static mesh (``shape_rig_due``) also misses its face: the run was stopped before the face
+    step because nobody wanted the shape (``stopped_before``), and the character still corrects the face before the
+    rig. Read-only."""
+    from app.core import model3d
+    return (shape_rig_due(character_name, shape, bsig)
+            and _ref_sidecar(outfit_body_path(character_name, shape)).get("stopped_before") == "face"
+            and model3d.face_before_rig_planned(character_name))
 
 
 def _invalidate_figure() -> None:
@@ -4689,6 +4702,10 @@ class OutfitError(RuntimeError):
     """A precondition of the outfit model is missing (base model, images)."""
 
 
+class _ShapeUnwanted(Exception):
+    """Nobody wants the body shape any more: no further picture of it (``_render_picture_views``)."""
+
+
 # Base sidecar keys that describe the base run itself, never the outfit
 # model copied from it.
 _BASE_ONLY_META = ("base", "created_at", "signature", "source", "lod_error", "diagnosis", "measured",
@@ -5029,7 +5046,7 @@ VIEWS_STALE = "Dressed {views} {verb} stale — the base {views} changed"
 SHAPE_CHANGED = "The worn pieces changed — the body shape was not built"
 #: The in-body pieces of a shape name no text to edit the views with.
 SHAPE_EMPTY = "The pieces in the body name nothing to dress the body shape with"
-#: ``prepare_shape`` stopped before the mesh: the caller's ``model3d.shape_guard`` says the shape is no longer
+#: ``prepare_shape`` stopped before a view or the mesh: the caller's ``model3d.shape_guard`` says the shape is no longer
 #: wanted (Ruling A18) — no failure, nothing recorded.
 SHAPE_NOT_WANTED = "Not meshed: the body shape {shape} is no longer wanted — the follow-up builds the one wanted now"
 OUTFIT_BODY_CHANGED = "Built on an older body shape"
@@ -5250,7 +5267,8 @@ def render_shape_views(character_name: str, fig, views: List[str], *, items: Opt
     ``SHAPE_CHANGED`` when the pieces call for another shape now,
     ``SHAPE_EMPTY`` when there is no dress text, else the render's error for
     a view still missing (then also ``missing`` — the views still missing —
-    and ``reason``, the recorded failure or "")."""
+    and ``reason``, the recorded failure or ""); ``superseded: True`` when
+    the caller's ``model3d.shape_guard`` stopped it between two pictures."""
     from app.core import figure as figure_mod
     profile = _profile_of(character_name, None)
     shape, bsig = fig.shape, fig.bsig
@@ -5383,9 +5401,11 @@ def _render_picture_views(character_name: str, *, shape: str, bsig: str, views: 
                           profile: Dict[str, Any], dress: str) -> Dict[str, Any]:
     """The views ``views`` of the body shape ``shape`` from a dressed picture (section note above). A view current for
     ``bsig`` is kept unless ``force``; a forced front makes its dressed reference anew too. ``{ok, error}`` as
-    ``render_shape_views`` (``missing`` when a view is still missing). Load and a cancel (``is_transient``) raise."""
+    ``render_shape_views`` (``missing`` when a view is still missing). Load and a cancel (``is_transient``) raise.
+    Before every picture the caller's ``model3d.shape_guard`` is asked: a shape nobody wants any more stops there with
+    ``superseded: True``, the pictures made so far stay."""
     import tempfile
-    from app.core import expression_regen
+    from app.core import expression_regen, model3d
     from app.core.model_refs import _tpose_size, get_model_refs_dir, neutral_view_reference
     refs_dir = get_model_refs_dir(character_name)
     refs_dir.mkdir(parents=True, exist_ok=True)
@@ -5393,13 +5413,21 @@ def _render_picture_views(character_name: str, *, shape: str, bsig: str, views: 
     width, height = _tpose_size()
     extra = {"dressed": True, "base_signature": bsig, "views_from": PICTURE_VIEWS, "dress_text": dress}
     errors: List[str] = []
+    superseded = False
+
+    def ask() -> None:
+        if not model3d.shape_still_wanted(character_name, shape):
+            raise _ShapeUnwanted
+
     _outfit_start(character_name, shape, "images")
     try:
         if "front" in todo:
             try:
+                ask()
                 reference = None if force else dressed_reference(character_name, shape)
                 if reference is None:
                     reference = _render_dressed_reference(character_name, shape, bsig=bsig, profile=profile, dress=dress)
+                    ask()
                 prompt, _negative = base_prompt(character_name, "front", profile=profile, picture=True)
                 block = ", ".join(p for p in (edit_character(character_name, profile=profile),
                                               SAME_CLOTHING) if p)
@@ -5421,6 +5449,8 @@ def _render_picture_views(character_name: str, *, shape: str, bsig: str, views: 
                     gate = base_body_gates.hand_pose_gate(Path(draft))
                     if _publish_staged(Path(draft), refs_dir / f"tpose_{shape}", gate) is None:
                         raise OutfitError(DRESSED_FRONT_FAILED)
+            except _ShapeUnwanted:
+                raise
             except Exception as e:  # noqa: BLE001 — load and a cancel raise, anything else is the front's error
                 if is_transient(e):
                     raise
@@ -5433,6 +5463,7 @@ def _render_picture_views(character_name: str, *, shape: str, bsig: str, views: 
         elif others:
             with neutral_view_reference(front, refs_dir) as reference:
                 for v in others:
+                    ask()
                     try:
                         prompt, _negative = base_prompt(character_name, v, profile=profile, picture=True)
                         path = expression_regen.render_character_image(
@@ -5453,11 +5484,16 @@ def _render_picture_views(character_name: str, *, shape: str, bsig: str, views: 
                             raise
                         errors.append(f"Dressed {v} failed: {e}")
                         logger.warning("Dressed %s %s (%s) failed: %s", v, character_name, shape, e)
+    except _ShapeUnwanted:
+        superseded = True
     finally:
         _outfit_end(character_name, shape, "images", errors[0] if errors else None)
         from app.core import figure
         figure.invalidate()
     missing = [v for v in views if shape_view(character_name, v, shape, bsig) is None]
+    if superseded:
+        logger.info("Dressed views of %s (%s): no longer wanted — %s not rendered", character_name, shape, missing)
+        return {"ok": False, "superseded": True, "error": SHAPE_NOT_WANTED.format(shape=shape), "missing": missing}
     if not missing:
         return {"ok": True, "error": ""}
     reason = errors[0] if errors else ""
@@ -5600,12 +5636,13 @@ def prepare_shape(character_name: str, fig, *, items: Optional[list] = None, reb
 
     A shape whose rig failed keeps its mesh: while that was made from the
     current views, only the rig runs again (``shape_rig_due``,
-    ``rig_again``: one job). Any other failure is remembered with its inputs
+    ``rig_again``: one job); one stopped before its face goes on with the face
+    and the rig (``shape_face_due``), no mesh job either. Any other failure is remembered with its inputs
     (``shape_failure``; not load, not a cancel) — what an automatic Build
     asks before it spends on the shape again.
 
     Ruling A18: a caller that registered ``model3d.shape_guard`` for the
-    shape is asked before the mesh (here, after the views) and before each
+    shape is asked before every view, before the mesh (here) and before each
     further hub stage (``model3d._character_mesh_stages``); a shape no longer
     wanted stops there — ``{ok: False, superseded: True, error, body_id}``,
     no failure recorded for the outfit."""
@@ -5634,6 +5671,14 @@ def prepare_shape(character_name: str, fig, *, items: Optional[list] = None, reb
         if registrations["front"] is None:
             return {"ok": False, "error": BASE_IMAGES_MISSING, "body_id": shape}
 
+        def parent_record() -> Dict[str, Any]:
+            shas = shape_view_shas(character_name, shape, bsig)
+            return {"body_id": shape, "shape_key": shape, "version": figure_mod.SHAPE_VERSION,
+                    "shape_inputs": inputs, "base_signature": bsig, "base_variant": variant,
+                    "built_for": signature, "views": shas,
+                    "used_views": [v for v in BASE_VIEWS if shas.get(v)], "view_guard": {"skipped": PICTURE_VIEWS},
+                    "view_warnings": []}
+
         _outfit_start(character_name, status_sig, "body")
         error: Optional[str] = None
         try:
@@ -5642,6 +5687,11 @@ def prepare_shape(character_name: str, fig, *, items: Optional[list] = None, reb
                 logger.info("Outfit body %s of %s: rendering its %s first — never meshed from a partial set",
                             shape, character_name, missing)
                 rendered = render_shape_views(character_name, fig, missing, items=items, force=False)
+                if rendered.get("superseded"):
+                    # The views made so far stay and name their shape and base (else the clean-up takes them for
+                    # an older base's); the next run renders only the rest.
+                    _mark_shape_views(character_name, shape, parent_record())
+                    return {**rendered, "body_id": shape}
                 if not rendered["ok"]:
                     still = rendered.get("missing")
                     if not still:
@@ -5650,34 +5700,28 @@ def prepare_shape(character_name: str, fig, *, items: Optional[list] = None, reb
                         still, [v for v in dressed_views() if v not in still], rendered.get("reason") or "",
                         stale=rendered.get("stale") or ()))
             paths = {v: shape_view(character_name, v, shape, bsig) for v in dressed_views()}
-            guard, warnings = {"skipped": PICTURE_VIEWS}, []
-            used = {v: p for v, p in paths.items() if p is not None}
-            left_out = [v for v in dressed_views() if v not in used]
+            left_out = [v for v in dressed_views() if paths[v] is None]
             if left_out:
-                # The guard left a turned view out: never meshed without it.
-                raise OutfitError(views_missing_message(
-                    left_out, [v for v in BASE_VIEWS if v in used],
-                    "; ".join(w.replace("; left out of the outfit model", "") for w in warnings)))
-            parent = {"body_id": shape, "shape_key": shape, "version": figure_mod.SHAPE_VERSION,
-                      "shape_inputs": inputs, "base_signature": bsig, "base_variant": variant,
-                      "built_for": signature, "views": shape_view_shas(character_name, shape, bsig),
-                      "used_views": [v for v in BASE_VIEWS if v in used], "view_guard": guard,
-                      "view_warnings": warnings}
+                # Gone again since they were rendered: never meshed without one.
+                raise OutfitError(views_missing_message(left_out, [v for v in BASE_VIEWS if paths.get(v)]))
+            parent = parent_record()
             _mark_shape_views(character_name, shape, parent)
             if not model3d.shape_still_wanted(character_name, shape):
                 # Ruling A18: the views stay (they are the shape's); no mesh job for a shape nobody wants now.
                 logger.info("Outfit body %s of %s: no longer wanted — not meshed", shape, character_name)
                 return {"ok": False, "superseded": True, "error": SHAPE_NOT_WANTED.format(shape=shape),
                         "body_id": shape}
-            if not rebuild and shape_rig_due(character_name, shape, bsig):
-                logger.info("Outfit body %s of %s: its rig failed before — only the rig runs again", shape,
+            face_due = not rebuild and shape_face_due(character_name, shape, bsig)
+            if not rebuild and not face_due and shape_rig_due(character_name, shape, bsig):
+                logger.info("Outfit body %s of %s: its rig did not run or failed — only the rig runs again", shape,
                             character_name)
                 result = rig_again(character_name, shape)
             else:
-                logger.info("Outfit body %s of %s (in the body: %s, outfit %s): meshing %s", shape, character_name,
-                            list(fig.in_body), signature or "-", parent["used_views"])
+                logger.info("Outfit body %s of %s (in the body: %s, outfit %s): %s %s", shape, character_name,
+                            list(fig.in_body), signature or "-",
+                            "face and rig on its stored mesh of" if face_due else "meshing", parent["used_views"])
                 result = model3d.generate_for_current_outfit(
-                    character_name, force=True, signature=shape,
+                    character_name, force=True, signature=shape, reuse_mesh=face_due,
                     outfit_body={"outfit_body": parent, "base_variant": variant})
             if result.get("superseded"):
                 return {**result, "body_id": shape}   # Ruling A18: stopped between stages, not a failure

@@ -108,8 +108,8 @@ status (``state()['failed']``) in the Figure tab. The run shows as one tracked t
 A run pins the figure it planned for (Ruling A18, Task 11g-fix6): the wanted figure of its plan (taken again
 after the ``REPIN_STEPS``, which change it themselves). Before every step but ``UNPINNED_STEPS`` the wanted figure of NOW is compared with
 it; the shape step pins its shape, a view render the figure it
-renders for; and a shape being meshed is asked between its hub stages whether it is still wanted
-(``model3d.shape_guard``: no face or rig job for a shape the hair change made obsolete). A step whose figure
+renders for; and a shape is asked before each of its pictures and between its hub stages whether it is still wanted
+(``model3d.shape_guard``: no further view, mesh, face or rig job for a shape the hair change made obsolete). A step whose figure
 moved ends the run as "superseded" (``StepSuperseded``, ``state()['superseded']``) — not a failure, no error
 state — and ONE follow-up builds the figure wanted now; before, such a step failed ("Views missing", "the body
 shape is not built") and the follow-up started from scratch anyway.

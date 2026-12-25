@@ -408,6 +408,9 @@ def _serial_model(function):
                             path = directory / f"{signature}.glb"
                             meta = _read_sidecar(path)
                             meta["rig_error"] = result.get("error") or "Rig generation failed"
+                            if result.get("stopped_before"):
+                                # Which stage an unwanted shape still misses (``base_body.shape_face_due``).
+                                meta["stopped_before"] = result["stopped_before"]
                             _publish_sidecar(path, meta)
                             rig_error_published = True
                             key = (str(directory), signature)
@@ -4047,7 +4050,8 @@ def _mesh_hub_stages(character_name: str, signature: str, planned: bool) -> List
 # garment fit accepted meanwhile can make that shape unwanted while its mesh job runs (Ylva: face and rig were
 # still spent on a shape the hair change had made obsolete). The caller registers a question for the shape in
 # its own thread (``shape_guard``); ``_character_mesh_stages`` asks it before each further hub stage (the face
-# stages, the rig) and stops when the answer is no. A resumed run after a restart has no question: it finishes.
+# stages, the rig) and stops when the answer is no; ``base_body._render_picture_views`` asks it before each
+# picture. A resumed run after a restart has no question: it finishes.
 
 _shape_guards = threading.local()
 #: ``_character_mesh_stages``' answer when the shape it meshes is no longer wanted (Ruling A18).
@@ -4081,13 +4085,34 @@ def shape_still_wanted(character_name: str, signature: str) -> bool:
 
 
 def _stop_unwanted(character_name: str, signature: str, stage: str) -> Optional[Dict[str, Any]]:
-    """``{ok: False, error, superseded: True}`` when the shape ``signature`` is no longer wanted before the hub
-    stage ``stage`` (``shape_still_wanted``), else None."""
+    """``{ok: False, error, superseded: True, stopped_before: stage}`` when the shape ``signature`` is no longer
+    wanted before the hub stage ``stage`` (``shape_still_wanted``), else None. The static mesh stays with
+    ``stopped_before`` in its sidecar: the shape's next run goes on from it."""
     if shape_still_wanted(character_name, signature):
         return None
     error = SHAPE_NOT_WANTED.format(stage=stage, signature=signature)
     logger.info("Model3D %s: %s", character_name, error)
-    return {"ok": False, "error": error, "superseded": True}
+    return {"ok": False, "error": error, "superseded": True, "stopped_before": stage}
+
+
+def _reuse_stored_mesh(character_name: str, op) -> None:
+    """Complete the ``mesh`` stage of the fresh record ``op`` with the mesh stored for its signature — no mesh job;
+    the checkpoint, the face and the rig follow as after a new one. The mesher's own file is taken where the face
+    cleanup changed the retained one (the checkpoint cleans it again). Nothing — so the run orders a new mesh — without
+    a stored one, or when it was not made from exactly the views frozen in ``op``."""
+    signature = op.inputs["signature"]
+    directory = get_model3d_dir(character_name)
+    retained = directory / "unrigged" / f"{signature}.glb"
+    meta = _read_sidecar(retained)
+    if not retained.is_file() or any(meta.get(key) != op.inputs[key]
+                                     for key in ("source_image_sha256", "view_images_sha256")):
+        return
+    mesher = _mesher_source(directory, signature)
+    frozen = op.freeze_file(mesher if mesher.is_file() else retained, "mesh", f"{signature}.glb")
+    op.complete("mesh", {"ok": True, "path": op.rel(frozen), "backend": meta.get("mesh_backend", ""),
+                         "filename": meta.get("source_filename", ""), **(meta.get("mesh_route_meta") or {}),
+                         **{key: meta[key] for key in ("single_view", "job_id") if meta.get(key)}})
+    logger.info("Model3D %s: %s goes on from its stored mesh — no mesh job", character_name, signature)
 
 
 def generate_for_current_outfit(character_name: str, *, force: bool = False,
@@ -4098,7 +4123,8 @@ def generate_for_current_outfit(character_name: str, *, force: bool = False,
                                 texture_size: Any = None,
                                 base: bool = False,
                                 outfit_body: Optional[Dict[str, Any]] = None,
-                                prepare: bool = True) -> Dict[str, Any]:
+                                prepare: bool = True,
+                                reuse_mesh: bool = False) -> Dict[str, Any]:
     """Generates the mesh for the currently worn outfit — or a given
     combination — from its T-pose render.
 
@@ -4118,6 +4144,10 @@ def generate_for_current_outfit(character_name: str, *, force: bool = False,
     outfit's views follow the figure then delivered
     (``base_body.prepare_outfit_figure``, outside this function's stage);
     the shape's failure is this run's result.
+
+    ``reuse_mesh`` starts a fresh run behind its mesh stage when the mesh
+    stored for ``signature`` was made from the current views
+    (``_reuse_stored_mesh``) — a shape that was stopped before its face.
 
     ``base=True`` (with ``signature`` = the base signature,
     ``base_body.generate_base_model``) builds the base body instead: every
@@ -4170,7 +4200,7 @@ def generate_for_current_outfit(character_name: str, *, force: bool = False,
     return hub_ops.run_new(lambda ctx: _generate_for_current_outfit(
         character_name, force=force, backend_glob=backend_glob,
         prefer_cheapest=prefer_cheapest, signature=signature, face_num=face_num,
-        texture_size=texture_size, base=base, outfit_body=outfit_body, _op_ctx=ctx))
+        texture_size=texture_size, base=base, outfit_body=outfit_body, reuse_mesh=reuse_mesh, _op_ctx=ctx))
 
 
 @_serial_model
@@ -4182,6 +4212,7 @@ def _generate_for_current_outfit(character_name: str, *, force: bool = False,
                                  texture_size: Any = None,
                                  base: bool = False,
                                  outfit_body: Optional[Dict[str, Any]] = None,
+                                 reuse_mesh: bool = False,
                                  _op_ctx: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The staged half of ``generate_for_current_outfit``: preprocessing and
     the record (fresh run), then the stages — or the stages alone when
@@ -4366,6 +4397,8 @@ def _generate_for_current_outfit(character_name: str, *, force: bool = False,
                 views[v] = op.rel(frozen)
             op.update_state(lambda st: st.update(view_files=views))
             op.reload()
+            if reuse_mesh:
+                _reuse_stored_mesh(character_name, op)
         elif not get_model3d_dir(character_name).is_dir():
             error = "character_gone"
             return {"ok": False, "error": error}

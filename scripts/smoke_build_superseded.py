@@ -49,7 +49,8 @@ Expected, derived by hand from the rulings:
     mesh 1, upscale 0, face 0, rig 0, result ``{ok: False, superseded:
     True}`` with ``SHAPE_NOT_WANTED`` stage "face". Face OFF: mesh 1, rig 0,
     stage "rig". Face ON, wanted until the face ran: face 1, rig 0, stage
-    "rig". Guard True: one rig, ok.
+    "rig". Guard True: one rig, ok. After the stop before the face, wanted
+    again (``reuse_mesh``): mesh 0, upscale 1, face 1, rig 1, ok.
 [3] The distance mesh (A19). A staged model whose lookup counts it as stale
     (``find_model3d`` None — the D2 case): ``request_lod`` builds the low
     tier from the handed path (True, ``low/sig.glb`` = the Blender output,
@@ -263,6 +264,12 @@ def section_stage_guard(root: Path) -> None:
         check("stopped before the face, superseded",
               (result.get("ok"), result.get("superseded"), result.get("error")),
               (False, True, model3d.SHAPE_NOT_WANTED.format(stage="face", signature=sig)))
+        for k in counts:
+            counts[k] = 0
+        result = model3d.generate_for_current_outfit("guard", signature=sig, force=True, backend_glob="mesh-fixture",
+                                                     reuse_mesh=True)
+        check("wanted again: face and rig on the stored mesh", (result.get("ok"), dict(counts)),
+              (True, {"mesh": 0, "upscale": 1, "face": 1, "rig": 1}))
         result, got = generate(False, lambda: False)
         check("no face step: the mesh only", got, {"mesh": 1, "upscale": 0, "face": 0, "rig": 0})
         check("stopped before the rig", (result.get("superseded"), result.get("error")),
@@ -472,6 +479,8 @@ def main() -> int:
                  "body_slots": {"skin": {"tone": "light"}, "eyes": {"color": "blue"},
                                 "build": {"type": "athletic"}}}
         check("create Demo", save_character_profile("Demo", human, create_new=True), True)
+        for name in ("Ylva", "Kai"):   # a Build of a character without a row stops before its first step
+            check(f"create {name}", save_character_profile(name, human, create_new=True), True)
 
         section_pins()
         section_stage_guard(root)

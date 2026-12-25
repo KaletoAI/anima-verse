@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A failed Build step is remembered, and only the step that failed is repeated (review 2026-12-25, body-build
-findings 2.1, 2.3 and 2.4: ``base_body.rig_due`` / ``rig_again`` / ``shape_failure``, the plan's reason ``rig``).
+findings 2.1, 2.3 and 2.4: ``base_body.rig_due`` / ``rig_again`` / ``shape_failure``, the plan's reason ``rig``),
+and a body shape nobody wants any more stops at once and keeps what it paid for (clothing-build finding 1).
 
 Usage:
     ./.venv/bin/python scripts/smoke_build_failed_step_only.py
@@ -10,7 +11,8 @@ only counts. No server, hub, LLM or GPU. Real are the plan, the Build run, ``pre
 mesh -> rig chain; the runners of ``views``, ``fits`` and ``assemble`` (no hub jobs) answer "".
 
 Fixture: ``Demo`` (``human-roleplay``) with a profile image; the in-body piece ``coat`` makes the figure need a meshed
-shape. Skin step, side views of the shape and the face step are off. Every ordered mesh has other bytes.
+shape. Skin step and side views of the shape are off, the face step (F, one hub job) runs in [14] only. Every ordered
+mesh has other bytes.
 
 Expected orders, derived by hand (I = image job, M = mesh job, R = rig job; p = plain body, s = shape):
   plain body from nothing: 4 views, mesh, rig                      = 4 I + Mp + Rp
@@ -30,6 +32,13 @@ Expected orders, derived by hand (I = image job, M = mesh job, R = rig job; p = 
       Ms + Rs (fails); the next automatic Build, rig works: Rs alone, and the shape is stored with its parent record.
   [9] a shape view changed after a failed rig: not the rig alone — the mesh is not of the current views: Ms + Rs.
   [10] a cancelled dressed picture (from nothing): 1 I, nothing remembered.
+  [12] the coat comes off while the dressed picture renders (from nothing): 1 I. Worn again and taken off while the front
+      renders: 1 I, no back view, no mesh; the front names its shape. Worn again: the back, Ms + Rs. Nothing is remembered as
+      failed on the way.
+  [13] the coat comes off while the mesh job runs: Ms, no rig. Worn again: Rs alone, 0 mesh jobs.
+  [14] the same with the face step on: Ms, no face. Worn again: the plan says "face + rig" = 2 jobs, ordered are F + Rs on
+      the SAME mesh, 0 mesh jobs, and the shape carries its corrected face. Stopped again before the face: 0 orders of a
+      mesh all the same. With a view changed after the stop the mesh is not of the current views: Ms + F + Rs.
   [11] old code, pinned to d2ceaea6e: ``base_refresh_plan`` never reads ``rig_error``; no rig-only run, no shape memo.
 """
 import hashlib
@@ -51,6 +60,11 @@ FAILS = []
 ORDERS = []
 FAIL = {"image": None, "mesh": None, "rig": None}
 SERIAL = [0]
+HOOKS = {}   # name of an order -> what happens in the world while that job runs (once)
+
+
+def during(order):
+    HOOKS.pop(order, lambda: None)()
 
 
 def check(label, got, want):
@@ -84,6 +98,7 @@ def glb(rig=False) -> bytes:
 class FakeService:
     def _run(self, kind, stem, output_path, rig=False):
         ORDERS.append((kind, stem))
+        during(kind)
         outcome = FAIL[kind]
         if isinstance(outcome, BaseException):
             raise outcome
@@ -140,6 +155,7 @@ def main() -> int:
             from PIL import Image
             stem = Path(output_stem).name
             ORDERS.append(("image", stem))
+            during("image")
             if FAIL["image"] is not None:
                 raise FAIL["image"]
             target = Path(str(output_stem) + ".png")
@@ -208,11 +224,11 @@ def main() -> int:
             start = len(ORDERS)
             figure_build._run_planned(name, "outfit_change" if automatic else "manual",
                                       get_character_profile(name), automatic=automatic)
-            _bsig, shape = ids()
+            base, _shape = ids()
             out = []
             for kind, stem in ORDERS[start:]:
-                out.append("I" if kind == "image" else
-                           {"mesh": "M", "rig": "R"}[kind] + ("s" if stem == shape else "p"))
+                out.append({"image": "I", "face": "F"}.get(kind)
+                           or {"mesh": "M", "rig": "R"}[kind] + ("p" if stem == base else "s"))
             return out
 
         def drop_model(sig):
@@ -315,6 +331,101 @@ def main() -> int:
         check("[10] one image job", build(), ["I"])
         check("[10] not remembered", base_body.shape_failure(name, shape, bsig), None)
         FAIL["image"] = None
+
+        def wear(on):
+            worn = get_character_profile(name)
+            worn["equipped_pieces"] = {"outer": "coat"} if on else {}
+            save_character_profile(name, worn)
+            figure.invalidate()
+
+        def off_during(order):
+            HOOKS[order] = lambda: wear(False)
+            orders = build()
+            check(f"undressed during {order}", HOOKS, {})
+            check("not remembered as failed", base_body.shape_failure(name, shape, bsig), None)
+            check("the plain figure needs nothing", build(), [])
+            wear(True)
+            return orders
+
+        def drop_views():
+            for path in model_refs.get_model_refs_dir(name).rglob(f"*{shape}*"):
+                if path.is_file():
+                    path.unlink()
+
+        print("[12] undressed while the views render")
+        drop_views()
+        check("[12] off during the dressed picture: nothing after it", off_during("image"), ["I"])
+        check("[12] off during the front: no back view, no mesh", off_during("image"), ["I"])
+        front = model_refs.find_ref_image(name, "tpose", shape)
+        check("[12] the front stays and names its shape",
+              (json.loads(front.with_suffix(".json").read_text()).get("outfit_body") or {}).get("shape_key"), shape)
+        check("[12] worn again: the back, mesh, rig", build(), ["I", "Ms", "Rs"])
+
+        print("[13] undressed while the mesh job runs")
+        drop_model(shape)
+        check("[13] the mesh only", off_during("mesh"), ["Ms"])
+        check("[13] worn again: the rig alone", build(), ["Rs"])
+        check("[13] stored", figure._shape_stored(name, shape, bsig), True)
+
+        print("[14] the same with the face step before the rig")
+        from app.core import face_retexture
+
+        def face_stages(character_name, op):
+            """The hub face job and its bake, reduced to one order and a corrected source."""
+            sig = op.inputs["signature"]
+            ORDERS.append(("face", sig))
+            face_from.append(hashlib.sha256(op.abs(f"inputs/unrigged/{sig}.glb").read_bytes()).hexdigest())
+            meta = {"status": "applied"}
+            op.path("source", f"{sig}.glb").write_bytes(glb())
+            op.path("source", f"{sig}.json").write_text(json.dumps({"face_retexture": meta}))
+            op.complete("bake", {"face_meta": meta})
+            return {"ok": True, "mask": None,
+                    "source": model3d._restore_frozen_source(op, model3d.get_model3d_dir(character_name), sig)}
+
+        face_from = []
+        model3d._face_source_stages = face_stages
+        face_retexture.runnable = lambda *a, **k: {"ok": True, "problems": []}
+        face_retexture.ensure_face_view = lambda *a, **k: None
+        face_retexture.face_view_due = lambda *a, **k: False
+        face_retexture.reference_info = lambda *a, **k: {"reference": "front", "problems": []}
+        face_retexture.use_upscale = lambda *a, **k: False
+        face_retexture.photo_controls_supported = lambda *a, **k: True
+        face_retexture.flatten_photo = lambda raw, *a, **k: raw
+        face_retexture.face_texture_preserved = lambda *a, **k: True
+        model3d.set_model3d_options(name, {"face_before_rig": True})
+        drop_model(shape)
+        check("[14] the mesh only", off_during("mesh"), ["Ms"])
+        kept = hashlib.sha256((mdir / "unrigged" / f"{shape}.glb").read_bytes()).hexdigest()
+        figure.invalidate()
+        check("[14] the plan: face and rig", [(s.label, s.jobs) for s in figure_build.plan(name) if s.name == "shape"],
+              [("Body shape: face + rig", 2)])
+        still = model3d.shape_still_wanted
+        asked = []
+
+        def before_face(character_name, signature):
+            asked.append(signature)
+            return len(asked) == 1 and still(character_name, signature)
+
+        model3d.shape_still_wanted = before_face   # wanted at the start, no longer before the face
+        check("[14] stopped again before the face: no order", build(), [])
+        model3d.shape_still_wanted = still
+        check("[14] worn again: face and rig, no mesh", build(), ["F", "Rs"])
+        check("[14] on the kept mesh", face_from, [kept])
+        record = json.loads((mdir / f"{shape}.json").read_text())
+        check("[14] rigged, with its face and its parent record",
+              (record.get("rig"), record.get("rig_error"), (record.get("face_retexture") or {}).get("status"),
+               (record.get("outfit_body") or {}).get("shape_key"), figure._shape_stored(name, shape, bsig)),
+              ("mixamo", None, "applied", shape, True))
+        check("[14] the mesher is still named", record.get("mesh_backend"), "fake-mesh")
+        check("[14] nothing left", build(), [])
+        drop_model(shape)
+        off_during("mesh")
+        back = model_refs.find_ref_image(name, "tpose_back", shape)
+        with Image.open(back) as opened:
+            changed = opened.convert("RGBA")
+        changed.putpixel((3, 3), (7, 7, 7, 255))
+        changed.save(back)
+        check("[14] another view after the stop: a new mesh", build(), ["Ms", "F", "Rs"])
 
         print(f"[11] old code {OLD_COMMIT}")
         old = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_COMMIT}:app/core/base_body.py"],
