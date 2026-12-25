@@ -169,7 +169,9 @@ const RT_TEXT = {
                    + 'until the provider is enabled again (the entry itself keeps its state).',
     notOnServer: '(not on server)', unknownTitle: 'Assignments to unknown tasks',
     unknownHint: 'These task ids are not in the catalog any more (removed or renamed). They have no effect — remove them.',
-    active: 'active', preset: 'Runtime preset (not persistent):', presetNone: '— none (all tasks active) —',
+    active: 'active', preset: 'Runtime preset',
+    presetApply: 'Apply preset now', presetHint: 'Acts at once and lasts until the server restarts. It is not part of Save.',
+    presetNone: '— none (all tasks active) —',
     createAssign: 'Create & assign', cancel: 'Cancel', loadModels: 'Load Models', selectProvider: '— select provider —',
     selectModel: '— select —', needProviderModel: 'Provider and model are required',
     builtinEmbedding: 'built-in embedding — {model} (CPU, no LLM needed)', saveHint: 'Changes take effect after Save.',
@@ -469,15 +471,17 @@ async function renderLlmRoutingTasksPage(content) {
          + esc(RT_TEXT.onlyProblems) + ' (' + problemCount + ')</span>';
     html += '</div>';
 
-    // Runtime preset (server-side, not persistent) — unchanged behaviour.
+    // Runtime preset (server-side, not persistent): the choice does nothing, its button applies it.
     html += '<div style="margin:10px 0; padding:8px 10px; background:#161b22; border:1px solid #30363d; border-radius:6px;">';
     html += '<div style="font-size:12px; color:#8b949e; margin-bottom:6px;">' + esc(RT_TEXT.preset) + '</div>';
-    html += '<select id="rt-preset" onchange="applyTaskPreset(this.value)" style="background:#0d1117; color:#c9d1d9; border:1px solid #30363d; padding:6px; border-radius:4px; width:100%;">';
+    html += '<div style="display:flex; gap:8px;"><select id="rt-preset" style="background:#0d1117; color:#c9d1d9; border:1px solid #30363d; padding:6px; border-radius:4px; flex:1; min-width:0;">';
     html += '<option value="none">' + esc(RT_TEXT.presetNone) + '</option>';
     for (const p of Object.keys(state.presets || {})) {
         html += '<option value="' + esc(p) + '">' + esc(p) + ' — ' + (state.presets[p] || []).length + ' ' + esc(RT_TEXT.tasksOff) + '</option>';
     }
-    html += '</select>';
+    html += '</select><button class="btn btn-sm" onclick="applyTaskPreset(document.getElementById(\'rt-preset\').value)">'
+         + esc(RT_TEXT.presetApply) + '</button></div>';
+    html += '<div class="desc" style="margin-top:4px;">' + esc(RT_TEXT.presetHint) + '</div>';
     if (runtimeDisabled.size) {
         html += '<div class="rt-warn" style="font-size:11px; margin-top:4px;">' + esc(rtFmt(RT_TEXT.activeRuntime, { n: runtimeDisabled.size })) + '</div>';
     }

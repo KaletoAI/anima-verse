@@ -892,7 +892,8 @@ async function applyTaskPreset(preset) {
             headers: authHeaders(),
             body: JSON.stringify({ preset: preset }),
         });
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'HTTP ' + resp.status);
         if (preset === 'none') {
             toast('Runtime preset cleared', 'success');
         } else {
