@@ -274,6 +274,7 @@ if (typeof window !== 'undefined') {
         debounce,
         askDialog,
         askDiscard,
+        tell,
         recordDraft,
     };
 }

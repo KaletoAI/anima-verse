@@ -155,6 +155,18 @@ export function SurfaceTexturesTab() {
     setNegative(backendInfo?.prompt_negative || '')
   }, [kind, creating, textures, backendInfo, descDraft, nameDraft, promptTouched])
 
+  /** The new kind as it stands in the form right now; '' while none is being made. */
+  const form = creating ? JSON.stringify([kind, nameDraft, descDraft, prompt, negative]) : ''
+  const formRef = useRef(form)
+  formRef.current = form
+  /** Opens the kind a request has made, unless the admin has gone on: another entry or a changed form stays open. */
+  const openMade = useCallback((made: string, sent: string) => {
+    if (!sent || formRef.current !== sent) return
+    setCreating(false)
+    setSel(made)
+    setKind(made)
+  }, [])
+
   const generate = useCallback(() => {
     const k = kind.trim().toLowerCase()
     // A new kind needs only a name — the SERVER derives the id and answers
@@ -174,12 +186,11 @@ export function SurfaceTexturesTab() {
           : t('Generating the texture…'))
         startPoll()
         setPromptSent(JSON.stringify([prompt, negative]))
-        setCreating(false)
-        if (d?.kind) { setSel(d.kind); setKind(d.kind) }
+        if (d?.kind) openMade(d.kind, form)
         void load()
       })
       .catch((e) => toast(t('Error') + ': ' + (e as Error).message, 'error'))
-  }, [kind, creating, nameDraft, descDraft, backendInfo,
+  }, [kind, creating, nameDraft, descDraft, backendInfo, form, openMade,
     prompt, negative, load, startPoll, t, toast])
 
   // An upload creates a kind just as a generation does: with an id it goes
@@ -198,14 +209,11 @@ export function SurfaceTexturesTab() {
       k === '-' ? { name: nameDraft } : undefined)
       .then((d) => {
         setCacheBump((b) => b + 1)
-        setCreating(false)
-        const id = d?.kind || k
-        setSel(id)
-        setKind(id)
+        openMade(d?.kind || k, form)
         void load()
       })
       .catch((e) => toast(t('Error') + ': ' + (e as Error).message, 'error'))
-  }, [nameDraft, load, t, toast])
+  }, [nameDraft, form, openMade, load, t, toast])
 
   // `season` targets ONE season slot instead of the default pick; an empty
   // filename with a season clears that slot (E2c).

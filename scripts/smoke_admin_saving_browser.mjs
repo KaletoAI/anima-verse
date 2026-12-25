@@ -8,19 +8,27 @@
  * here and never reach the server. EXPECTED, by hand ("writes" = every request that is not a GET):
  *   surface   name, class, roughness, size edited -> 0 writes; another kind asks, staying keeps the name; Save with the size
  *             refused -> 2 writes (/meta with exactly name + material, /size), still unsaved; Save again -> 1 write (/size)
+ *   late      a new kind is sent off, then Road opened and renamed: the answer that comes now leaves Road and its name; sent
+ *             off and waited for, the new kind (Lake) is opened
  *   gallery   two pictures tagged (type of a, room of b) -> 0 writes, both stay in view, "Save (2)"; the 3D tab asks;
- *             Save -> 2 writes, stored
+ *             Save with the room refused -> 2 writes, the type stored, the room still chosen and unsaved ("Save (1)"); Save
+ *             again -> 1 write (the room), stored
  *   access    one character ticked -> 0 writes; the sheet's Save -> 1 write (/config), stored
  *   engine    minutes 30 typed -> 0 writes; the switch -> {enabled: true} alone, 30 still typed; Save -> {idle_minutes: 30} alone
  *   models    vision switched and a note typed -> 0 writes; a search that hides the row leaves it; Save -> 1 write with all five
- *   lora      name and word edited -> 0 writes; Save -> 1 write with both, stored under the new name
+ *             two providers list "gamma", P reports vision Yes and Q No: a note typed in one row leaves both values
+ *   lora      name and word edited -> 0 writes; Save -> 1 write with both, stored under the new name; a scan that drops the
+ *             entry while it is edited names it
+ *   frame     Model Capabilities (a row; the sampler preset), LLM Templates and User management inside the settings page: with an edit another section
+ *             asks, Cancel keeps the edit, Discard opens the section; without an edit nothing is asked
  *   preset    choosing -> 0 writes; "Apply preset now" -> 1 write
  *   face      skin colour correction 40 %, then the source "Front view" -> 0 writes and the slider still says 40 (the source was
  *             stored at once before, and its reload put the slider back); another part of the tab asks; Save -> 1 write
  *             (/model3d/options with both), stored
  *   hairstyle text and mode edited -> 0 writes; Save -> 1 write (/hair/settings with both), stored
  *   outfit    hairstyle of the saved outfit chosen -> 0 writes, Apply rests; another outfit asks; Save -> 1 write, stored
- * The bundle and pages before the rule (d2ceaea6e) fail every case at its first line.
+ * The bundle and pages before the rule (d2ceaea6e) fail every case at its first line;
+ * those of 187ef4583 fail late, models (gamma), lora (the scan) and frame.
  */
 import assert from 'node:assert/strict'
 import { withAdminBrowser } from './admin_browser.mjs'
@@ -78,7 +86,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
   await page.route(url => url.pathname.startsWith('/stub/'), route => route.fulfill({ contentType: 'image/png', body: PNG }))
   await page.route(url => url.pathname.startsWith('/world/surface-textures'), async route => {
     const request = route.request(), path = new URL(request.url()).pathname
-    if (request.method() === 'GET') return route.fulfill({ json: { textures: kinds, backends: [], blends: {} } })
+    if (request.method() === 'GET') return route.fulfill({ json: { textures: kinds, backends: [{ name: 'Fake', prompt_style: '', prompt_negative: '' }], blends: {} } })
     const body = request.postDataJSON()
     if (path.endsWith('/size')) {
       if (refuseSize) return route.fulfill({ status: 400, json: { detail: 'bad size' } })
@@ -118,6 +126,34 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     assert.equal(await page.getByText('Unsaved changes').count(), 0)
   })
 
+  await run('late', async () => {
+    await open('Surface textures')
+    let answer
+    await page.route(url => url.pathname === '/world/surface-textures/generate', async route => {
+      await new Promise(done => { answer = done })
+      await route.fulfill({ json: { status: 'started', kind: 'lake' } })
+    })
+    const send = async () => {
+      await page.getByRole('button', { name: /New$/ }).first().click()
+      await page.getByPlaceholder('e.g. Dark stone').fill('Lake')
+      await page.getByRole('button', { name: 'Generate', exact: true }).click()
+      await settle()
+    }
+    const name = page.getByPlaceholder('road', { exact: true })
+    await send()
+    await page.locator('.ga-list-row').filter({ hasText: /road/i }).first().click()
+    await page.getByRole('button', { name: 'Discard', exact: true }).last().click()
+    const before = await name.inputValue()
+    await name.fill('Edited')
+    answer()
+    await settle()
+    assert.equal(await name.inputValue(), 'Edited')
+    await name.fill(before)
+    await send()
+    answer()
+    await page.getByPlaceholder('lake', { exact: true }).waitFor()
+  })
+
   await run('gallery', async () => {
     await open('Locations')
     await page.locator('.ga-list-row').filter({ hasText: 'Tavern' }).first().click()
@@ -135,10 +171,19 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await page.getByRole('button', { name: '3D world', exact: true }).click()
     await page.getByText('Discard unsaved changes?').waitFor()
     await page.getByRole('button', { name: 'Cancel' }).last().click()
+    const stored = () => json('/world/locations/' + ready.place + '/gallery')
+    await page.route(url => url.pathname.endsWith('/gallery/b.png/room'), route => route.fulfill({ status: 400, json: { detail: 'no' } }), { times: 1 })
     await page.getByRole('button', { name: 'Save (2)' }).click()
+    await page.getByRole('button', { name: 'Save (1)' }).waitFor()
+    await settle()
+    const part = await stored()
+    assert.deepEqual([writes.length, part.image_types['a.png'], part.image_rooms['b.png'] || '', await card('b.png').locator('select').nth(1).inputValue()],
+      [2, 'night', '', 'taproom'])
+    writes = []
+    await page.getByRole('button', { name: 'Save (1)' }).click()
     await page.waitForFunction(() => document.querySelectorAll('.ga-gallery-card').length === 1)
-    assert.equal(writes.length, 2)
-    const now = await json('/world/locations/' + ready.place + '/gallery')
+    assert.deepEqual(writes, [['/world/locations/' + ready.place + '/gallery/b.png/room', { room: 'taproom' }]])
+    const now = await stored()
     assert.deepEqual([now.image_types['a.png'], now.image_types['b.png'], now.image_rooms['b.png']], ['night', 'day', 'taproom'])
   })
 
@@ -244,7 +289,9 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
 
   await page.route(url => url.pathname === '/admin/models/data', route => route.fulfill({ json: { unmatched_entries: [], models: [
     { name: 'alpha', provider: 'P', has_result: true, capabilities: { vision: true, notes_de: '' }, reported: { vision: 'provider' } },
-    { name: 'beta', provider: 'P', has_result: true, capabilities: { tool_calling: true, notes_de: 'kept' } }] } }))
+    { name: 'beta', provider: 'P', has_result: true, capabilities: { tool_calling: true, notes_de: 'kept' } },
+    ...[['P', true], ['Q', false]].map(([provider, vision]) =>
+      ({ name: 'gamma', provider, has_result: true, capabilities: { vision }, reported: { vision: 'provider' } }))] } }))
   await page.route(url => url.pathname === '/admin/models/capabilities', route => route.fulfill({ json: { status: 'success' } }))
   await run('models', async () => {
     await page.goto(base + '/admin/models')
@@ -266,6 +313,11 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     // Shown true by the provider: the first click takes it over, the second turns it.
     assert.deepEqual(writes, [['/admin/models/capabilities',
       { pattern: 'alpha', tool_calling: null, vision: false, uncensored: null, notes_de: 'slow', tool_instruction: '' }]])
+    await page.locator('#searchInput').fill('')
+    const both = page.locator('#modelsBody tr').filter({ hasText: 'gamma' })
+    await both.nth(1).locator('.notes-input').fill('x')
+    assert.deepEqual([await both.locator('[data-field=vision]').allInnerTexts(), await both.locator('.notes-input').evaluateAll(all => all.map(i => i.value))],
+      [['Yes', 'No'], ['x', 'x']])
   })
 
   await run('lora', async () => {
@@ -290,6 +342,44 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     assert.deepEqual(writes, [['/admin/settings/lora-library/entry', { lora: 'old-name', rename_to: 'new-name', word: 'spark' }]])
     const { entries } = await json('/admin/settings/lora-library')
     assert.deepEqual(entries.map(e => [e.lora, e.word]), [['new-name', 'spark']])
+    await page.route(url => url.pathname === '/admin/settings/lora-library/sync',
+      route => route.fulfill({ json: { entries: [], scanned: [], added: 0, removed: 1, missing: 0 } }))
+    await row.locator('input').nth(1).fill('lost')
+    await page.getByRole('button', { name: 'Discover now' }).click()
+    await page.locator('[role=dialog]').getByText('"new-name"').waitFor()
+    assert.equal(await item.count(), 0)
+  })
+
+  await run('frame', async () => {
+    await page.goto(base + '/admin/settings')
+    await page.locator('#nav-links a').first().waitFor()
+    await settle()
+    const frame = page.frameLocator('#content iframe'), question = page.locator('[role=dialog]')
+    const link = name => page.locator('.sidebar a').filter({ hasText: name }).first()
+    const check = async (section, field, elsewhere, reach = async () => {}) => {
+      await link(section).click()
+      await settle()
+      await reach()
+      await field.waitFor()
+      await link(section).click() // nothing is edited: opens again, unasked
+      assert.equal(await question.count(), 0, section + ' asks while clean')
+      await settle()
+      await reach()
+      await field.fill('typed here')
+      await link(elsewhere).click()
+      await question.waitFor()
+      await shot('frame-' + section)
+      await question.getByRole('button', { name: 'Cancel' }).click()
+      assert.equal(await field.inputValue(), 'typed here')
+      await link(elsewhere).click()
+      await question.getByRole('button', { name: 'Discard' }).click()
+      await field.waitFor({ state: 'detached' })
+    }
+    await check('Model Capabilities', frame.locator('.notes-input').first(), 'Memory')
+    await check('Model Capabilities', frame.locator('#rpPresetNote'), 'Agent Loop', () => frame.getByRole('tab', { name: 'Roleplay' }).click())
+    await check('LLM Templates', frame.locator('#editor'), 'Dashboard')
+    await check('User management', frame.locator('#edit-username'), 'Shipped defaults', () => frame.getByRole('button', { name: 'Edit', exact: true }).first().click())
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
   })
 
   await run('preset', async () => {

@@ -192,7 +192,28 @@ function buildNav() {
     });
 }
 
+/** Whether the page in the frame holds unsaved work. Taking a frame away asks nobody, so it is asked the browser's own
+ *  question: every page answers that one while it holds a draft. */
+function frameIsUnsaved() {
+    const inside = document.querySelector('#content.iframe-mode iframe')?.contentWindow;
+    try {
+        return !!inside && !inside.dispatchEvent(new inside.Event('beforeunload', { cancelable: true }));
+    } catch (e) {
+        return false; // not one of our pages
+    }
+}
+
+/** Runs `go`, which replaces what is open; asks first while the frame holds unsaved work. */
+function leaveFrame(go) {
+    if (!frameIsUnsaved()) { go(); return; }
+    window.AdminCore.askDiscard().then(ok => { if (ok) go(); });
+}
+
 function activateSection(key, pageId) {
+    leaveFrame(() => openSection(key, pageId));
+}
+
+function openSection(key, pageId) {
     const special = key === 'shipped_defaults' ||
         (key.includes('::') && SCHEMA[key.split('::')[0]]?.sub_arrays?.[key.split('::')[1]]);
     const sec = SCHEMA[key];
@@ -221,6 +242,10 @@ function activateSection(key, pageId) {
 }
 
 function activateIframe(key, url, title) {
+    leaveFrame(() => openIframe(key, url, title));
+}
+
+function openIframe(key, url, title) {
     ACTIVE_SECTION = key;
     ACTIVE_PAGE = null;
     // Update nav
@@ -389,13 +414,21 @@ function followLora(open) {
     if (bar.parentElement !== place) place.appendChild(bar);
 }
 
-// Before the list is painted: finished drafts and those of a deleted entry are over.
+function dropLoraDraft(name) {
+    LORA_DRAFTS.get(name)?.record.close();
+    LORA_DRAFTS.delete(name);
+}
+
+// Before the list is painted: finished drafts and those of an entry that is gone are over; lost edits are named.
 function syncLoraDrafts() {
+    const lost = [];
     LORA_DRAFTS.forEach(({ record }, name) => {
-        if (LORA_ENTRIES.some(e => e.lora === name) && (record.dirty || record.saving)) return;
-        record.close();
-        LORA_DRAFTS.delete(name);
+        const stands = LORA_ENTRIES.some(e => e.lora === name);
+        if (stands && (record.dirty || record.saving)) return;
+        if (!stands && record.dirty) lost.push('"' + name + '"');
+        dropLoraDraft(name);
     });
+    if (lost.length) window.AdminCore.tell('No longer in the LoRA library, so the unsaved changes are gone: ' + lost.join(', '));
 }
 
 // After it: the open ones go back into their rows.
@@ -437,6 +470,7 @@ async function loraAction(suffix, method, body) {
             else LORA_ENTRIES[index] = data.entry;
         } else if (data.deleted) {
             LORA_ENTRIES = LORA_ENTRIES.filter(e => e.lora !== body.lora);
+            dropLoraDraft(body.lora);
         }
         renderSection(ACTIVE_SECTION, ACTIVE_PAGE, false);
         return data;
@@ -484,7 +518,7 @@ async function syncLoraLibrary() {
 async function renderSection(key, pageId, reloadLibrary = true) {
     const hint = document.getElementById('providers-hint');
     if (hint) hint.hidden = (CONFIG.providers || []).length > 0;
-    if (!key) return;
+    if (!key || key.startsWith('_')) return; // a framed page: a refresh of the settings leaves it alone
     if (key === 'shipped_defaults') {
         document.getElementById('content').innerHTML = '<div class="section active"><h1 class="section-title">Shipped defaults</h1><pre id="shipped-pre"></pre></div>';
         document.getElementById('shipped-pre').textContent = JSON.stringify(SHIPPED, null, 2);

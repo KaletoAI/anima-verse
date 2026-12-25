@@ -13,16 +13,21 @@ export function GalleryAccess({ character, viewers, onChange }: {
   onChange: (viewers: string[]) => void
 }) {
   const { t } = useI18n()
-  const [roster, setRoster] = useState<string[]>([])
+  /** null = not read yet; 'failed' = could not be read. Neither says anything about who exists. */
+  const [read, setRead] = useState<string[] | 'failed' | null>(null)
 
   useEffect(() => {
     let cancelled = false
+    setRead(null)
     loadCharacters()
-      .then((list) => { if (!cancelled) setRoster(list.map((c) => c.name).filter((n) => n && n !== character)) })
-      .catch(() => { /* no roster: the stored names below stay visible */ })
+      .then((list) => { if (!cancelled) setRead(list.map((c) => c.name).filter((n) => n && n !== character)) })
+      .catch(() => { if (!cancelled) setRead('failed') })
     return () => { cancelled = true }
   }, [character])
 
+  const known = Array.isArray(read)
+  const roster = known ? read : []
+  const said = read === null ? t('Loading…') : read === 'failed' ? t('Failed to load') : roster.length ? '' : t('No other characters.')
   // A stored name that is no longer in the roster stays visible, so it can be unticked.
   const gone = viewers.filter((v) => !roster.includes(v))
   return (
@@ -32,7 +37,7 @@ export function GalleryAccess({ character, viewers, onChange }: {
         {t('Other characters allowed to browse this character’s gallery in the player UI. None checked = only the character itself.')}
       </p>
       <div className="ga-gallery-access">
-        {roster.length === 0 ? <span className="ga-sched-muted">{t('No other characters.')}</span> : null}
+        {said ? <span className="ga-sched-muted">{said}</span> : null}
         {[...roster, ...gone].map((name) => {
           const on = viewers.includes(name)
           return (
@@ -44,7 +49,7 @@ export function GalleryAccess({ character, viewers, onChange }: {
               />
               <span>
                 {name}
-                {roster.includes(name) ? null : <span className="ga-sched-muted"> ({t('not in roster')})</span>}
+                {!known || roster.includes(name) ? null : <span className="ga-sched-muted"> ({t('not in roster')})</span>}
               </span>
             </label>
           )

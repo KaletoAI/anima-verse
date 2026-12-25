@@ -93,7 +93,9 @@ const page = 'static/admin/models.js';
 const got = await modelsPage(readFileSync(join(ROOT, page), 'utf8'));
 WANT.forEach((want, i) => eq(LABELS[i], got[i], want));
 const before = await modelsPage(old(page));
-eq('old code: right', [0, 1, 3, 5, 6].filter((i) => JSON.stringify(before[i]) === JSON.stringify(WANT[i])), []);
+const same = (i) => JSON.stringify(before[i]) === JSON.stringify(WANT[i]);
+eq('old code: a click waits for Save', same(0), false);
+eq('old code: refusals shown', [1, 3, 5, 6].filter(same), []);
 
 console.log('[S] sources');
 const T = 'frontend/src/tabs/';

@@ -173,9 +173,9 @@ function renderModels(models) {
             <td><span class="badge-provider">${esc(m.provider)}</span>${m.listed === false ? ' <span class="info-text" title="The provider is disabled or not reachable right now; this row comes from the saved test result.">not loaded</span>' : ''}</td>
             <td><strong>${esc(m.name)}</strong></td>
             <td><span class="badge-size">${sizeStr}</span></td>
-            <td>${capToggle(m.name, 'tool_calling', caps.tool_calling, reported.tool_calling)}</td>
-            <td>${capToggle(m.name, 'vision', caps.vision, reported.vision)}</td>
-            <td>${capToggle(m.name, 'uncensored', caps.uncensored)}${refusalBadge(m.refusals_48h)}</td>
+            <td>${capToggle(m.name, 'tool_calling', caps.tool_calling, reported.tool_calling, m.provider)}</td>
+            <td>${capToggle(m.name, 'vision', caps.vision, reported.vision, m.provider)}</td>
+            <td>${capToggle(m.name, 'uncensored', caps.uncensored, '', m.provider)}${refusalBadge(m.refusals_48h)}</td>
             <td>${testBadge(caps, m.name)}</td>
             <td>${speedCell(caps)}</td>
             <td><input class="notes-input" data-model="${esc(m.name)}" value="${esc(caps.notes_de || '')}"
@@ -351,14 +351,14 @@ function suitCurrent(result) {
 // reported = where an unstored value comes from ('provider' = its model
 // list, 'test' = the last test answered images): shown dimmed with a
 // tooltip; the first click takes it over as this page's own value.
-function capToggle(modelName, field, value, reported = '') {
+function capToggle(modelName, field, value, reported = '', provider = '') {
     let cls, label;
     if (value === true) { cls = 'cap-yes'; label = 'Yes'; }
     else if (value === false) { cls = 'cap-no'; label = 'No'; }
     else { cls = 'cap-unknown'; label = '?'; }
     const source = reported ? ' cap-reported" title="' + (reported === 'test' ? 'From the last test' : 'Reported by the provider')
         + ' — click to set a value' : '';
-    return `<span class="cap-toggle ${cls}${source}" data-model="${esc(modelName)}" data-field="${field}" onclick="toggleCap(this)">${label}</span>`;
+    return `<span class="cap-toggle ${cls}${source}" data-model="${esc(modelName)}" data-provider="${esc(provider)}" data-field="${field}" onclick="toggleCap(this)">${label}</span>`;
 }
 
 // ── Drafts: one per pattern, from its first edit until its row is painted clean again ──
@@ -368,6 +368,12 @@ const capDrafts = new Map();
 
 function capEntries(pattern) {
     return [...allModels.filter(m => m.name === pattern), ...unmatchedEntries.filter(e => e.pattern === pattern)];
+}
+
+// The entry of one row: what a provider reports is its own.
+function capRowEntry(el) {
+    const entries = capEntries(el.getAttribute('data-model'));
+    return entries.find(e => e.provider === el.getAttribute('data-provider')) || entries[0] || {};
 }
 
 // What is stored. A reported value is only shown, it is not stored: null.
@@ -406,7 +412,7 @@ function placeCapBar(record, place) {
 function toggleCap(el) {
     const pattern = el.getAttribute('data-model');
     const field = el.getAttribute('data-field');
-    const { capabilities: caps = {}, reported = {} } = capEntries(pattern)[0] || {};
+    const { capabilities: caps = {}, reported = {} } = capRowEntry(el);
     const first = reported[field] ? caps[field] : true;
     const now = (capDrafts.get(pattern)?.draft || capStored(pattern))[field];
     editCap(el, { [field]: now === null ? first : now === first ? !first : null });
@@ -414,13 +420,13 @@ function toggleCap(el) {
 
 // Shows the draft in every row of its pattern; the field being typed in is left alone.
 function paintCaps(record) {
-    const { capabilities: caps = {}, reported = {} } = capEntries(record.id)[0] || {};
     document.querySelectorAll('[data-model="' + CSS.escape(record.id) + '"]').forEach(el => {
         const field = el.getAttribute('data-field');
         if (el.classList.contains('cap-toggle')) {
+            const { capabilities: caps = {}, reported = {}, provider = '' } = capRowEntry(el);
             const own = record.draft[field];
             const from = own === null && reported[field] || '';
-            el.outerHTML = capToggle(record.id, field, from ? caps[field] : own, from);
+            el.outerHTML = capToggle(record.id, field, from ? caps[field] : own, from, provider);
         } else if (el.classList.contains('btn-instr')) {
             el.classList.toggle('has-instruction', !!record.draft.tool_instruction);
         } else if (el !== document.activeElement && !el.classList.contains('cap-bar')) {
