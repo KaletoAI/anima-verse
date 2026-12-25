@@ -1,0 +1,2 @@
+var e={unimate:`UniMate`,kimodo:`Kimodo`},t={"CC-BY-NC-4.0":`NC`,"NVIDIA-Open-Model-License":`NVIDIA OML`};function n(t){let n=(t||``).trim();return e[n]||n}function r(e){let n=(e||``).trim();return t[n]||n}function i(e){if(!e.generator||e.origin!==e.generator)return``;let t=r(e.license);return t?`${n(e.generator)} · ${t}`:n(e.generator)}function a(e){return e.origin===`studio`}export{n,a as r,i as t};
+//# sourceMappingURL=generatedClip-BJpQC_gG.js.map

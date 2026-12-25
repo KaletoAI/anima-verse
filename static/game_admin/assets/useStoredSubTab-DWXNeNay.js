@@ -1,0 +1,2 @@
+import{t as e}from"./react-CAg3ZLBA.js";var t=e();function n(e,n,r){let[i,a]=(0,t.useState)(()=>{try{let t=localStorage.getItem(e);return t&&(!r||r.includes(t))?t:n}catch{return n}});return[i,(0,t.useCallback)(t=>{a(t);try{localStorage.setItem(e,t)}catch{}},[e])]}export{n as t};
+//# sourceMappingURL=useStoredSubTab-DWXNeNay.js.map

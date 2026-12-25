@@ -1,0 +1,2 @@
+import{F as e,I as t,L as n}from"./I18nProvider-CRzdNvgS.js";var r=[`casual`,`business`,`elegant`,`sporty`,`beach`,`club`],i=t();function a({message:t,onReload:n}){let{t:r}=e();return(0,i.jsxs)(`div`,{className:`ga-hint ga-stale-notice`,role:`alert`,children:[(0,i.jsx)(`span`,{children:t}),(0,i.jsx)(`button`,{type:`button`,className:`ga-btn ga-btn-sm`,onClick:n,children:r(`Reload`)})]})}function o(e){if(!(e instanceof n))return!1;let t=e.detail?.code;return t===`stale`||t===`revision_required`}export{a as n,r,o as t};
+//# sourceMappingURL=stale-D13EAdZV.js.map

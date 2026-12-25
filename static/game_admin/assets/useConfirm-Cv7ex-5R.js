@@ -1,2 +1,0 @@
-import{t as e}from"./react-CAg3ZLBA.js";import{M as t,N as n,n as r}from"./I18nProvider-6f973A4-.js";var i=e(),a=n();function o(){let{t:e}=t(),[n,o]=(0,i.useState)(null);return{ask:(0,i.useCallback)(e=>o(e),[]),dialog:(0,a.jsx)(r,{open:n!==null,title:n?.title||``,message:n?.message||``,confirmLabel:n?.confirmLabel||e(`Delete`),danger:!0,onConfirm:()=>{let e=n?.run;o(null),e?.()},onClose:()=>o(null)})}}export{o as t};
-//# sourceMappingURL=useConfirm-Cv7ex-5R.js.map
