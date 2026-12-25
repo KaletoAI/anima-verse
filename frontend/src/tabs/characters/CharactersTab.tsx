@@ -4,7 +4,8 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut, apiDelete } from '../../lib/api'
 import { registerUnsavedGuard } from '../../lib/unsavedGuard'
 import { useToast } from '../../lib/Toast'
-import { UnsavedScopeProvider, useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
+import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
+import { useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { ExportButton, PublishButton } from '../../components/ImportExport'
 import {
@@ -429,8 +430,8 @@ export function CharactersTab() {
   const onSelect = useCallback(
     (name: string) => {
       if (name === selected) {
-        // Re-reading the sheet closes the editors inside it.
-        if (!panels.hasUnsaved()) goTo(name)
+        // Re-reading the sheet resets its draft and closes the editors inside it.
+        if (dirtyRef.current === 0 && !panels.hasUnsaved()) goTo(name)
         return
       }
       if (dirtyRef.current > 0 || panels.hasUnsaved()) {

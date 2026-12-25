@@ -30,12 +30,15 @@ export function WorldTab() {
   }, [guard, selection])
   const [items, setItems] = useState<ItemRef[]>([])
 
-  const reload = useCallback(async () => {
+  /** Answers whether the places could be read: an editor's "Reload" gives its edits up only for a new state. */
+  const reload = useCallback(async (): Promise<boolean> => {
     try {
       const data = await apiGet<{ locations?: Location[] }>('/world/locations')
       setLocations(data.locations || [])
+      return true
     } catch (e) {
       toast(t('Failed to load') + ': ' + (e as Error).message, 'error')
+      return false
     }
   }, [t, toast])
 

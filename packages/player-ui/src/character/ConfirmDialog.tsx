@@ -43,6 +43,11 @@ export function ConfirmDialog({
   const { t } = useI18n()
   const cancelRef = useRef<HTMLButtonElement | null>(null)
 
+  // The key press that opened the question (a dialog that asks before Esc closes it) still travels to the document when
+  // the listener below is added, and would answer it. Only a press made after the opening counts.
+  const openedAt = useRef(0)
+  useEffect(() => { if (open) openedAt.current = performance.now() }, [open])
+
   // ESC closes; lock body scroll while open.
   useEffect(() => {
     if (!open) return
@@ -50,7 +55,7 @@ export function ConfirmDialog({
       if (e.key !== 'Escape') return
       // Esc answers this question only; the dialog behind it (it listens on the window) stays open.
       e.stopPropagation()
-      onClose()
+      if (!e.repeat && e.timeStamp > openedAt.current) onClose()
     }
     document.addEventListener('keydown', onKey)
     const prev = document.body.style.overflow

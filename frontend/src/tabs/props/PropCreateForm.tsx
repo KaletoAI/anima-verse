@@ -16,6 +16,7 @@ import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 import { AREA_KINDS, applyKeyAreas, CATEGORY_DATALIST_ID,
   composePropPrompt } from './propTypes'
 import type { ImageBackendInfo, MeshBackendInfo, PropFull } from './propTypes'
@@ -50,6 +51,9 @@ export function PropCreateForm({ imageBackends, meshBackends, onCreated, onGener
   // the kind on the record, which is what makes every landing mesh split
   // itself into picture areas.
   const [keyAreas, setKeyAreas] = useState<string[]>([])
+
+  useUnsavedGuard(!!(name.trim() || description.trim() || category.trim()) || styleTouched || keyAreas.length > 0
+    || sizeM !== '1')
 
   const imageBackendInfo = imageBackends.find((b) => b.name === imageBackend) || imageBackends[0]
   // 0 = no cap. Above its cap such a backend does not fail, it HANGS.

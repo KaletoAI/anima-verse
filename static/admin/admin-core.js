@@ -70,6 +70,26 @@ function askDialog(build, cancelValue = null) {
     });
 }
 
+/** The question before unsaved work goes; true = it may. */
+function askDiscard(message) {
+    return askDialog((box, close) => {
+        const text = document.createElement('p');
+        text.textContent = message;
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;';
+        for (const [label, value] of [['Cancel', false], ['Discard', true]]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.addEventListener('click', () => close(value));
+            row.appendChild(button);
+        }
+        box.appendChild(text);
+        box.appendChild(row);
+        setTimeout(() => row.firstChild.focus(), 0);
+    }, false);
+}
+
 if (typeof window !== 'undefined') {
     window.AdminCore = {
         escapeHtml,
@@ -78,5 +98,6 @@ if (typeof window !== 'undefined') {
         handleUnauthorized,
         debounce,
         askDialog,
+        askDiscard,
     };
 }

@@ -290,7 +290,7 @@ const data = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
 const elements = new Map();
 const el = id => { if (!elements.has(id)) elements.set(id, {id, value:'', innerHTML:'', textContent:'', hidden:false,
     setAttribute(){}, scrollIntoView(){}, addEventListener(){}, options:[]}); return elements.get(id); };
-const ctx = {document:{getElementById:el, querySelectorAll:()=>[]}, setTimeout:()=>0, clearTimeout:()=>{}, console,
+const ctx = {window:{addEventListener(){}}, document:{getElementById:el, querySelectorAll:()=>[]}, setTimeout:()=>0, clearTimeout:()=>{}, console,
     localStorage:{getItem:()=>null, setItem(){}}, location:{hash:''}, history:{replaceState(){}},
     fetch:()=>Promise.reject(new Error('offline')),
     ModelCombobox:{render:()=>'', attach:()=>({reload(){}})}};

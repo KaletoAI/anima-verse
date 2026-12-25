@@ -23,7 +23,11 @@ const REPAIR_STATUS = {
   unrecorded: 'No publishable result or provider job ID recorded. Retained files are kept.',
 }
 
-export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
+export function PropAssets({ workspace, guard }: {
+  workspace: PropWorkspace
+  /** Asks before the open build panel is replaced. */
+  guard: (go: () => void) => void
+}) {
   const [discardId, setDiscardId] = useState('')
   const { ask, dialog: confirmDialog } = useConfirm()
   const { variantBusy, t, pending, shownImage, srcOk, enc, variant, reloadKey,
@@ -58,7 +62,7 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
               type="button"
               className={`ga-btn ga-btn-sm${generator === g.id ? ' ga-btn-primary' : ''}`}
               aria-pressed={generator === g.id}
-              onClick={() => queueVariant(shownVariant.index, { generator: g.id })}
+              onClick={() => { if (g.id !== generator) guard(() => queueVariant(shownVariant.index, { generator: g.id })) }}
             >
               {t(g.label)}
             </button>

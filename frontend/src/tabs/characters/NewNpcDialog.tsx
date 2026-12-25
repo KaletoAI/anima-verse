@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { announceWrite, apiGet } from '../../lib/api'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { usePersistentState } from '../../lib/usePersistentState'
 import { ModelPicker, type PickerOption } from '../../components/ModelPicker'
 import type { LocationRef } from '../../lib/refs'
@@ -105,6 +106,10 @@ export function NewNpcDialog({
 
   const canSubmit = !!briefing.trim() && !!locationId && !!model && !running
 
+  // What is typed for this one NPC; the models are remembered by the browser.
+  const { guard, dialog: discardDialog } = useDiscardGuard(briefing.trim() !== '' || ttlHours.trim() !== '')
+  const close = () => { if (!running) guard(onClose) }
+
   const submit = async () => {
     if (!canSubmit) return
     setRunning(true)
@@ -197,7 +202,7 @@ export function NewNpcDialog({
     <div
       className="ga-modal-backdrop"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !running) onClose()
+        if (e.target === e.currentTarget) close()
       }}
     >
       <div className="ga-modal" role="dialog" aria-label={t('New temporary NPC')} style={{ maxWidth: 620 }}>
@@ -205,7 +210,7 @@ export function NewNpcDialog({
           <span>✦ {t('New temporary NPC')}</span>
           <button
             className="ga-modal-close"
-            onClick={onClose}
+            onClick={close}
             disabled={running}
             aria-label={t('Close')}
           >
@@ -342,7 +347,7 @@ export function NewNpcDialog({
           )}
         </div>
         <div className="ga-modal-footer">
-          <button className="ga-btn" onClick={onClose} disabled={running}>
+          <button className="ga-btn" onClick={close} disabled={running}>
             {t('Cancel')}
           </button>
           <button
@@ -354,6 +359,7 @@ export function NewNpcDialog({
           </button>
         </div>
       </div>
+      {discardDialog}
     </div>,
     document.body,
   )

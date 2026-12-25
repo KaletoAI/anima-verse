@@ -13,6 +13,7 @@ import { useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useDraft, useDiscardGuard } from '../../lib/useDraft'
 import type { PlaceRevisions } from './placeRevision'
 
 interface Props {
@@ -34,7 +35,8 @@ export function DescriptionSyncPanel({ locationId, roomId, onApplied }: Props) {
   const { t, lang } = useI18n()
   const { toast } = useToast()
   const [busy, setBusy] = useState(false)
-  const [draft, setDraft] = useState<string | null>(null)
+  const { draft, setDraft, load, dirty } = useDraft<string>()
+  const { guard, dialog: discardDialog } = useDiscardGuard(dirty)
   const [inventory, setInventory] = useState<SyncResponse['inventory']>([])
 
   const propose = async () => {
@@ -42,7 +44,7 @@ export function DescriptionSyncPanel({ locationId, roomId, onApplied }: Props) {
     try {
       const data = await apiPost<SyncResponse>(
         `/world/rooms/${encodeURIComponent(roomId)}/description-sync?location_id=${encodeURIComponent(locationId)}`, { lang })
-      setDraft(data.proposal || '')
+      load(data.proposal || '')
       setInventory(data.inventory || [])
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
@@ -59,7 +61,7 @@ export function DescriptionSyncPanel({ locationId, roomId, onApplied }: Props) {
         `/world/rooms/${encodeURIComponent(roomId)}/description?location_id=${encodeURIComponent(locationId)}`,
         { description: draft })
       onApplied?.(saved.description, saved)
-      setDraft(null)
+      load(null)
       toast(t('Description saved.'))
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
@@ -97,7 +99,7 @@ export function DescriptionSyncPanel({ locationId, roomId, onApplied }: Props) {
         value={draft} onChange={(e) => setDraft(e.target.value)} />
       <div className="ga-furnish-actions">
         <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
-          onClick={() => setDraft(null)}>
+          onClick={() => guard(() => load(null))}>
           {t('Cancel')}
         </button>
         <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
@@ -105,6 +107,7 @@ export function DescriptionSyncPanel({ locationId, roomId, onApplied }: Props) {
           {t('Apply')}
         </button>
       </div>
+      {discardDialog}
     </div>
   )
 }

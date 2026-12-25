@@ -18,6 +18,8 @@ import { MeshBackendDialog } from '../../components/MeshBackendDialog'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
+import { useUnsavedScope } from '../../lib/useDraft'
 import { askMarks, markOf, propWord, useVariantMarks } from '../../lib/variantMarks'
 import { PropCreateForm } from './PropCreateForm'
 import { PropDetail } from './PropDetail'
@@ -146,6 +148,8 @@ export function PropsTab() {
   // window.confirm in this admin.
   const [dirty, setDirty] = useState(0)
   const [leaveTo, setLeaveTo] = useState<{ id: string; creating: boolean } | null>(null)
+  /** The forms in the detail that save on their own: the create form and the build panels. */
+  const { scope: forms, guard: guardForms, dialog: leaveFormsDialog } = useUnsavedScope()
   const goTo = useCallback((id: string, creating: boolean) => {
     setLeaveTo(null)
     setCreating(creating)
@@ -160,8 +164,9 @@ export function PropsTab() {
       setLeaveTo({ id, creating })
       return
     }
-    goTo(id, creating)
-  }, [dirty, goTo, selected])
+    if (creating || id !== selected) guardForms(() => goTo(id, creating))
+    else goTo(id, creating)
+  }, [dirty, goTo, guardForms, selected])
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -406,13 +411,14 @@ export function PropsTab() {
         </div>
       </ListPane>
       <section className={`ga-twocol-right prop-workspace-container${!creating && selectedProp ? ' is-workspace' : ''}`}>
+        <UnsavedScopeProvider scope={forms}>
         {creating ? (
           <PropCreateForm
             imageBackends={imageBackends}
             meshBackends={meshBackends}
             onCreated={(id) => { setCreating(false); setSelected(id); void load() }}
             onGenerating={startPoll}
-            onCancel={() => setCreating(false)}
+            onCancel={() => guardForms(() => setCreating(false))}
           />
         ) : selectedProp ? (
           <PropDetail
@@ -451,6 +457,8 @@ export function PropsTab() {
         ) : (
           <div className="ga-placeholder">{t('Pick a prop or create a new one.')}</div>
         )}
+        </UnsavedScopeProvider>
+        {leaveFormsDialog}
         <MeshBackendDialog
           open={regen !== null}
           title={regen?.plan?.kind === 'append' ? t('+ Generate new variant') : t('Regenerate selected variant')}

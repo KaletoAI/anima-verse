@@ -46,7 +46,8 @@ import type { HairStrandRecord } from '@anima/scene-render'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { UnsavedScopeProvider, useDiscardGuard, useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
+import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
+import { useDiscardGuard, useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
 import { stampLabel } from './freshnessText'
 import { GateChips, RecordNumbers, RunButton, RunStatusLine } from './GarmentSteps'
 import { EMPTY_TILE, HAIRDECK_FIT_CHIPS, HAIR_STEP_LABELS, SAFEHAIR_STEP_LABELS, WARN_STYLE, flatFit, num } from './garmentStyle'
@@ -1083,7 +1084,12 @@ export function FieldHairstyles({ character, onOpenFigure }: {
                 {!h.worn ? (
                   <button type="button" className="ga-btn ga-btn-sm" disabled={posting}
                     title={wearBtn.title}
-                    onClick={(e) => { e.stopPropagation(); void wear(h.id) }}>
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      // The worn one moves to the top; the shown one, and what is typed there, stays.
+                      if (current) setSelected(current.id)
+                      void wear(h.id)
+                    }}>
                     {wearBtn.label}
                   </button>
                 ) : null}

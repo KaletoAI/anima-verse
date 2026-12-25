@@ -1,8 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../i18n/I18nProvider'
-import { openRecord, recordDirty, savedRecord, syncRecord } from './recordDraft'
+import { openRecord, recordDirty, savedRecord, syncRecord, takingRecord } from './recordDraft'
 import type { RecordDraft } from './recordDraft'
 import { createUnsavedScope, registerUnsavedGuard } from './unsavedGuard'
 import type { UnsavedScope } from './unsavedGuard'
@@ -35,7 +34,8 @@ export function useDraft<T>() {
  *   const { draft, setDraft, dirty, loaded, saved, takeNext } = useRecordDraft(place.id, place, asDraft)
  *
  * `loaded` is the source the draft was made from — not always the newest one; take the version a save names from it.
- * Call `saved(sent)` after a save, before the reload, and `takeNext()` before a reload the admin asked for;
+ * Call `saved(sent)` after a save, before the reload, and run a reload the admin asked for as `takeNext(reload)`: the state
+ * it brings replaces the edits, a reload that fails (it answers false or throws) leaves them as protected as before.
  * `discard()` goes back to the newest state. `source` must keep its identity between two reloads (a prop, a memo).
  */
 export function useRecordDraft<S, D>(id: string, source: S, toDraft: (source: S) => D) {
@@ -48,12 +48,16 @@ export function useRecordDraft<S, D>(id: string, source: S, toDraft: (source: S)
   }, [])
   const saved = useCallback((sent: D) => { setStored((s) => savedRecord(s, sent)) }, [])
   const discard = useCallback(() => { setStored((s) => openRecord(s.id, s.seen, toDraft)) }, [toDraft])
-  const takeNext = useCallback(() => { setStored((s) => ({ ...s, taking: true })) }, [])
+  const takeNext = useCallback(async (reload: () => Promise<boolean>) => {
+    setStored((s) => takingRecord(s, true))
+    if (!(await reload().catch(() => false))) setStored((s) => takingRecord(s, false))
+  }, [])
   const dirty = useMemo(() => recordDirty(state), [state])
   return { draft: state.draft, setDraft, dirty, loaded: state.loaded, saved, discard, takeNext }
 }
 
-const ScopeContext = createContext<UnsavedScope | null>(null)
+/** The scope an editor reports to; set by `UnsavedScopeProvider` (lib/UnsavedScopeProvider). */
+export const ScopeContext = createContext<UnsavedScope | null>(null)
 
 /** Reports an editor's unsaved state to the shell (tab switch, reload of the page) and to the scopes around it. */
 export function useUnsavedGuard(dirty: boolean) {
@@ -111,8 +115,4 @@ export function useUnsavedScope() {
   const parent = useContext(ScopeContext)
   const [scope] = useState(() => createUnsavedScope(parent))
   return { scope, ...useQuestion(scope.hasUnsaved) }
-}
-
-export function UnsavedScopeProvider({ scope, children }: { scope: UnsavedScope; children: ReactNode }) {
-  return <ScopeContext.Provider value={scope}>{children}</ScopeContext.Provider>
 }

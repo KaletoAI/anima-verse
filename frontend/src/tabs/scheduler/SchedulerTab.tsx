@@ -3,6 +3,7 @@ import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 
 interface Job {
   id?: string
@@ -225,6 +226,8 @@ export function SchedulerTab() {
   const [jobs, setJobs] = useState<Job[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState<FormState>(INITIAL_FORM)
+  // The two kinds are picks that stay after a job was created; the rest is typed for one job.
+  useUnsavedGuard(JSON.stringify(form) !== JSON.stringify({ ...INITIAL_FORM, trigger: form.trigger, action: form.action }))
   const [submitting, setSubmitting] = useState(false)
   const [calendar, setCalendar] = useState<CalendarInfo>(EMPTY_CALENDAR)
   // A frozen world makes the scheduler refuse EVERY run, manual ones

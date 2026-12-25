@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 
 /**
@@ -53,6 +54,9 @@ export function NewCharacterDialog({ existing, onClose, onCreated }: Props) {
   )
   const canSubmit = !!trimmed && !!template && !duplicate && !busy
 
+  const { guard, dialog: discardDialog } = useDiscardGuard(trimmed !== '')
+  const close = () => { if (!busy) guard(onClose) }
+
   const submit = async () => {
     if (!canSubmit) return
     setBusy(true)
@@ -68,8 +72,9 @@ export function NewCharacterDialog({ existing, onClose, onCreated }: Props) {
     }
   }
 
-  return (
-    <div className="ga-modal-backdrop" onMouseDown={onClose}>
+  // The question stands beside the backdrop, not in it: a click in it would reach the backdrop's handler.
+  return (<>
+    <div className="ga-modal-backdrop" onMouseDown={close}>
       <div
         className="ga-modal"
         style={{ maxWidth: 440 }}
@@ -77,7 +82,7 @@ export function NewCharacterDialog({ existing, onClose, onCreated }: Props) {
       >
         <div className="ga-modal-header">
           <span>{t('New character')}</span>
-          <button className="ga-modal-close" onClick={onClose} disabled={busy}>
+          <button className="ga-modal-close" onClick={close} disabled={busy}>
             ×
           </button>
         </div>
@@ -132,7 +137,7 @@ export function NewCharacterDialog({ existing, onClose, onCreated }: Props) {
           </Field>
         </div>
         <div className="ga-modal-footer">
-          <button className="ga-btn" onClick={onClose} disabled={busy}>
+          <button className="ga-btn" onClick={close} disabled={busy}>
             {t('Cancel')}
           </button>
           <button className="ga-btn ga-btn-primary" onClick={submit} disabled={!canSubmit}>
@@ -141,5 +146,6 @@ export function NewCharacterDialog({ existing, onClose, onCreated }: Props) {
         </div>
       </div>
     </div>
-  )
+    {discardDialog}
+  </>)
 }

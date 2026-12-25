@@ -453,6 +453,7 @@ const presetsPayload={
 };
 let postedRpStart=null, postedPresetSave=null, postedPresetDelete=null;
 const ctx={
+    window:{addEventListener(){}},
     document:{getElementById:el,querySelectorAll:()=>[],activeElement:null},
     setTimeout:()=>0,clearTimeout:()=>{},console,
     localStorage:{getItem:()=>null,setItem(){}},location:{hash:''},history:{replaceState(){}},

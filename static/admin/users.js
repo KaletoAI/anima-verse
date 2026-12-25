@@ -10,6 +10,27 @@ let CONFIRM_DELETE_ID = null;
 // Set when a save was refused as stale (409): closing the dialog then reloads
 // the list, so the next edit starts from the current state of the user.
 let RELOAD_ON_CLOSE = false;
+// What the dialog showed when it opened (JSON of its fields); null while it is closed.
+let EDIT_OPENED = null;
+
+function editFields() {
+    return JSON.stringify([
+        document.getElementById('edit-username').value,
+        document.getElementById('edit-role').value,
+        document.getElementById('edit-password').value,
+        Array.from(document.querySelectorAll('#edit-chars-box input:checked')).map(i => i.value),
+    ]);
+}
+
+function isEdited() {
+    return EDIT_OPENED !== null && editFields() !== EDIT_OPENED;
+}
+
+window.addEventListener('beforeunload', e => {
+    if (!isEdited()) return;
+    e.preventDefault();
+    e.returnValue = '';
+});
 
 async function loadAll() {
     try {
@@ -72,14 +93,23 @@ function openEdit(userId) {
         '<label class="char-row"><input type="checkbox" value="' + escapeHtml(c) + '"' + (assigned.has(c) ? ' checked' : '') + '><span>' + escapeHtml(c) + '</span></label>'
     ).join('');
     document.getElementById('modal-bg').classList.add('show');
+    EDIT_OPENED = editFields();
 }
 
 function toggleAllChars(checked) {
     document.querySelectorAll('#edit-chars-box input[type="checkbox"]').forEach(cb => { cb.checked = !!checked; });
 }
 
+// Cancel: asks first when something was changed or typed.
+async function leaveEdit() {
+    if (isEdited() && !(await window.AdminCore.askDiscard(
+        'This user has changes that were never saved. Closing discards them.'))) return;
+    closeEdit();
+}
+
 function closeEdit() {
     document.getElementById('modal-bg').classList.remove('show');
+    EDIT_OPENED = null;
     EDIT_ID = null;
     if (RELOAD_ON_CLOSE) {
         RELOAD_ON_CLOSE = false;

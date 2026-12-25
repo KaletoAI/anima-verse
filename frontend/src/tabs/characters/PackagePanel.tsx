@@ -6,7 +6,8 @@ import { apiGet, apiPost } from '../../lib/api'
 import { isGeneratorBackend } from '../../lib/imageBackends'
 import { loadCharacters } from '../../lib/refs'
 import { useToast } from '../../lib/Toast'
-import { UnsavedScopeProvider, useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
+import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
+import { useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
 import { LinkedCharacterPanel } from './LinkedCharacterPanel'
 import {
   PanelFieldControl,

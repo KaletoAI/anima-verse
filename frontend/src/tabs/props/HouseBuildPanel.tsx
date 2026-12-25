@@ -3,6 +3,7 @@ import { Field } from '@anima/player-ui'
 import { SliderInput } from '../../components/SliderInput'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
+import { useDraft, useUnsavedGuard } from '../../lib/useDraft'
 import { SurfaceKindSelect } from '../world/SurfaceKindSelect'
 import type { SurfaceKind } from '../world/worldTypes'
 import type { HouseSpec } from './propTypes'
@@ -26,7 +27,8 @@ export function HouseBuildPanel({ base, prepareBase, onBuilt, onChanged }: {
 }) {
   const { t } = useI18n()
   const [status, setStatus] = useState<HouseStatus | null>(null)
-  const [spec, setSpec] = useState<HouseSpec | null>(null)
+  const { draft: spec, setDraft: setSpec, load: loadSpec, dirty } = useDraft<HouseSpec>()
+  useUnsavedGuard(dirty)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const alive = useRef(true)
@@ -37,10 +39,10 @@ export function HouseBuildPanel({ base, prepareBase, onBuilt, onChanged }: {
     alive.current = true
     let cancelled = false
     void apiGet<HouseStatus>(`${base}/house`).then(data => {
-      if (!cancelled) { setStatus(data); setSpec(data.spec) }
+      if (!cancelled) { setStatus(data); loadSpec(data.spec) }
     }).catch((e: Error) => { if (!cancelled) setError(e.message) })
     return () => { cancelled = true; alive.current = false }
-  }, [base])
+  }, [base, loadSpec])
   useEffect(() => {
     if (!running) return
     let cancelled = false
@@ -52,7 +54,7 @@ export function HouseBuildPanel({ base, prepareBase, onBuilt, onChanged }: {
         setStatus(data)
         setError('')
         if (!data.running) {
-          setSpec(data.spec)
+          loadSpec(data.spec)
           await callbacks.current.onBuilt()
           return
         }
@@ -61,7 +63,7 @@ export function HouseBuildPanel({ base, prepareBase, onBuilt, onChanged }: {
     }
     timer = setTimeout(() => { void poll() }, 3000)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [base, running])
+  }, [base, running, loadSpec])
 
   const action = async (kind: 'save' | 'build' | 'copy' | 'reset') => {
     if (!spec || busy || running) return
@@ -71,13 +73,13 @@ export function HouseBuildPanel({ base, prepareBase, onBuilt, onChanged }: {
       if (!target || !alive.current) return
       const saved = await apiPut<HouseSpec>(`${target}/house`, spec)
       if (!alive.current) return
-      setSpec(saved)
+      loadSpec(saved)
       if (kind === 'build') {
         await apiPost(`${target}/house/build`, {})
         if (alive.current) setStatus(current => current ? { ...current, running: true, error: '' } : current)
       } else if (kind === 'reset') {
         const reset = await apiPost<{ spec: HouseSpec }>(`${target}/house/reset-footprint`, {})
-        if (alive.current) setSpec(reset.spec)
+        if (alive.current) loadSpec(reset.spec)
       } else if (kind === 'copy') {
         const index = Number(target.substring(target.lastIndexOf('/') + 1))
         await apiPost(`${target.substring(0, target.lastIndexOf('/variants/'))}/house/copy-layout`, { from: index })

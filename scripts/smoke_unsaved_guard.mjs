@@ -36,7 +36,14 @@
  *     edited to 9, saved(9), typed 10, r9    -> draft 10 kept, dirty
  *     edited to 9, Reload asked for, r2      -> draft 2, clean; the reload after that keeps edits again
  *   Item size ("" = default): "" -> null; "0.25", "0,25" -> 0.25; "0", "-1", "abc", "5.01" -> refused.
- *   Every file that keeps a dirty state asks through the hook or hands the state up; an exception is listed with its
+ *     edited to 9, Reload asked for, it fails; then r2 -> draft 9 kept, dirty (the wish is over); it succeeds -> draft 2
+ *   The key press that opened a question (time stamp 5, opened later) does not answer it, nor does its repeat; the next
+ *   Esc closes it, once. The old dialog closed at the first one.
+ *   Hair settings of a hairstyle (saved: shift 0.01 m, colour #112233, stiffness 1, no cut): nothing dragged -> clean; each
+ *   dragged alone -> dirty; dragged back to the saved value -> clean.
+ *   Users dialog and sampler preset (source, note): untouched -> a reload and Cancel / another model do not ask; edited ->
+ *   both ask, and staying keeps what was typed.
+ *   Every file that keeps a dirty state or a draft asks through the hook or hands the state up; an exception is listed with its
  *   reason. A dialog with fields asks in its own component, or is listed with its reason (three were found that way).
  *   The two server pages ask the browser's question exactly while dirty; Templates also asks before another
  *   template replaces unsaved text (staying puts the select back) and before the override is deleted.
@@ -242,6 +249,129 @@ try {
   eq('edited, Reload asked for', says(taken), '2 clean of 2');
   eq('… only once', says(rec.syncRecord(edit(taken, 7), 'a', r9, copy)), '7 dirty of 2');
 
+  // ── 6b. components, with a React that keeps state, reruns and remembers effects ──
+  const host = { slots: [], at: 0, again: false, effects: [] };
+  globalThis.__host = host;
+  const liveReact = `const h = globalThis.__host;
+    const slot = (make) => { const i = h.at++; if (!(i in h.slots)) h.slots[i] = make(); return h.slots[i]; };
+    const same = (a, b) => a && b && a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+    export const useState = (v) => { const s = slot(() => { const c = { value: typeof v === 'function' ? v() : v };
+      c.set = (n) => { const next = typeof n === 'function' ? n(c.value) : n; if (!Object.is(next, c.value)) { c.value = next; h.again = true; } };
+      return c; }); return [s.value, s.set]; };
+    export const useRef = (v) => slot(() => ({ current: v }));
+    export const useMemo = (f, d) => { const s = slot(() => ({})); if (!same(s.d, d)) { s.v = f(); s.d = d; } return s.v; };
+    export const useCallback = (f, d) => useMemo(() => f, d);
+    export const useEffect = (f, d) => { const s = slot(() => ({})); if (!same(s.d, d)) { s.d = d; h.effects.push(() => { s.off?.(); s.off = f(); }); } };
+    export const createContext = () => ({}); export const useContext = () => null;`;
+  const livePlugin = {
+    name: 'live',
+    setup(build) {
+      const live = { ...stubs, react: liveReact, 'react-dom': 'export const createPortal = (n) => n;',
+        'react/jsx-runtime': 'export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx; export const Fragment = "f";',
+        '../I18nProvider': stubs['../i18n/I18nProvider'], '../../i18n/I18nProvider': stubs['../i18n/I18nProvider'],
+        '../../lib/api': 'export const apiPost = async () => {};', '../../lib/Toast': 'export const useToast = () => ({ toast() {} });',
+        './HairstyleParts': 'export const Swatch = null;' };
+      build.onResolve({ filter: /.*/ }, (a) => (a.path in live ? { path: a.path, namespace: 'live' } : null));
+      build.onLoad({ filter: /.*/, namespace: 'live' }, (a) => ({ contents: live[a.path], loader: 'js' }));
+    },
+  };
+  /** A fresh component; the one before is unmounted. */
+  const mount = () => { host.slots.forEach((s) => s.off?.()); host.slots = []; };
+  /** Renders until nothing sets a state any more; the effects run after each render. */
+  const render = (fn) => {
+    let out;
+    do {
+      host.again = false; host.at = 0; host.effects = [];
+      out = fn();
+      host.effects.forEach((f) => f());
+    } while (host.again);
+    return out;
+  };
+
+  globalThis.document = { body: { style: {} }, on: new Set(),
+    addEventListener(type, fn) { this.on.add(fn); }, removeEventListener(type, fn) { this.on.delete(fn); } };
+  const escAt = (timeStamp, repeat = false) => {
+    let stopped = false;
+    for (const fn of [...document.on]) fn({ key: 'Escape', timeStamp, repeat, stopPropagation() { stopped = true; } });
+    return stopped;
+  };
+  const DIALOG = 'packages/player-ui/src/character/ConfirmDialog.tsx';
+  const oldDialog = join(dir, 'OldConfirmDialog.tsx');
+  await writeFile(oldDialog, execFileSync('git', ['show', 'd2ceaea6e:' + DIALOG], { cwd: ROOT }));
+  for (const [name, path, wants] of [['dialog', join(ROOT, DIALOG), '0,0,1'], ['old dialog', oldDialog, '1,2,3']]) {
+    const { ConfirmDialog } = await load(path, [livePlugin]);
+    mount();
+    let closed = 0;
+    const show = (open) => render(() => ConfirmDialog({ open, title: 't', message: 'm', onConfirm() {}, onClose: () => { closed += 1; } }));
+    show(false);
+    const pressed = performance.now();
+    await new Promise((r) => { setTimeout(r, 5); });
+    show(true);
+    const after = [];
+    escAt(pressed); after.push(closed);
+    show(true);   // a render of the caller brings a new onClose
+    escAt(performance.now() + 1, true); after.push(closed);
+    escAt(performance.now() + 1); after.push(closed);
+    eq(name + ': closed after the opening press, its repeat, the next press', after.join(), wants);
+    if (name === 'dialog') eq('dialog: Esc never reaches what stands behind', escAt(pressed), true);
+    show(false);
+  }
+
+  const draftHook = join(dir, 'record.ts');
+  await writeFile(draftHook, 'export { useRecordDraft } from ' + JSON.stringify(join(SRC, 'lib/useDraft.tsx')) + ';');
+  const { useRecordDraft } = await load(draftHook, [livePlugin]);
+  for (const [name, ok, want] of [['fails', false, '9 dirty'], ['throws', null, '9 dirty'], ['succeeds', true, '2 clean']]) {
+    mount();
+    let source = r1;
+    const look = () => render(() => useRecordDraft('a', source, copy));
+    look().setDraft({ n: 9 });
+    await look().takeNext(async () => { if (ok === null) throw new Error('x'); if (ok) source = r2; look(); return ok; });
+    look();
+    source = r2;   // the poll or the next reload
+    const end = look();
+    eq('Reload asked for, it ' + name, end.draft.n + (end.dirty ? ' dirty' : ' clean'), want);
+  }
+
+  const { HairLiveControls } = await load(join(SRC, 'tabs/characters/HairLiveControls.tsx'), [livePlugin]);
+  const nodes = (n) => (Array.isArray(n) ? n.flatMap(nodes) : n && typeof n === 'object' ? [n, ...nodes(n.props?.children)] : []);
+  const hd = { placement: { forward_m: 0.01, tilt_deg: null, width_scale: null, up_m: null, default_forward_m: 0,
+    limits: { forward_m: 0.05, up_m: 0.05, tilt_deg: [-15, 30], width_scale: [0.5, 2] }, fitted: null },
+    colour: { target: '#112233' }, chains: { stiffness: 1, limits: [0.2, 5], swing: true, count: 1, fitted: true } };
+  const cutPanel = { saved: {}, at: [], limits: { max_cm: [3, 150], ends_cm: [0.5, 12] }, auto_ends_cm: 3 };
+  const listening = listeners.size;
+  const hairAsks = (mode, drags) => {
+    mount();
+    const show = () => render(() => HairLiveControls({ character: 'demo', itemId: 'i', mode, hd, info: {}, busy: false,
+      previewSwings: 'swings', cutPanel: mode === 'haar' ? cutPanel : null, onDraft() {}, onRuler() {}, onSaved() {} }));
+    let tree = show();
+    for (const [label, value] of drags) {
+      const node = nodes(tree).find((x) => x.props?.label === label || x.props?.['aria-label'] === label);
+      node.props.onChange(node.props.label ? value : { target: { value } });
+      tree = show();
+    }
+    return reloadAsks();
+  };
+  for (const [mode, label, value, saved] of [['hairdeck', 'Forward shift', 20, 10], ['hairdeck', 'Hair colour', '#445566', '#112233'],
+    ['hairdeck', 'Stiffness', 2, 1], ['haar', 'Ends', 5, null]]) {
+    eq('hair, nothing dragged (' + mode + ')', hairAsks(mode, []), false);
+    eq('hair, ' + label + ' dragged', hairAsks(mode, [[label, value]]), true);
+    if (saved !== null) eq('hair, ' + label + ' dragged back', hairAsks(mode, [[label, value], [label, saved]]), false);
+  }
+  mount();
+  eq('hair controls gone: their listener too', listeners.size, listening);
+  delete globalThis.document;
+
+  // ── 6c. what a list reload may not take away ──────────────────────────────
+  const hairList = readFileSync(join(SRC, 'tabs/characters/FieldHairstyles.tsx'), 'utf8');
+  eq('Wear pins the shown hairstyle first', /if \(current\) setSelected\(current\.id\)\s+void wear\(h\.id\)/.test(hairList), true);
+  const sheet = readFileSync(join(SRC, 'tabs/characters/CharactersTab.tsx'), 'utf8');
+  eq('the open character with a draft is not read again', /if \(name === selected\) \{[^}]*if \(dirtyRef\.current === 0 && !panels\.hasUnsaved\(\)\) goTo\(name\)/.test(sheet), true);
+  const itemsTab = readFileSync(join(SRC, 'tabs/items/ItemsTab.tsx'), 'utf8');
+  const reloadBody = /const reload = useCallback\(async \(\) => \{([\s\S]*?)\n {2}\}, \[/.exec(itemsTab)[1];
+  eq('a mesh save keeps the Details draft', /<ItemMeshTab[\s\S]*?onSaved=\{\(\) => \{ void reload\(\) \}\}/.test(itemsTab)
+    && !/loadDraft|setDraft/.test(reloadBody), true);
+  eq('Move asks first', /const move = useCallback\(\s*\(target: [^)]*\) => guard\(async/.test(itemsTab), true);
+
   // ── 7. the item's size field ──────────────────────────────────────────────
   const { parseItemSize } = await load(join(SRC, 'tabs/items/itemSize.ts'));
   const size = (text) => JSON.stringify(parseItemSize(text));
@@ -253,33 +383,53 @@ try {
 
   // ── 8. every file with a dirty state ──────────────────────────────────────
   const STATE = /\b(?:const|let) \[?(?:\w*[dD]irty|\w*[cC]hanged|unsaved\w*|edited)\b(?! = (?:async )?(?:useCallback|\())/;
+  const DRAFT = /\bconst (?:\[(?:draft|drafts|\w+Drafts?|\w+Edit|spec|form), |\{[^}=]*\bdraft\b[^}=]*\} = use(?:Record)?Draft\b)/;
   const ASKS = /\b(?:useDiscardGuard|useUnsavedGuard|registerUnsavedGuard)\(|\bon(?:Dirty|Unsaved)\?*\.?\(/;
   /** No draft of their own, each with the reason. */
   const EXEMPT = {
     'tabs/characters/BodyShapePanel.tsx': 'the draft lives in FieldBaseBody, which asks',
     'tabs/characters/BodyShapePreview.tsx': 'a redraw flag of the viewer',
+    'components/MeshBackendDialog.tsx': 'the face counts of one request',
+    'components/SliderInput.tsx': 'the typed number is handed over on blur',
     'tabs/characters/FootwearSteps.tsx': 'the width cap is stored on release',
+    'tabs/characters/WardrobeGarment.tsx': 'FootwearAllowance, which edits the two drafts, asks for them',
     'tabs/characters/WardrobeTab.tsx': 'counts mode changes that are already stored',
     'tabs/characters/collisionChannelsModel.ts': 'pure preview function',
     'tabs/characters/freshnessText.ts': 'pure text function',
     'tabs/characters/hairstylesModel.ts': 'pure text function',
+    'tabs/improvements/NewImprovementDialog.tsx': 'the label of one request',
+    'tabs/items/ItemForm.tsx': 'the tag being typed; the item draft lives in ItemsTab, which asks',
     'tabs/map/Flights.tsx': 'MapTab asks for its draft',
     'tabs/map/HardBorders.tsx': 'MapTab asks for its draft',
     'tabs/map/Railways.tsx': 'MapTab asks for its draft',
+    'tabs/map/TerrainTools.tsx': 'number fields that hand over on blur; MapTab asks for the area',
     'tabs/poses/ContactRelations.tsx': 'the drafts live in ClipLibrary, which hands its state up',
+    'tabs/props/PropModelPanel.tsx': 'the face budget goes into the change buffer of usePropWorkspace at every key',
     'tabs/props/PropsTab.tsx': 'usePropWorkspace asks; the tab only shows its count',
+    'tabs/props/WaterPanel.tsx': 'a slider that is stored on release',
     'tabs/props/dims.ts': 'pure size function',
+    'tabs/setup/AtmosphereZoneMap.tsx': 'the clicks of an outline being drawn; a finished one goes to SetupTab, which asks',
+    'tabs/world/BuildingModelPanel.tsx': 'number fields that are stored on blur',
+    'tabs/world/RoomModelAdjust.tsx': 'number fields that are stored on blur',
     'tabs/world/RoomLayoutEditor.tsx': 'edits the draft of LocationEditor, which asks',
   };
-  const keeping = files.filter((f) => STATE.test(readFileSync(f, 'utf8'))).map((f) => relative(SRC, f)).sort();
+  const keeps = (text) => STATE.test(text) || DRAFT.test(text);
+  for (const [line, want] of [['const [draft, setDraft] = useState(1)', true], ['const [drafts, setDrafts] = useState(1)', true],
+    ['const [blendEdit, setBlendEdit] = useState(1)', true], ['const [spec, setSpec] = useState(1)', true],
+    ['const [nameDraft, setNameDraft] = useState(1)', true], ['const { draft: spec, load } = useDraft()', true],
+    ['const [busy, setBusy] = useState(1)', false], ['const { draft, train } = rail', false]]) eq('draft-like: ' + line, keeps(line), want);
+  const keeping = files.filter((f) => keeps(readFileSync(f, 'utf8'))).map((f) => relative(SRC, f)).sort();
   const silent = keeping.filter((f) => !ASKS.test(readFileSync(join(SRC, f), 'utf8')) && !(f in EXEMPT));
-  eq('files with a dirty state that never ask', silent.join('\n'), '');
+  eq('files with a dirty state or a draft that never ask', silent.join('\n'), '');
   eq('exceptions without a dirty state', Object.keys(EXEMPT).filter((f) => !keeping.includes(f)).join(), '');
   const FORMS = ['setup/SetupTab', 'terrain/TerrainDetail', 'storyteller/StorytellerTab', 'quests/StoriesView',
     'items/ItemMeshTab', 'characters/DailyScheduleGrid', 'characters/KnownLocationsEditor', 'characters/SecretsEditor',
     'characters/LinkedCharacterPanel', 'characters/PackagePanel', 'characters/MeshRepairPanel',
     'characters/CollisionScales', 'characters/CollisionChannels', 'intents/IntentsTab', 'events/EventsTab',
-    'states/ValuesPane', 'world/LocationEditor', 'world/RoomEditor', 'world/LightEditors', 'world/HullStyleEditor'];
+    'states/ValuesPane', 'world/LocationEditor', 'world/RoomEditor', 'world/LightEditors', 'world/HullStyleEditor',
+    'characters/HairLiveControls', 'characters/NewCharacterDialog', 'characters/NewNpcDialog', 'map/SurfaceTexturesTab',
+    'props/SignBuildPanel', 'props/HouseBuildPanel', 'props/MotionBuildPanel', 'props/PropCreateForm',
+    'scheduler/SchedulerTab', 'world/DescriptionSyncPanel'];
   const oldText = (path) => execFileSync('git', ['show', 'd2ceaea6e:' + path], { cwd: ROOT }).toString();
   for (const f of FORMS) {
     const path = 'frontend/src/tabs/' + f + '.tsx';
@@ -303,8 +453,6 @@ try {
     'tabs/characters/GarmentMeshView.tsx#GarmentMeshViewer': PICK,
     'tabs/characters/MeshRegenerateDialog.tsx#MeshRegenerateDialog': JOB,
     'tabs/characters/ModelFaceActions.tsx#ModelFaceActions': JOB,
-    'tabs/characters/NewCharacterDialog.tsx#NewCharacterDialog': 'a name and a template',
-    'tabs/characters/NewNpcDialog.tsx#NewNpcDialog': JOB,
     'tabs/characters/OutfitBatchDialog.tsx#OutfitBatchDialog': JOB,
     'tabs/characters/PackagePanelFields.tsx#ItemPickerDialog': PICK,
     'tabs/characters/TemplateSelector.tsx#TemplateSelector': PICK,
@@ -347,7 +495,7 @@ try {
     const answers = [];
     const win = {
       addEventListener: (type, fn) => { if (type === 'beforeunload') unload.push(fn); },
-      AdminCore: { debounce: (fn) => fn, handleUnauthorized() {}, askDialog: async () => { win.asked += 1; return answers.shift(); } },
+      AdminCore: { debounce: (fn) => fn, handleUnauthorized() {}, askDiscard: async () => { win.asked += 1; return answers.shift(); } },
       asked: 0,
     };
     const body = (url) => (url === '/admin/templates/list'
@@ -405,6 +553,89 @@ try {
   eq('old templates: a reload does not ask', oldPage.reloadAsks(), false);
   await oldPage.click('btn-delete-override');
   eq('old templates: the first click deleted', oldPage.deletes(), 1);
+
+  /** The Users page: its dialog, with the question answered from `answers`. */
+  const usersPage = (source) => {
+    const els = {};
+    const el = (id) => (els[id] ??= { id, value: '', style: {}, innerHTML: '', textContent: '', open: false,
+      classList: { add() { els[id].open = true; }, remove() { els[id].open = false; }, toggle() {} } });
+    const unload = [], answers = [];
+    let asked = 0, checked = ['Alpha'];
+    const ctx = vm.createContext({ console, setTimeout: () => 0, fetch: () => new Promise(() => {}),
+      document: { getElementById: el, querySelectorAll: () => checked.map((value) => ({ value })) },
+      window: { location: {}, addEventListener: (type, fn) => { if (type === 'beforeunload') unload.push(fn); },
+        AdminCore: { askDiscard: async () => { asked += 1; return answers.shift(); } } } });
+    vm.runInContext(source, ctx);
+    vm.runInContext("USERS = [{ id: 'u1', username: 'demo', role: 'user', allowed_characters: ['Alpha'] }]; CHARS = ['Alpha'];", ctx);
+    return { ctx, el, answers, asked: () => asked, open: () => els['modal-bg'].open, check: (names) => { checked = names; },
+      reloadAsks: () => unload.some((fn) => { let asks = false; fn({ preventDefault() { asks = true; } }); return asks; }) };
+  };
+  const users = usersPage(readFileSync(join(ROOT, 'static/admin/users.js'), 'utf8'));
+  eq('users, dialog closed: a reload does not ask', users.reloadAsks(), false);
+  users.ctx.openEdit('u1');
+  eq('users, untouched: a reload does not ask', users.reloadAsks(), false);
+  await users.ctx.leaveEdit();
+  eq('users, untouched: Cancel closes at once', [users.asked(), users.open()].join(), '0,false');
+  users.ctx.openEdit('u1');
+  users.check([]);
+  eq('users, a character unticked: a reload asks', users.reloadAsks(), true);
+  users.check(['Alpha']);
+  eq('users, ticked again: a reload does not ask', users.reloadAsks(), false);
+  users.el('edit-password').value = 'x';
+  users.answers.push(false, true);
+  await users.ctx.leaveEdit();
+  eq('users, a password typed, stay', [users.asked(), users.open(), users.el('edit-password').value].join(), '1,true,x');
+  await users.ctx.leaveEdit();
+  eq('users, discard', [users.asked(), users.open(), users.reloadAsks()].join(), '2,false,false');
+  eq('users: the Cancel button asks', readFileSync(join(ROOT, 'app/routes/admin_settings.py'), 'utf8').includes('onclick="leaveEdit()">Cancel'), true);
+  const oldUsers = usersPage(oldText('static/admin/users.js'));
+  oldUsers.ctx.openEdit('u1');
+  oldUsers.el('edit-password').value = 'x';
+  eq('old users: a reload does not ask', oldUsers.reloadAsks(), false);
+
+  /** The Roleplay tab of the models page with two models that have a preset. */
+  const presetPage = async (source) => {
+    const els = {};
+    const el = (id) => (els[id] ??= { id, value: '', innerHTML: '', textContent: '', hidden: false, options: [],
+      setAttribute() {}, addEventListener() {}, scrollIntoView() {} });
+    const unload = [], answers = [];
+    let asked = 0;
+    el('rpPresetSource').value = 'card';
+    el('rpProvider').value = 'P';
+    const settle = () => new Promise((r) => { setTimeout(r, 10); });
+    const ctx = vm.createContext({ console, setTimeout: () => 0, clearTimeout() {}, location: { hash: '' }, history: { replaceState() {} },
+      localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: el, querySelectorAll: () => [] },
+      ModelCombobox: { render: () => '', attach: () => ({ reload() {} }) },
+      fetch: async (url, init) => (url === '/admin/settings/llm-sampler-presets'
+        ? { ok: true, json: async () => (init ? { preset: JSON.parse(init.body).preset }
+          : { presets: { 'p::a': { source: 'own', note: 'note a' }, 'p::b': { source: 'card', note: 'note b' } } }) }
+        : { ok: false, json: async () => ({}) }),
+      window: { addEventListener: (type, fn) => { if (type === 'beforeunload') unload.push(fn); },
+        AdminCore: { askDiscard: async () => { asked += 1; return answers.shift(); } } } });
+    vm.runInContext(readFileSync(join(ROOT, 'static/admin/models.js'), 'utf8').replace(/loadData\(\);\s*suitInit\(\);\s*$/, ''), ctx);
+    vm.runInContext(source, ctx);
+    await settle();
+    return { ctx, el, answers, asked: () => asked, note: () => el('rpPresetNote').value,
+      async pick(model) { el('rpModel').value = model; ctx.rpApplyModelPreset(); await settle(); },
+      reloadAsks: () => unload.some((fn) => { let asks = false; fn({ preventDefault() { asks = true; } }); return asks; }) };
+  };
+  const preset = await presetPage(readFileSync(join(ROOT, 'static/admin/models-rp.js'), 'utf8'));
+  await preset.pick('a');
+  eq('preset, loaded: no question', [preset.asked(), preset.note(), preset.reloadAsks()].join(), '0,note a,false');
+  preset.el('rpPresetNote').value = 'typed';
+  eq('preset, typed: a reload asks', preset.reloadAsks(), true);
+  preset.answers.push(false, true);
+  await preset.pick('b');
+  eq('preset, typed, stay: the note stays', [preset.asked(), preset.note()].join(), '1,typed');
+  await preset.pick('b');
+  eq('preset, typed, discard: the note of the model', [preset.asked(), preset.note(), preset.reloadAsks()].join(), '2,note b,false');
+  preset.el('rpPresetNote').value = 'mine';
+  await preset.ctx.rpSavePreset();
+  eq('preset, saved: a reload does not ask', preset.reloadAsks(), false);
+  const oldPreset = await presetPage(oldText('static/admin/models-rp.js'));
+  oldPreset.el('rpPresetNote').value = 'typed';
+  await oldPreset.pick('b');
+  eq('old preset: the typed note was replaced', oldPreset.note(), 'note b');
 
   const settingsAsks = (source, dirtyNow) => {
     const m = /window\.addEventListener\('beforeunload', (\w+)\);/.exec(source);

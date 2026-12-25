@@ -17,6 +17,8 @@ import {
   type PropActionIssue, type PropVariantGenerator, type PropWorkspaceArea,
 } from './propTypes'
 import { useConfirm } from '../../lib/useConfirm'
+import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
+import { useUnsavedScope } from '../../lib/useDraft'
 
 const GENERATOR_TAB_LABEL: Record<PropVariantGenerator, string> = {
   img2mesh: 'img2mesh',
@@ -37,6 +39,8 @@ export function PropDetail(props: PropDetailProps) {
   const marks = useVariantMarks()
   const { toast } = useToast()
   const { ask, dialog: confirmDialog } = useConfirm()
+  /** The build panel of the shown variant keeps its own form: another variant, type or area unmounts it. */
+  const { scope: forms, guard, dialog: leaveDialog } = useUnsavedScope()
   const [addingVariant, setAddingVariant] = useState(false)
   const { t, prop, enc, nameNow, area, navigate, mobilePane, setMobilePane,
     dirtyCount, saving, save, discard, discardArmed, setDiscardArmed,
@@ -73,7 +77,8 @@ export function PropDetail(props: PropDetailProps) {
     { id: 'places', label: 'Places' },
     { id: 'appearance', label: 'Appearance' },
   ]
-  const openIssue = (issue: PropActionIssue) => {
+  const openArea = (id: PropWorkspaceArea) => { if (id === area) navigate(id); else guard(() => navigate(id)) }
+  const openIssue = (issue: PropActionIssue) => guard(() => {
     const actionMatch = /^actions\.(\d+)/.exec(issue.path)
     const variantMatch = /^model_variants\.(\d+)/.exec(issue.path)
     let markerToSelect: number | undefined
@@ -104,7 +109,7 @@ export function PropDetail(props: PropDetailProps) {
         field?.scrollIntoView({ block: 'nearest' })
       })
     })
-  }
+  })
   return <div className={`prop-workspace is-${mobilePane}`}>
     <header className="prop-workspace-header">
       <div className="prop-workspace-title">
@@ -147,6 +152,7 @@ export function PropDetail(props: PropDetailProps) {
       </div>
     </header>
     {confirmDialog}
+    {leaveDialog}
     {variantLoadError && <p role="alert">{variantLoadError} <button type="button" className="ga-btn ga-btn-sm" onClick={() => { void loadVariants() }}>{t("Reload variants")}</button></p>}
     <div className="prop-workspace-context" style={{ flexWrap: 'wrap', gap: 8 }}>
       <span id="prop-workspace-variant-label">{t("Variant")}</span>
@@ -156,7 +162,7 @@ export function PropDetail(props: PropDetailProps) {
           return <button key={v.uid} type="button"
             className={`ga-btn ga-btn-sm${variant === v.index ? ' ga-btn-primary' : ''}`}
             aria-pressed={variant === v.index} disabled={saving}
-            onClick={() => setVariant(v.index)}>
+            onClick={() => { if (v.index !== variant) guard(() => setVariant(v.index)) }}>
             {v.label || `${t('Variant')} ${v.index + 1}`}{v.primary ? ` · ${t('Primary')}` : ''}{` · ${t(GENERATOR_TAB_LABEL[gen])}`}{!v.active ? ` · ${t("inactive")}` : ''}
             {' '}<VariantMark mark={markOf(marks, 'prop_variant', prop.id, v.uid)} />
           </button>
@@ -165,7 +171,7 @@ export function PropDetail(props: PropDetailProps) {
           type="button"
           className="ga-btn ga-btn-sm"
           disabled={saving || addingVariant || capReached}
-          onClick={() => { void addVariantNow() }}
+          onClick={() => guard(() => { void addVariantNow() })}
           title={capReached
             ? t('The limit of active variants is reached — switch one off or delete it first.')
             : t('Add a new variant and open its generator settings.')}
@@ -182,7 +188,7 @@ export function PropDetail(props: PropDetailProps) {
             className={`ga-btn ga-btn-sm${activeGenerator === g.id ? ' ga-btn-primary' : ''}`}
             aria-pressed={activeGenerator === g.id}
             disabled={saving}
-            onClick={() => queueVariant(shownVariant.index, { generator: g.id })}
+            onClick={() => { if (g.id !== activeGenerator) guard(() => queueVariant(shownVariant.index, { generator: g.id })) }}
           >
             {t(g.label)}
           </button>
@@ -194,14 +200,13 @@ export function PropDetail(props: PropDetailProps) {
         id={`prop-tab-${item.id}`} aria-controls="prop-workspace-editor"
         aria-selected={area === item.id} tabIndex={area === item.id ? 0 : -1}
         className={`prop-workspace-tab${area === item.id ? ' is-active' : ''}`}
-        onClick={() => navigate(item.id)} onKeyDown={(event) => {
+        onClick={() => openArea(item.id)} onKeyDown={(event) => {
           const next = event.key === 'ArrowRight' ? (index + 1) % areas.length
             : event.key === 'ArrowLeft' ? (index + areas.length - 1) % areas.length
             : event.key === 'Home' ? 0 : event.key === 'End' ? areas.length - 1 : -1
           if (next < 0) return
           event.preventDefault()
-          navigate(areas[next].id)
-          document.getElementById(`prop-tab-${areas[next].id}`)?.focus()
+          openArea(areas[next].id)
         }}>{t(item.label)}</button>)}
     </nav>
     {(saveError || conflicts.length > 0) && <section className="prop-workspace-conflicts" role="alert">
@@ -244,7 +249,7 @@ export function PropDetail(props: PropDetailProps) {
           {area === 'overview' && <PropOverview workspace={workspace} />}
           {area === 'actions' && <PropActionsPanel workspace={workspace} onIssue={openIssue} />}
           {area === 'places' && <PropPlaces workspace={workspace} />}
-          {area === 'assets' && <PropAssets workspace={workspace} />}
+          {area === 'assets' && <UnsavedScopeProvider scope={forms}><PropAssets workspace={workspace} guard={guard} /></UnsavedScopeProvider>}
           {area === 'appearance' && <PropAppearance workspace={workspace} />}
         </fieldset>
       </section>

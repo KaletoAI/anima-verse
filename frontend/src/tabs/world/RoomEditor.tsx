@@ -25,7 +25,8 @@ interface RoomEditorProps {
   location: Location
   room: Room
   items: ItemRef[]
-  onChanged: () => void
+  /** Reloads the places; false = they could not be read. */
+  onChanged: () => Promise<boolean>
   /** Reports unsaved edits — the tree asks before another place or room replaces them. */
   onDirty?: (dirty: boolean) => void
   onDeleted: () => void
@@ -40,7 +41,7 @@ export function RoomEditor({ location, room, items, onChanged, onDirty, onDelete
     (place): RoomDraft => ({ ...((place.rooms || []).find((r) => r.id === room.id) || room) }))
   const revision = usePlaceRevision(loaded)
   /** "Reload" of the stale notice: the next state replaces the edits. */
-  const reloadPlace = useCallback(() => { takeNext(); onChanged() }, [onChanged, takeNext])
+  const reloadPlace = useCallback(() => { void takeNext(onChanged) }, [onChanged, takeNext])
   useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
   useEffect(() => () => { onDirty?.(false) }, [onDirty])
   // Two tabs, mirroring the location editor: General (fields + items) and

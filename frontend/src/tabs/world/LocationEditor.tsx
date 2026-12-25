@@ -38,7 +38,8 @@ interface LocationEditorProps {
   items: ItemRef[]
   /** All places — handed through to the gallery. */
   allLocations: Location[]
-  onChanged: () => void
+  /** Reloads the places; false = they could not be read. */
+  onChanged: () => Promise<boolean>
   /** Reports whether the draft differs from the saved location — the tree
    *  guards selection changes against silently discarding it. */
   onDirty?: (dirty: boolean) => void
@@ -112,7 +113,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
   const { draft, setDraft, dirty, loaded, saved: draftSaved, takeNext } = useRecordDraft(location.id, location, placeDraft)
   const revision = usePlaceRevision(loaded)
   /** "Reload" of the stale notice: the next state replaces the edits. */
-  const reloadPlace = useCallback(() => { takeNext(); onChanged() }, [onChanged, takeNext])
+  const reloadPlace = useCallback(() => { void takeNext(onChanged) }, [onChanged, takeNext])
   const [tab, setTab] = useState<LocTab>('general')
   // Floor-plan tab: selected room, for the model adjustment strip.
   const [floorRoomSel, setFloorRoomSel] = useState('')

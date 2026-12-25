@@ -13,6 +13,9 @@ let rpJudgeCombobox = null;
 let rpDeleteArmed = false;
 let rpPresetDeleteArmed = false;
 let rpPresets = {};
+// Source and note as the last preset brought or saved them; what differs is typed and not saved.
+let rpPresetFields = {source: 'card', note: ''};
+let rpPresetAsking = false;
 let rpLastStatus = '';
 let rpEntriesShown = -1;
 let rpPrompts = {job: '', prompts: null};  // the case prompts are fetched once per report
@@ -161,6 +164,36 @@ function rpRenderPresetInfo() {
         delWrap.innerHTML = '';
     }
 }
+function rpPresetFormFields() {
+    return {source: document.getElementById('rpPresetSource').value, note: document.getElementById('rpPresetNote').value || ''};
+}
+function rpPresetEdited() {
+    const now = rpPresetFormFields();
+    return now.source !== rpPresetFields.source || now.note !== rpPresetFields.note;
+}
+window.addEventListener('beforeunload', e => {
+    if (!rpPresetEdited()) return;
+    e.preventDefault();
+    e.returnValue = '';
+});
+function rpFillPresetFields(preset) {
+    if (preset.source) document.getElementById('rpPresetSource').value = preset.source;
+    document.getElementById('rpPresetNote').value = preset.note || '';
+    rpPresetFields = rpPresetFormFields();
+}
+// The picked model brings its own source and note: a typed one is given up only after the question.
+async function rpAskPresetFields() {
+    if (rpPresetAsking) return;
+    rpPresetAsking = true;
+    try {
+        if (!(await window.AdminCore.askDiscard('The preset source or note was changed and never saved. '
+            + 'Discard loads the values of this model; Cancel keeps yours.'))) return;
+        const preset = rpLookupPreset(document.getElementById('rpProvider').value, document.getElementById('rpModel').value);
+        if (preset) rpFillPresetFields(preset);
+    } finally {
+        rpPresetAsking = false;
+    }
+}
 function rpApplyModelPreset() {
     rpPresetDeleteArmed = false;
     const provider = document.getElementById('rpProvider').value;
@@ -173,8 +206,8 @@ function rpApplyModelPreset() {
         document.getElementById('rpThinking').value = rpThinkingSelectValue(preset.thinking_budget);
         document.getElementById('rpExtraParams').value = JSON.stringify(preset.extra_params || {}, null, 2);
         rpValidateExtra();
-        if (preset.source) document.getElementById('rpPresetSource').value = preset.source;
-        document.getElementById('rpPresetNote').value = preset.note || '';
+        if (rpPresetEdited()) void rpAskPresetFields();
+        else rpFillPresetFields(preset);
     }
     rpRenderPresetInfo();
 }
@@ -221,6 +254,7 @@ async function rpSavePreset() {
         const key = (provider + '::' + model).toLowerCase();
         Object.keys(rpPresets).forEach(k => { if (k.toLowerCase() === key && k !== key) delete rpPresets[k]; });
         rpPresets[key] = data.preset;
+        rpPresetFields = {source: preset.source, note: preset.note || ''};
         rpPresetDeleteArmed = false;
         rpRenderPresetInfo();
         status.textContent = 'Sampler preset saved';

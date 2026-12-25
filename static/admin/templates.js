@@ -169,32 +169,13 @@ function askDelete(asking) {
   document.getElementById(asking ? 'btn-delete-cancel' : 'btn-delete-override').focus();
 }
 
-/** true = the unsaved text may go. */
-function askDiscard() {
-  return window.AdminCore.askDialog((box, close) => {
-    const text = document.createElement('p');
-    text.textContent = 'The open template has changes that were never saved. Opening another one discards them.';
-    const row = document.createElement('div');
-    row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;';
-    for (const [label, value] of [['Cancel', false], ['Discard', true]]) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = label;
-      button.addEventListener('click', () => close(value));
-      row.appendChild(button);
-    }
-    box.appendChild(text);
-    box.appendChild(row);
-    setTimeout(() => row.firstChild.focus(), 0);
-  }, false);
-}
-
 async function chooseTemplate(path) {
   if (_state.dirty) {
     // The select shows the open template while the question stands, so a save that is still running finds it.
     const sel = document.getElementById('sel-template');
     sel.value = _openPath;
-    if (!(await askDiscard())) return;
+    if (!(await window.AdminCore.askDiscard(
+      'The open template has changes that were never saved. Opening another one discards them.'))) return;
     sel.value = path;
     _state.dirty = false;
   }

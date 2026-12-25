@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPut } from '../../lib/api'
+import { useDraft, useUnsavedGuard } from '../../lib/useDraft'
 import type { SignSpec } from './propTypes'
 
 interface SignStatus {
@@ -39,7 +40,8 @@ export function SignBuildPanel({ base, prepareBase, onBuilt }: {
 }) {
   const { t } = useI18n()
   const [status, setStatus] = useState<SignStatus | null>(null)
-  const [spec, setSpec] = useState<SignSpec | null>(null)
+  const { draft: spec, setDraft: setSpec, load: loadSpec, dirty } = useDraft<SignSpec>()
+  useUnsavedGuard(dirty)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const alive = useRef(true)
@@ -47,10 +49,10 @@ export function SignBuildPanel({ base, prepareBase, onBuilt }: {
     alive.current = true
     let cancelled = false
     void apiGet<SignStatus>(`${base}/sign`).then(data => {
-      if (!cancelled) { setStatus(data); setSpec(data.spec) }
+      if (!cancelled) { setStatus(data); loadSpec(data.spec) }
     }).catch((e: Error) => { if (!cancelled) setError(e.message) })
     return () => { cancelled = true; alive.current = false }
-  }, [base])
+  }, [base, loadSpec])
 
   if (!spec || !status) return <section>
     <div className="ga-form-section-label">{t('Neon sign')}</div>
@@ -78,7 +80,7 @@ export function SignBuildPanel({ base, prepareBase, onBuilt }: {
       const target = await prepareBase(t('Build the sign'))
       if (!target || !alive.current) return
       const saved = await apiPut<SignSpec>(`${target}/sign`, spec)
-      if (alive.current) { setSpec(saved); setStatus({ ...status, built: true }) }
+      if (alive.current) { loadSpec(saved); setStatus({ ...status, built: true }) }
       await onBuilt()
     } catch (e) { if (alive.current) setError((e as Error).message) }
     finally { if (alive.current) setBusy(false) }

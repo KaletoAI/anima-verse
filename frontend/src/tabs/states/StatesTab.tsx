@@ -9,7 +9,8 @@ import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { IconPicker } from '../../components/IconPicker'
 import { ExportButton, ImportButton, PublishButton } from '../../components/ImportExport'
-import { UnsavedScopeProvider, useDiscardGuard, useDraft, useUnsavedScope } from '../../lib/useDraft'
+import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
+import { useDiscardGuard, useDraft, useUnsavedScope } from '../../lib/useDraft'
 import { useConfirm } from '../../lib/useConfirm'
 
 /** A state names one pose per extension group (`{group id: pose id}`); the values are the package's (`rigs[].poses`). */

@@ -235,7 +235,7 @@ const fs = require('fs');
 const el = () => ({ style: {}, classList: { add() {}, remove() {}, toggle() {} },
                     textContent: '', value: '', innerHTML: '' });
 const ctx = { document: { getElementById: el, querySelectorAll: () => [] },
-              fetch: () => new Promise(() => {}), window: { location: {} },
+              fetch: () => new Promise(() => {}), window: { location: {}, addEventListener() {} },
               setTimeout: () => 0, console };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);

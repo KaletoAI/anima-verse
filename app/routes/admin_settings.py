@@ -2575,7 +2575,7 @@ def _build_users_html() -> str:
             <div class="chars-box" id="edit-chars-box"></div>
         </div>
         <div class="modal-actions">
-            <button class="btn" onclick="closeEdit()">Cancel</button>
+            <button class="btn" onclick="leaveEdit()">Cancel</button>
             <button class="btn btn-primary" onclick="saveEdit()">Save</button>
         </div>
     </div>

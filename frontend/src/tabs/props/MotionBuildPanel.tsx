@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
+import { useUnsavedGuard } from '../../lib/useDraft'
 import { ImagePicker } from './ImagePicker'
 import { fileOf, locUrl } from './imagePicker'
 import type { EffectSpec, HologramSpec, ScreenFrame, ScreenSpec } from './propTypes'
@@ -78,6 +79,8 @@ export function MotionBuildPanel({ kind, base, reloadKey, prepareBase, onGenerat
   const [props, setProps] = useState<Array<{ id: string; name?: string }>>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const edited = { screen, hologram: holo, effect }[kind]
+  useUnsavedGuard(!!status && !!edited && JSON.stringify(edited) !== JSON.stringify(status[kind]))
   const alive = useRef(true)
   const touched = useRef(false)
   useEffect(() => {

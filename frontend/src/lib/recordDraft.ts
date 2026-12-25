@@ -42,6 +42,11 @@ export function syncRecord<S, D>(
   return { ...state, seen: source }
 }
 
+/** Marks that the next state replaces the draft even when edited (`on`), or takes the mark back; the same object when it stands so. */
+export function takingRecord<S, D>(state: RecordDraft<S, D>, on: boolean): RecordDraft<S, D> {
+  return state.taking === on ? state : { ...state, taking: on }
+}
+
 /** `sent` was stored: only what was typed since counts as unsaved. */
 export function savedRecord<S, D>(state: RecordDraft<S, D>, sent: D): RecordDraft<S, D> {
   return { ...state, base: JSON.stringify(sent) }

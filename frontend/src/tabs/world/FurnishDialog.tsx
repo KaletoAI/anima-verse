@@ -23,6 +23,8 @@ import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
+import { useUnsavedScope } from '../../lib/useDraft'
 import { SurfaceKindSelect } from './SurfaceKindSelect'
 import { GROUND_ROOM_ID, type FurnitureKitCatalog, type RoomPropPlacement, type SurfaceKind } from './worldTypes'
 import type { PlaceRevisions } from './placeRevision'
@@ -178,6 +180,9 @@ export function FurnishDialog({ locationId, roomId, roomName, job, propInfo, pla
   const seededRef = useRef('')
   const [confirmClear, setConfirmClear] = useState(false)
   const [kitMode, setKitMode] = useState(false)
+  /** An edited description proposal inside; every step away from the first page unmounts it. */
+  const { scope, guard, dialog: leaveDialog } = useUnsavedScope()
+  const close = () => guard(onClose)
   const [kitCatalog, setKitCatalog] = useState<FurnitureKitCatalog | null>(null)
   const [kit, setKit] = useState('')
   const [roomType, setRoomType] = useState('')
@@ -479,12 +484,12 @@ export function FurnishDialog({ locationId, roomId, roomName, job, propInfo, pla
                 {t('Clear room')}
               </button>
               <button className="ga-btn ga-btn-sm" disabled={busy}
-                onClick={() => setPickMode(true)}
+                onClick={() => guard(() => setPickMode(true))}
                 title={t('Skip the LLM proposal and the generation — pick library props by hand, only the placement runs.')}>
                 📦 {t('Place from library')}
               </button>
               {!roomId.startsWith('__ground__') && <button className="ga-btn ga-btn-sm" disabled={busy}
-                onClick={() => setKitMode(true)}>🧩 {t('Furnish from kit')}</button>}
+                onClick={() => guard(() => setKitMode(true))}>🧩 {t('Furnish from kit')}</button>}
               <button className="ga-btn ga-btn-sm ga-btn-primary" disabled={busy}
                 onClick={() => {
                   const categories = Object.keys(exCats).filter((c) => exCats[c])
@@ -493,7 +498,7 @@ export function FurnishDialog({ locationId, roomId, roomName, job, propInfo, pla
                     .map((k) => k.trim()).filter(Boolean)
                   const exclude = categories.length || prop_ids.length || keywords.length
                     ? { categories, prop_ids, keywords } : undefined
-                  void run('start', exclude ? { exclude } : undefined)
+                  guard(() => { void run('start', exclude ? { exclude } : undefined) })
                 }}>
                 ✨ {t('Suggest furnishing')}
               </button>
@@ -739,16 +744,17 @@ export function FurnishDialog({ locationId, roomId, roomName, job, propInfo, pla
 
   return createPortal(
     <div className="ga-modal-backdrop"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
       <div className="ga-modal" role="dialog"
         aria-label={t('Furnish room')}
         style={{ maxWidth: 1080, width: 'min(1080px, 94vw)' }}>
         <div className="ga-modal-header">
           <span>✨ {t('Furnish')} — {roomName || roomId}</span>
-          <button className="ga-modal-close" onClick={onClose} aria-label={t('Close')}>×</button>
+          <button className="ga-modal-close" onClick={close} aria-label={t('Close')}>×</button>
         </div>
-        <div className="ga-modal-body ga-furnish-body">{body}</div>
+        <div className="ga-modal-body ga-furnish-body"><UnsavedScopeProvider scope={scope}>{body}</UnsavedScopeProvider></div>
       </div>
+      {leaveDialog}
     </div>,
     document.body,
   )

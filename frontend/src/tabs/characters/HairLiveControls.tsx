@@ -29,6 +29,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 import { CUT_AT_LABELS, STRAND_PREVIEW_HINTS, cutLabel, fittedPlacement, jobsLabel, settingDue } from './hairstylesModel'
 import type { PlacementValues, StepInput, StrandPreviewState } from './hairstylesModel'
 import { cutEqual, cutPostBody, normaliseCut } from './hairCut'
@@ -44,6 +45,8 @@ export interface HairDrafts {
   /** The dragged HAAR cut (null = the stored one). */
   cut: HairCut | null
 }
+
+const PLACEMENT_KEYS: Array<keyof PlacementValues> = ['forward_m', 'tilt_deg', 'width_scale', 'up_m']
 
 const GROUP: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 2, padding: '4px 8px 6px' }
 const BTN_ROW: CSSProperties = { display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }
@@ -156,6 +159,14 @@ export function HairLiveControls({ character, itemId, mode = 'hairdeck', hd, inf
     onDraft({ placement, colour, stiffness, cut })
   }, [placement, colour, stiffness, cut, onDraft])
 
+  // Dragged and not saved: another hairstyle, character or tab would drop it (the scope of FieldHairstyles asks).
+  const moved = (a: number | null | undefined, b: number | null | undefined) => Math.abs((a ?? 0) - (b ?? 0)) > 1e-9
+  useUnsavedGuard(
+    (!!placement && PLACEMENT_KEYS.some((k) => !!touched[k] && moved(placement[k], stored[k])))
+    || (colour !== null && colour !== colourStored.toLowerCase())
+    || (stiffness !== null && !!chains && moved(stiffness, chains.stiffness))
+    || (cut !== null && !cutEqual(cut, cutSaved)))
+
   const post = async (path: string, body: Record<string, unknown>) => {
     if (posting) return
     setPosting(true)
@@ -178,19 +189,18 @@ export function HairLiveControls({ character, itemId, mode = 'hairdeck', hd, inf
   }
   /** The value a Save sends: the dragged one, else the stored one (null = automatic). */
   const sent = (key: keyof PlacementValues) => (touched[key] && placement ? placement[key] ?? null : p[key])
-  const KEYS: Array<keyof PlacementValues> = ['forward_m', 'tilt_deg', 'width_scale', 'up_m']
   /** A row's Auto: a stored manual value is cleared at once (the others keep their stored values, nothing runs);
    *  a value only dragged goes back to its stored one. null when the row is automatic and untouched. */
   const autoOf = (key: keyof PlacementValues): (() => void) | null => {
     if (p[key] !== null) {
-      return () => { void post('placement', Object.fromEntries(KEYS.map((k) => [k, k === key ? null : p[k]]))) }
+      return () => { void post('placement', Object.fromEntries(PLACEMENT_KEYS.map((k) => [k, k === key ? null : p[k]]))) }
     }
     if (!touched[key] || !placement) return null
     return () => {
       const next = { ...placement, [key]: stored[key] }
       const left = { ...touched, [key]: false }
       setTouched(left)
-      setPlacement(KEYS.some((k) => left[k]) ? next : null)
+      setPlacement(PLACEMENT_KEYS.some((k) => left[k]) ? next : null)
     }
   }
   const autoTitle = t('This value back to automatic — saved at once, nothing runs')

@@ -30,13 +30,13 @@ const UI_LANGS = [
 export default function App() {
   const { t, lang, setLang } = useI18n()
   const { user, logout } = useAuth()
-  // Aktuelle Sprache immer als Option zeigen (z.B. Browser-Default 'fr').
+  // The current language is always offered (e.g. the browser default 'fr').
   const langOpts = UI_LANGS.some((o) => o.v === lang) ? UI_LANGS : [{ v: lang, l: lang }, ...UI_LANGS]
   const [active, setActive] = useState<TabId>(readHashTab)
   // The tab a guard is currently holding back — null while nothing is pending.
   // A tab switch unmounts the tab, so a tab with an unsaved local draft (the
   // map editor's batch save) would lose it without a word; `hasUnsavedWork`
-  // is the mounted tab's own answer to "may I go?".
+  // is any registered editor's answer to "may I go?".
   const [leaveTo, setLeaveTo] = useState<TabId | null>(null)
   const activeRef = useRef<TabId>(active)
   activeRef.current = active

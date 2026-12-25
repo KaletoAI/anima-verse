@@ -23,6 +23,7 @@ import { ZoomButton } from '../../components/ZoomButton'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiUpload } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { SurfaceBlendEditor } from './SurfaceBlendEditor'
 import { SurfaceGenerateForm } from './SurfaceGenerateForm'
 import { SurfaceKindDetail } from './SurfaceKindDetail'
@@ -46,6 +47,12 @@ export function SurfaceTexturesTab() {
   // "coast" = water → sand → whatever the other neighbors are.
   const [blends, setBlends] = useState<Record<string, Blend>>({})
   const [blendEdit, setBlendEdit] = useState<{ kind: string; blend: Blend } | null>(null)
+  /** The JSON of the open composition as it was opened or last saved. */
+  const [blendBase, setBlendBase] = useState('')
+  const openBlend = useCallback((next: { kind: string; blend: Blend }) => {
+    setBlendEdit(next)
+    setBlendBase(JSON.stringify(next))
+  }, [])
   // The world's seasons (E2c): a version may be selected FOR one of them.
   // Empty = a world without seasons, and then the season controls stay away.
   const [worldSeasons, setWorldSeasons] = useState<string[]>([])
@@ -59,6 +66,8 @@ export function SurfaceTexturesTab() {
   const [prompt, setPrompt] = useState('')
   const [negative, setNegative] = useState('')
   const [promptTouched, setPromptTouched] = useState(false)
+  /** The hand-written prompt a generation was last started with: it is stored with that version. */
+  const [promptSent, setPromptSent] = useState('')
   const { ask, dialog: confirmDialog } = useConfirm()
   // New-kind drafts. The NAME is what you type; the id is derived from it by
   // the server (the `kind` field above stays empty unless you override it),
@@ -66,6 +75,10 @@ export function SurfaceTexturesTab() {
   const [nameDraft, setNameDraft] = useState('')
   const [descDraft, setDescDraft] = useState('')
   const [cacheBump, setCacheBump] = useState(0)
+  const { guard, dialog: discardDialog } = useDiscardGuard(blendEdit
+    ? JSON.stringify(blendEdit) !== blendBase
+    : (creating && !!(nameDraft.trim() || descDraft.trim() || kind.trim()))
+      || ((creating || sel !== '') && promptTouched && JSON.stringify([prompt, negative]) !== promptSent))
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   // Provenance caption for the shared lightbox — kind, how it was made, date,
@@ -172,6 +185,7 @@ export function SurfaceTexturesTab() {
           ? t('This kind is already generating on that backend.')
           : t('Generating the texture…'))
         startPoll()
+        setPromptSent(JSON.stringify([prompt, negative]))
         setCreating(false)
         if (d?.kind) { setSel(d.kind); setKind(d.kind) }
         void load()
@@ -251,13 +265,13 @@ export function SurfaceTexturesTab() {
     void apiPost(`/world/surface-textures/blends/${encodeURIComponent(k)}`,
       { blend: blendEdit.blend })
       .then(() => {
-        setBlendEdit({ kind: k, blend: blendEdit.blend })
+        openBlend({ kind: k, blend: blendEdit.blend })
         setSel(`blend:${k}`)
         toast(t('Saved'))
         void load()
       })
       .catch((e) => toast(t('Error') + ': ' + (e as Error).message, 'error'))
-  }, [blendEdit, load, t, toast])
+  }, [blendEdit, load, openBlend, t, toast])
 
   const removeBlend = useCallback((k: string) => {
     void apiDelete(`/world/surface-textures/blends/${encodeURIComponent(k)}`)
@@ -266,7 +280,7 @@ export function SurfaceTexturesTab() {
   }, [load, t, toast])
 
   // ── List selection ──
-  const pickKind = useCallback((k: string) => {
+  const pickKind = (k: string) => guard(() => {
     setBlendEdit(null)
     setCreating(false)
     setSel(k)
@@ -274,15 +288,15 @@ export function SurfaceTexturesTab() {
     // and recompose the final prompt for it.
     setKind(k)
     setPromptTouched(false)
-  }, [])
+  })
 
-  const pickBlend = useCallback((k: string, blend: Blend) => {
+  const pickBlend = (k: string, blend: Blend) => guard(() => {
     setCreating(false)
     setSel(`blend:${k}`)
-    setBlendEdit({ kind: k, blend: JSON.parse(JSON.stringify(blend)) as Blend })
-  }, [])
+    openBlend({ kind: k, blend: JSON.parse(JSON.stringify(blend)) as Blend })
+  })
 
-  const startCreate = useCallback(() => {
+  const startCreate = () => guard(() => {
     setBlendEdit(null)
     setSel('')
     setCreating(true)
@@ -290,7 +304,7 @@ export function SurfaceTexturesTab() {
     setNameDraft('')
     setDescDraft('')
     setPromptTouched(false)
-  }, [])
+  })
 
   const selectedGroup = textures.find((tx) => tx.kind === sel) || null
   const blendNames = Object.keys(blends).sort()
@@ -385,7 +399,7 @@ export function SurfaceTexturesTab() {
             value={blendEdit}
             onChange={setBlendEdit}
             onSave={saveBlend}
-            onCancel={() => { setBlendEdit(null); setSel('') }}
+            onCancel={() => guard(() => { setBlendEdit(null); setSel('') })}
             onDelete={blends[blendEdit.kind]
               ? () => ask({ title: t('Delete composition'), run: () => removeBlend(blendEdit.kind),
                 message: t('“{name}” is deleted for good.').replace('{name}', blendEdit.kind) }) : undefined}
@@ -401,7 +415,7 @@ export function SurfaceTexturesTab() {
           <>
             <DetailToolbar
               title={t('New surface texture')}
-              onCancel={() => setCreating(false)}
+              onCancel={() => guard(() => setCreating(false))}
             />
             {/* Same order as the detail view: what it is called, what it is,
                 then how it is made. The ID is derived from the name by the
@@ -453,17 +467,17 @@ export function SurfaceTexturesTab() {
                 <button
                   type="button"
                   className="ga-btn ga-btn-sm"
-                  onClick={() => {
+                  onClick={() => guard(() => {
                     setCreating(false)
                     setSel('')
-                    setBlendEdit({ kind: 'coast', blend: {
+                    openBlend({ kind: 'coast', blend: {
                       toward: 'water',
                       zones: [{ kind: 'water', until: 0.42 },
                               { kind: 'sand', until: 0.62 },
                               { kind: 'neighbor' }],
                       noise: 0.08,
                     } })
-                  }}
+                  })}
                   title={t('Prefilled with the contract example (coast: water → sand → neighbor).')}
                 >
                   + {t('New composition')}
@@ -514,6 +528,7 @@ export function SurfaceTexturesTab() {
         }}
       />
       {confirmDialog}
+      {discardDialog}
     </div>
   )
 }
