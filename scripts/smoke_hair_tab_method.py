@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The hair method (the Wardrobe hair row's mode since Task 11 of plan 2026-11-12-unified-worn-pieces; plan
 docs/superpowers/plans/2026-11-09-hairdeck-hair.md, Task 5): the routes
-POST /characters/{n}/hair/method, POST /characters/{n}/hair/colour,
+POST /characters/{n}/hair/settings,
 GET /characters/{n}/garments/{item}/hairdeck/{image}, the ``method`` query of
 the garment model route and the new keys of GET /characters/{n}/hair
 (method, method_source, world_method, hairdeck, others, limits.hairdeck_fit).
@@ -24,24 +24,24 @@ The chain (``start_garment`` -> ``run_garment``), the fingerprints, the fit
 records and the serving are REAL.
 
 EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
-[1] Player session: POST /hair/method, POST /hair/colour, the HairDeck image
+[1] Player session: POST /hair/settings, the HairDeck image
     route and the model route with ?method= answer 403; nothing is stored.
 [2] GET /hair before any item: method "body", method_source "world",
     world_method "body" (schema default since the hair-from-body spec
     2026-11-11), hairdeck None, others [];
     limits.hairdeck_fit = the HairDeck gate constants as "le" chips:
-    max_push_m 0.12, moved_share 0.90, icp_resid_p95_m 0.012.
+    max_push_m 0.12, moved_share 0.90, icp_resid_p95_m 0.012, neck_cards_share 0.15.
 [3] Method (plan 2026-11-12-unified-worn-pieces Task 13: the mode, colour,
     placement and motion are the worn HAIRSTYLE's — keys of its item's
     ``garment``; method_source is "hairstyle"): with no hairstyle POST
-    /hair/method -> 404. POST /hairstyles {} -> 201 {item_id "hair_demo"}
+    /hair/settings -> 404. POST /hairstyles {} -> 201 {item_id "hair_demo"}
     (the first hairstyle, text from the Appearance, mode the world default
     "body"), worn, one assembly schedule (wearing it). "bogus" -> 400, mode
-    stays "body"; "hairdeck" -> 200 {method "hairdeck", method_source
-    "hairstyle", item_id "hair_demo"}, the item's mesh_mode "hairdeck", a
+    stays "body"; "hairdeck" -> 200 {item_id "hair_demo", mode
+    "hairdeck", run}, the item's mesh_mode "hairdeck", a
     second schedule (the served hair follows the mode); GET says the same.
-    "" -> {body, hairstyle} (the world default). The world default set to
-    "hairdeck": "" -> {hairdeck, hairstyle}, GET world_method "hairdeck".
+    "" -> {body} (the world default). The world default set to
+    "hairdeck": "" -> {hairdeck}, GET world_method "hairdeck".
     World back to absent, the hairstyle "hairdeck".
 [4] Colour: "#12345", "red", "#GGGGGG", "ff8000" -> 400 each; the
     hairstyle's hair_colour stays absent.
@@ -61,24 +61,24 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     prep -> the job's prep.png bytes "prep.png-call1", input -> the profile
     picture's bytes, "bogus" -> 400, a traversal name -> 400/404 without the
     planted secret. others [] (the only other method, "body", has no fit).
-[6] Colour "#FF8000" -> 200 {target "#ff8000", source "override"}, the hairstyle's
+[6] Colour "#FF8000" -> 200, GET {target "#ff8000", source "override"}, the hairstyle's
     hair_colour "#ff8000". GET: fsig F2 != F1, hairdeck.hsig unchanged, garment.fit
     "missing", stale_reasons ["colour_changed"], served_fsig still F1.
     POST run {} -> re-fits WITHOUT a HairDeck call: generate_hair still 1,
     fit 2 with colour_target (1.0, 128/255, 0.0); GET: fit accepted, fit
     colour {target "#ff8000", source "override", name None, applied True,
     ΔE 20.0 -> 0.0}, stale_reasons [], served_fsig F2. Colour "" ->
-    {target None, source "profile"} (Demo's hair is "blonde"); fsig = F1
+    GET {target None, source "profile"} (Demo's hair is "blonde"); fsig = F1
     again, fit accepted (nothing to run: counts stay (1, 2)).
 [7] Method "body" (the hair is in the body mesh; the edit chain this step
     switched to before is gone, hair-from-body spec 2026-11-11 Task 2):
-    200 {body, hairstyle, hair_demo}, one assembly schedule; GET hair_in_body True,
+    200 {body, hair_demo}, one assembly schedule; GET hair_in_body True,
     garment / hairdeck None and others [] although the item is still owned
     (item_id "hair_demo"); the plain model route is 404 (method body serves
     no fit), ?method=hairdeck still returns the F1 bytes (what HairDeck
     would serve with colour "", not the newer F2), the removed
     ?method=edit_chain and ?method=bogus are 400. "edit_chain" and
-    "subtract" as POST /hair/method -> 400, the hairstyle keeps "body".
+    "subtract" as POST /hair/settings {mode} -> 400, the hairstyle keeps "body".
     Counts stay (1, 2): the switch generated nothing. Back to "hairdeck":
     served_fsig F1, others [], counts still (1, 2) — the kept fit is served
     with 0 jobs.
@@ -104,7 +104,7 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     and no up/down in the stub's report -> None). forward "abc", 0.031
     (> 0.03), tilt 30.5 (> 30), -15.5 (< -15), true, "nan", width 0.4
     (< 0.5), up 0.031 (> 0.03) -> 400 each, nothing stored. {forward_m
-    0.004, tilt_deg "3"} -> 200 {width None, up None, 0.004, 3.0}, the hairstyle's
+    0.004, tilt_deg "3"} -> 200, stored {0.004, 3.0}, the hairstyle's
     hair_forward_m 0.004 / hair_tilt_deg 3.0; fsig F3 (neither F1 nor F2),
     hsig unchanged, fit "missing", stale ["placement_changed"], F1 served.
     POST run {} -> no HairDeck call, one fit per stored seed (42, 43, 44 ->
@@ -113,7 +113,7 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     and placement.tilt_source "manual"; stale []. All three pass with the
     stub's push 0.01 -> the tie goes to the lower seed: F3's inputs.seed 42,
     panel seed 42, job_seed 44, seeds_tried 3. Reset {null, null} -> {None,
-    None} (width / up None), both keys gone from the hairstyle, fsig F1 again — still "accepted": the F1
+    None}, both keys gone from the hairstyle, fsig F1 again — still "accepted": the F1
     fit (seed 44) stays fresh, its own seed file is unchanged.
 """
 import hashlib
@@ -215,7 +215,7 @@ def main() -> int:
                 positions=P, normals=garment_fit.vertex_normals(P, F), uvs=np.zeros((len(P), 2)),
                 indices=np.asarray(F, np.int64).reshape(-1, 3), joints=J, weights=W, joint_names=names,
                 material={"doubleSided": True}, colors=np.tile([0.3, 0.2, 0.1, 1.0], (len(P), 1)))
-            m = {"max_push_m": 0.01, "moved_share": 0.3, "icp_resid_p95_m": 0.004}
+            m = {"max_push_m": 0.01, "moved_share": 0.3, "icp_resid_p95_m": 0.004, "neck_cards_share": 0.0}
             ok, reasons = garment_hairdeck.gate(m, length_class)
             # The real fit's report sections (garment_hairdeck._place_and_push, the colour), echoed from the call.
             colour = ({"method": "gain" if colour_target else "lab_transfer", "applied": True,
@@ -281,6 +281,8 @@ def main() -> int:
         def profile():
             return get_character_profile("Demo") or {}
 
+        from app.core import garment_hair
+
         def style():
             """hair_demo's ``garment`` block ({} before it exists)."""
             from app.models.inventory import get_item
@@ -300,15 +302,18 @@ def main() -> int:
                 r = client.get("/characters/Demo/hair")
                 return r.json() if r.status_code == 200 else {"status": r.status_code, "text": r.text}
 
+            def colour():
+                stored = (hair().get("hairdeck") or {}).get("colour") or {}
+                return stored.get("target"), stored.get("source")
+
             def wait_idle():
                 check("worker idle", garments.wait_idle(30), True)
 
             # --- [1] player --------------------------------------------------------
             print("[1] player session: the new routes answer 403")
             client.cookies.set(sessions.SESSION_COOKIE_NAME, tokens[users.ROLE_USER])
-            for method, url, body in (("POST", "/characters/Demo/hair/method", {"method": "hairdeck"}),
-                                      ("POST", "/characters/Demo/hair/colour", {"hex": "#ff8000"}),
-                                      ("POST", "/characters/Demo/hair/placement", {"forward_m": 0.01}),
+            for method, url, body in (("POST", "/characters/Demo/hair/settings",
+                                       {"mode": "hairdeck", "colour": "#ff8000", "placement": {"forward_m": 0.01}}),
                                       ("GET", "/characters/Demo/garments/hair_demo/hairdeck/prep", None),
                                       ("GET", "/characters/Demo/garments/hair_demo/model?method=hairdeck", None)):
                 r = client.request(method, url, json=body) if body is not None else client.request(method, url)
@@ -324,41 +329,42 @@ def main() -> int:
                   ("body", "world", "body", None, [], None))
             check("hairdeck limits", (h.get("limits") or {}).get("hairdeck_fit"),
                   {"max_push_m": {"op": "le", "value": 0.12}, "moved_share": {"op": "le", "value": 0.90},
-                   "icp_resid_p95_m": {"op": "le", "value": 0.012}})
+                   "icp_resid_p95_m": {"op": "le", "value": 0.012},
+                   "neck_cards_share": {"op": "le", "value": 0.15}})
 
             # --- [3] method --------------------------------------------------------
-            print("[3] POST /hair/method")
-            r = client.post("/characters/Demo/hair/method", json={"method": "hairdeck"})
+            print("[3] POST /hair/settings {mode}")
+            r = client.post("/characters/Demo/hair/settings", json={"mode": "hairdeck"})
             check("no hairstyle 404", r.status_code, 404)
             r = client.post("/characters/Demo/hairstyles", json={})
             check("first hairstyle 201", (r.status_code, r.json()), (201, {"item_id": "hair_demo"}))
             check("worn, body, one schedule", ((profile().get("equipped_mesh_pieces") or {}).get("hair"),
                                                style().get("mesh_mode"), len(SCHEDULED)), ("hair_demo", "body", 1))
-            r = client.post("/characters/Demo/hair/method", json={"method": "bogus"})
+            r = client.post("/characters/Demo/hair/settings", json={"mode": "bogus"})
             check("bogus 400", (r.status_code, style().get("mesh_mode")), (400, "body"))
-            r = client.post("/characters/Demo/hair/method", json={"method": "hairdeck"})
-            check("hairdeck", (r.status_code, r.json()),
-                  (200, {"method": "hairdeck", "method_source": "hairstyle", "item_id": "hair_demo"}))
+            r = client.post("/characters/Demo/hair/settings", json={"mode": "hairdeck"})
+            check("hairdeck", (r.status_code, r.json().get("mode"), r.json().get("item_id")),
+                  (200, "hairdeck", "hair_demo"))
             check("stored hairdeck", (style().get("mesh_mode"), len(SCHEDULED)), ("hairdeck", 2))
             h = hair()
             check("GET hairdeck", (h.get("method"), h.get("method_source")), ("hairdeck", "hairstyle"))
-            r = client.post("/characters/Demo/hair/method", json={"method": ""})
-            check("'' -> world", (r.status_code, r.json()),
-                  (200, {"method": "body", "method_source": "hairstyle", "item_id": "hair_demo"}))
+            r = client.post("/characters/Demo/hair/settings", json={"mode": ""})
+            check("'' -> world", (r.status_code, r.json().get("mode"), r.json().get("item_id")),
+                  (200, "body", "hair_demo"))
             config._CONFIG["base_body"] = {"hairstyle_default_mode": "hairdeck"}
-            r = client.post("/characters/Demo/hair/method", json={"method": ""})
-            check("'' -> world hairdeck", r.json(),
-                  {"method": "hairdeck", "method_source": "hairstyle", "item_id": "hair_demo"})
+            r = client.post("/characters/Demo/hair/settings", json={"mode": ""})
+            check("'' -> world hairdeck", (r.json().get("mode"), r.json().get("item_id")),
+                  ("hairdeck", "hair_demo"))
             check("GET world_method", hair().get("world_method"), "hairdeck")
             config._CONFIG.pop("base_body", None)
-            r = client.post("/characters/Demo/hair/method", json={"method": "hairdeck"})
-            check("hairstyle hairdeck again", r.json(),
-                  {"method": "hairdeck", "method_source": "hairstyle", "item_id": "hair_demo"})
+            r = client.post("/characters/Demo/hair/settings", json={"mode": "hairdeck"})
+            check("hairstyle hairdeck again", (r.json().get("mode"), r.json().get("item_id")),
+                  ("hairdeck", "hair_demo"))
 
             # --- [4] colour validation ---------------------------------------------
-            print("[4] POST /hair/colour validation")
+            print("[4] POST /hair/settings {colour} validation")
             for bad in ("#12345", "red", "#GGGGGG", "ff8000"):
-                r = client.post("/characters/Demo/hair/colour", json={"hex": bad})
+                r = client.post("/characters/Demo/hair/settings", json={"colour": bad})
                 check(f"colour {bad!r} 400", r.status_code, 400)
             check("hair_colour absent", "hair_colour" in style(), False)
 
@@ -407,8 +413,8 @@ def main() -> int:
             # --- [6] colour change re-fits without HairDeck --------------------------
             print("[6] colour override re-fits from the cached job")
             hsig1 = hd.get("hsig")
-            r = client.post("/characters/Demo/hair/colour", json={"hex": "#FF8000"})
-            check("colour 200", (r.status_code, r.json()), (200, {"target": "#ff8000", "source": "override"}))
+            r = client.post("/characters/Demo/hair/settings", json={"colour": "#FF8000"})
+            check("colour 200", (r.status_code, colour()), (200, ("#ff8000", "override")))
             check("stored colour", style().get("hair_colour"), "#ff8000")
             h = hair()
             g = h.get("garment") or {}
@@ -427,8 +433,8 @@ def main() -> int:
             check("after re-fit", (fit.get("status"), fit.get("colour"), g.get("stale_reasons"), g.get("served_fsig")),
                   ("accepted", {"target": "#ff8000", "source": "override", "name": None, "applied": True,
                                 "delta_e_before": 20.0, "delta_e_after": 0.0}, [], f2))
-            r = client.post("/characters/Demo/hair/colour", json={"hex": ""})
-            check("reset", (r.status_code, r.json()), (200, {"target": None, "source": "profile"}))
+            r = client.post("/characters/Demo/hair/settings", json={"colour": ""})
+            check("reset", (r.status_code, colour()), (200, (None, "profile")))
             g = hair().get("garment") or {}
             check("back to F1", (g.get("fsig"), (g.get("steps") or {}).get("fit", {}).get("status"), counts()),
                   (f1, "accepted", (1, 2)))
@@ -436,9 +442,9 @@ def main() -> int:
             # --- [7] the other method -----------------------------------------------
             print("[7] switch to body: the kept HairDeck fit is not served")
             SCHEDULED.clear()
-            r = client.post("/characters/Demo/hair/method", json={"method": "body"})
-            check("body", (r.status_code, r.json(), len(SCHEDULED)),
-                  (200, {"method": "body", "method_source": "hairstyle", "item_id": "hair_demo"}, 1))
+            r = client.post("/characters/Demo/hair/settings", json={"mode": "body"})
+            check("body", (r.status_code, r.json().get("mode"), r.json().get("item_id"), len(SCHEDULED)),
+                  (200, "body", "hair_demo", 1))
             h = hair()
             check("body tab", (h.get("hair_in_body"), h.get("item_id"), h.get("garment"), h.get("hairdeck"),
                                h.get("others")), (True, "hair_demo", None, None, []))
@@ -451,10 +457,10 @@ def main() -> int:
             for gone in ("edit_chain", "bogus"):
                 check(f"{gone} model 400", client.get(f"{murl}?method={gone}").status_code, 400)
             for gone in ("edit_chain", "subtract"):
-                r = client.post("/characters/Demo/hair/method", json={"method": gone})
+                r = client.post("/characters/Demo/hair/settings", json={"mode": gone})
                 check(f"{gone} method 400", (r.status_code, style().get("mesh_mode")), (400, "body"))
             check("switch generated nothing", counts(), (1, 2))
-            r = client.post("/characters/Demo/hair/method", json={"method": "hairdeck"})
+            r = client.post("/characters/Demo/hair/settings", json={"mode": "hairdeck"})
             h = hair()
             check("back to hairdeck", (r.status_code, (h.get("garment") or {}).get("served_fsig"), h.get("others"),
                                        counts()), (200, f1, [], (1, 2)))
@@ -502,13 +508,13 @@ def main() -> int:
                    "up_m": None, "up_source": None})
             for bad in ({"forward_m": "abc"}, {"forward_m": 0.031}, {"tilt_deg": 30.5}, {"tilt_deg": -15.5},
                         {"tilt_deg": True}, {"tilt_deg": "nan"}, {"width_scale": 0.4}, {"up_m": 0.031}):
-                r = client.post("/characters/Demo/hair/placement", json=bad)
+                r = client.post("/characters/Demo/hair/settings", json={"placement": bad})
                 check(f"placement {bad} 400", r.status_code, 400)
             check("nothing stored", ("hair_forward_m" in style(), "hair_tilt_deg" in style(), "hair_up_m" in style()),
                   (False, False, False))
-            r = client.post("/characters/Demo/hair/placement", json={"forward_m": 0.004, "tilt_deg": "3"})
-            check("placement 200", (r.status_code, r.json()),
-                  (200, {"width_scale": None, "up_m": None, "forward_m": 0.004, "tilt_deg": 3.0}))
+            r = client.post("/characters/Demo/hair/settings", json={"placement": {"forward_m": 0.004, "tilt_deg": "3"}})
+            check("placement 200", (r.status_code, garment_hair.hair_placement(style())),
+                  (200, {"forward_m": 0.004, "tilt_deg": 3.0}))
             check("stored placement", (style().get("hair_forward_m"), style().get("hair_tilt_deg")), (0.004, 3.0))
             h = hair()
             g = h.get("garment") or {}
@@ -537,9 +543,9 @@ def main() -> int:
             hd = h.get("hairdeck") or {}
             check("tie -> lower seed", ((rec.get("inputs") or {}).get("seed"), hd.get("seed"), hd.get("job_seed"),
                                         hd.get("seeds_tried")), (42, 42, 44, 3))
-            r = client.post("/characters/Demo/hair/placement", json={"forward_m": None, "tilt_deg": None})
-            check("placement reset", (r.status_code, r.json()),
-                  (200, {"width_scale": None, "up_m": None, "forward_m": None, "tilt_deg": None}))
+            r = client.post("/characters/Demo/hair/settings", json={"placement": {"forward_m": None, "tilt_deg": None}})
+            check("placement reset", (r.status_code, garment_hair.hair_placement(style())),
+                  (200, {"forward_m": None, "tilt_deg": None}))
             check("reset: keys gone", ("hair_forward_m" in style(), "hair_tilt_deg" in style()), (False, False))
             g = hair().get("garment") or {}
             check("back to F1", (g.get("fsig"), (g.get("steps") or {}).get("fit", {}).get("status")), (f1, "accepted"))

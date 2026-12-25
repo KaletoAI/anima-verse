@@ -21,7 +21,7 @@ An outfit model on the base body inherits the base model's tip override
 (``extension_rig.effective_extension_overrides``) and its texture comes from
 the base's, disc included.
 
-Saving a setting rebuilds nothing (``save_tip_override``, Task UI2 rule R3):
+Saving a setting rebuilds nothing (``extension_settings.save_extension_settings``, Task UI2 rule R3):
 the panel then reports the model as due (``tip_panels`` ``due``) and
 "Rebuild" (``start_tip_rebuild``: the existing CPU extension rebuild in the
 background, no hub job) or the Base body tab's "Run all" applies it. This
@@ -151,61 +151,6 @@ def paint_disc_masks(path, groups: List[Dict[str, Any]], metrics: Dict[str, Any]
     return out
 
 
-#: ``set_tip_override``'s "leave this field as it is".
-KEEP: Any = object()
-
-
-def set_tip_override(character_name: str, signature: str, group_id: str,
-                     tip: Any = KEEP, *, enabled: Any = KEEP) -> Optional[Dict[str, Any]]:
-    """Store (or with None / the defaults remove) the ``tip`` override of
-    ``group_id`` on the stored model ``signature`` and/or its per-model
-    ``enabled`` switch — the same ``extension_rig_models[sig][group]`` dict
-    the 3D tab's switches write (``model3d.set_model3d_options``); what is
-    not given stays, the group's other switches too. ``enabled`` True is the
-    default and is stored as the key's absence, so off → on gives the
-    fingerprint of before. ValueError when the model is missing, the group
-    is not one of its ``pair_tip`` groups or a value is malformed;
-    RuntimeError when the profile cannot be saved. Returns the stored tip
-    value (None = none)."""
-    from app.core.extension_rig import validate_tip_override
-    from app.core.keyed_lock import keyed_lock
-    from app.models.character import get_character_profile, save_character_profile
-    if group_id not in {group["id"] for group in _tip_groups(character_name, signature)}:
-        raise ValueError("Not a tip group of this model")
-    if enabled is not KEEP and type(enabled) is not bool:
-        raise ValueError("enabled must be a boolean")
-    cleaned = validate_tip_override(tip) if tip is not KEEP else None
-    with keyed_lock("character_profile", character_name):
-        profile = get_character_profile(character_name) or {}
-        opts = dict(profile.get("model3d_opts") or {})
-        models = dict(opts.get("extension_rig_models") or {})
-        model = dict(models.get(signature) or {})
-        values = dict(model.get(group_id) or {})
-        if tip is KEEP:
-            cleaned = values.get("tip")
-        elif cleaned is None:
-            values.pop("tip", None)
-        else:
-            values["tip"] = cleaned
-        if enabled is False:
-            values["enabled"] = False
-        elif enabled is True:
-            values.pop("enabled", None)
-        if values:
-            model[group_id] = values
-        else:
-            model.pop(group_id, None)
-        if model:
-            models[signature] = model
-        else:
-            models.pop(signature, None)
-        opts["extension_rig_models"] = models
-        profile["model3d_opts"] = opts
-        if not save_character_profile(character_name, profile):
-            raise RuntimeError("The character profile could not be saved")
-    return cleaned
-
-
 def _tip_groups(character_name: str, signature: str, *, profile=None, meta=None) -> List[Dict[str, Any]]:
     """The ``pair_tip`` groups the stored model ``signature`` carries, each
     with its effective ``tip_override``."""
@@ -229,22 +174,8 @@ def _tip_groups(character_name: str, signature: str, *, profile=None, meta=None)
     return [group for group in _extension_groups_for(meta, groups) if group["op"] == "pair_tip"]
 
 
-#: ``save_tip_override`` / ``start_tip_rebuild``: a rebuild of the character runs now.
+#: Saving a tip setting / ``start_tip_rebuild``: a rebuild of the character runs now.
 REBUILD_RUNNING = "A tip rebuild is already running for this character"
-
-
-def save_tip_override(character_name: str, signature: str, group_id: str,
-                      tip: Any = KEEP, *, enabled: Any = KEEP) -> Optional[Dict[str, Any]]:
-    """Store the tip override / the per-model switch (``set_tip_override``) WITHOUT rebuilding anything (Task UI2,
-    rule R3: a setting is saved on its own). The stored model's extension rig is then out of date with its settings
-    (``model3d.extension_settings_changed``): the panel says so and the Base body tab's "Run all" — or the panel's
-    "Rebuild" (``start_tip_rebuild``) — applies it. RuntimeError(``REBUILD_RUNNING``) while a rebuild of the
-    character runs (it read the settings at its start); the store's ValueError / RuntimeError propagate. Returns
-    the stored tip value (None = none)."""
-    with _lock:
-        if character_name in _running:
-            raise RuntimeError(REBUILD_RUNNING)
-    return set_tip_override(character_name, signature, group_id, tip, enabled=enabled)
 
 
 def rebuild_running(character_name: str) -> str:

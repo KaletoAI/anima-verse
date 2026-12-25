@@ -430,7 +430,7 @@ def main() -> int:
         check("body characters are no candidates",
               subjects_of(typ.find_candidates(typ.validate({}))), ["character:Deck"])
         long_id = garment_hair.worn_hair_id("Long")
-        check("Long -> hairdeck", garment_hair.set_hairstyle_mode("Long", long_id, "hairdeck"), True)
+        check("Long -> hairdeck", garment_hair.save_hairstyle("Long", long_id, {"mode": "hairdeck"}), True)
         bald_bsig = base_body.base_signature("Long")
         long_mdir = get_character_dir("Long") / "model3d"
         (long_mdir / f"{bald_bsig}.glb").write_bytes(b"glb-Long-bald")
@@ -438,7 +438,7 @@ def main() -> int:
                                                                  "format": "glb", "source": "generated"}))
         check("a HairDeck hairstyle lists Long",
               subjects_of(typ.find_candidates(typ.validate({}))), ["character:Deck", "character:Long"])
-        check("Long -> body", garment_hair.set_hairstyle_mode("Long", long_id, "body"), True)
+        check("Long -> body", garment_hair.save_hairstyle("Long", long_id, {"mode": "body"}), True)
 
         # --- [H5] -----------------------------------------------------------------
         print("[H5] no steps, nothing served")
@@ -466,7 +466,7 @@ def main() -> int:
         tab = hair_route("Deck", _={})
         check("tab hairdeck", (tab["hair_in_body"], tab["base_prompts"]), (False, None))
 
-        check("Deck's hairstyle -> body", garment_hair.set_hairstyle_mode("Deck", deck_item, "body"), True)
+        check("Deck's hairstyle -> body", garment_hair.save_hairstyle("Deck", deck_item, {"mode": "body"}), True)
         try:
             garments.check_run("Deck", deck_item)
             check("check_run refused", "no error", "ValueError")

@@ -84,17 +84,6 @@ def width_cap_override(profile: Dict[str, Any], item_id: str) -> Optional[float]
     return None if value >= footwear_fit.WIDTH_CAP else value
 
 
-def set_width_cap(character_name: str, item_id: str, cap: Optional[float]) -> bool:
-    """Store the per-fit width cap override of ``item_id`` (profile key ``WIDTH_CAP_KEY``, ``{item_id: cap}``);
-    None — or ``footwear_fit.WIDTH_CAP`` itself, the slider's maximum — removes it (back to the default,
-    ``width_cap_override``). ValueError for a value that is no number or lies
-    outside ``footwear_fit.WIDTH_CAP_MIN`` .. ``footwear_fit.WIDTH_CAP``, and for an item that is no footwear
-    piece of the character — nothing is stored then. One read-modify-write under the profile lock; returns
-    ``save_character_profile``'s bool (True without a change). Only the fit fingerprint changes: the next run
-    re-fits from the cached source on the CPU."""
-    return save_settings(character_name, item_id, {"width_cap": cap})
-
-
 def validate_width_cap(cap: Any) -> Optional[float]:
     """The checked width cap, None for the default (null, or the slider's maximum: a shoe without a shaft then widens to
     the foot); ValueError otherwise."""
@@ -215,15 +204,6 @@ def validate_allowance(changes: Any) -> Dict[str, Any]:
     return out
 
 
-def set_allowance(character_name: str, item_id: str, changes: Dict[str, Any]) -> bool:
-    """Store the piece's allowances (``validate_allowance``) — one read-modify-write under the profile lock, values
-    back at ``AUTO`` dropped. Runs nothing: a fixed value enters the fit fingerprint (``fsig_inputs``), so the fit
-    becomes due and the next run refits from the cached source on the CPU, 0 hub jobs. ValueError for invalid changes
-    or an item that is no footwear piece of the character. Returns ``save_character_profile``'s bool (True without
-    a change)."""
-    return save_settings(character_name, item_id, {"allowance": changes})
-
-
 # --- the manual adjustment (2026-11-25) -----------------------------------------------------------------------------
 #: Profile key of the per-piece manual adjustment of the wearer's fit: ``{item_id: {"offset_mm": [forward, up,
 #: outward], "rotate_deg": [toe out, toe up, tilt in], "scale_pct": size}}`` (``footwear_fit.manual_matrix``; only a
@@ -281,15 +261,6 @@ def validate_manual(value: Any) -> Dict[str, Any]:
     return {"offset_mm": numbers("offset_mm", ff.MANUAL_OFFSET_MM, "mm"),
             "rotate_deg": numbers("rotate_deg", ff.MANUAL_ROTATE_DEG, "°"),
             "scale_pct": round(float(scale), 1) + 0.0}
-
-
-def set_manual(character_name: str, item_id: str, value: Optional[Dict[str, Any]]) -> bool:
-    """Store the piece's manual adjustment (``validate_manual``; None or an adjustment that changes nothing removes
-    it) — one read-modify-write under the profile lock. Runs nothing: a stored adjustment enters the fit fingerprint
-    (``fsig_inputs``), so the fit becomes due and the next run refits from the cached source on the CPU, 0 hub jobs.
-    ValueError for an invalid value or an item that is no footwear piece of the character. Returns
-    ``save_character_profile``'s bool (True without a change)."""
-    return save_settings(character_name, item_id, {"manual": value})
 
 
 def fsig_inputs(character_name: str, item: Dict[str, Any], *, profile: Dict[str, Any]) -> Dict[str, Any]:

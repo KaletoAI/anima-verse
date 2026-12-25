@@ -31,7 +31,7 @@ accepted fit of the current method ON THAT BASE by GLB mtime; ``motion_groups`` 
     -> 0.45; then through ``garment_store.write_record`` with s 0.5 -> 0.5.
 [4] State switched: the profile names hair_demo open (``equipped_options.piece_state``) -> resolved again
     (1 ``accepted_fit`` call); a hairstyle is always judged closed, so still 0.5.
-[5] Swing toggled off (``hair_motion.set_hair_motion``: the item's ``garment`` changes, so does its fsig): A is no
+[5] Swing toggled off (``garment_hair.save_hairstyle``: the item's ``garment`` changes, so does its fsig): A is no
     longer the current fit -> the newest accepted fit on BASE: B (GLB mtime +10 > A's +0; C is OTHER's) -> 0.6.
     Refit under the Swing-off fsig: D on BASE, s 0.65, GLB mtime +30 -> 0.65.
 [6] Base changed: the base model rewritten IN PLACE with other bytes (no generation move) -> BASE' = its new
@@ -84,7 +84,7 @@ def main() -> int:
         from app.core import db
         db.init_schema()
 
-        from app.core import base_body, figure, garment_store, garments
+        from app.core import base_body, figure, garment_hair, garment_store, garments
         from app.core import hair_motion as hm
         from app.core.keyed_lock import keyed_lock
         from app.models import inventory
@@ -201,7 +201,7 @@ def main() -> int:
         check("one accepted_fit call", calls["accepted_fit"], 1)
 
         print("[5] Swing toggled, then refit")
-        check("Swing off stored", hm.set_hair_motion("Demo", "hair_demo", False, None), True)
+        check("Swing off stored", garment_hair.save_hairstyle("Demo", "hair_demo", {"swing": False, "stiffness": None}), True)
         swing_off = garment_store.garment_fsig("Demo", "hair_demo", profile=get_character_profile("Demo"))
         check("the fsig moved", swing_off != current, True)
         check("A not current: newest on BASE is B (0.6)", poll(), 0.6)

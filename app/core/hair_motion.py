@@ -20,7 +20,7 @@ not a skill package (R1) — one group ``hair_c<CC>`` per chain, solved by the c
   hair group; with Swing on the chain-bound cards ride their chain joints. ``garment_store.garment_fsig`` holds
   Swing only when it is on, so a fit made with Swing off keeps the fingerprint it had before Swing was a fit input
   (the boot refit sweep refits it under that fingerprint), and toggling it refits on the CPU
-  (``routes/characters.py`` ``/hair/motion``).
+  (``garment_hair.save_hairstyle``).
 - A chain of a Swing-on fit carries ``anchor_blend`` (``garment_hairdeck._anchor_blend``: per joint the Head /
   Neck / Spine2 row that reproduces today's skin over the chain's vertices): the client puts each joint at that
   blend of the three bones and adds its swing scaled to the row's Head share (``secondaryMotion.ts``, HAIR CHAINS),
@@ -120,20 +120,9 @@ def worn_settings(character_name: str, profile: Optional[Dict[str, Any]] = None)
     return settings(garment_hair.hairstyle_settings(garment_hair.worn_hairstyle(character_name, profile)))
 
 
-def set_hair_motion(character_name: str, item_id: str, swing: Any, stiffness: Any) -> bool:
-    """Store a hairstyle's Swing (a bool; stored as ``"on"`` / ``"off"`` — an explicit choice survives a change of
-    ``HAIR_SWING_DEFAULT``) and Stiffness factor (a number within ``STIFFNESS_LIMITS``; None, ``""`` or 1.0 = the
-    default, the key is dropped) in ONE read-modify-write of the item (``garment_hair.set_hairstyle_settings``).
-    ValueError for a non-bool swing, an invalid stiffness or an item that is no hairstyle of the character —
-    nothing is stored then. The update result; True without a write when unchanged. Stiffness changes only the
-    motion payload; Swing is a fit input (the caller starts the CPU refit)."""
-    from app.core import garment_hair
-    return garment_hair.set_hairstyle_settings(character_name, item_id, {
-        SETTING_SWING: stored_swing(swing), SETTING_STIFFNESS: stored_stiffness(stiffness)})
-
-
 def stored_swing(swing: Any) -> str:
-    """Swing as it is stored; ValueError for a non-bool."""
+    """Swing as it is stored (``"on"`` / ``"off"``: an explicit choice survives a change of ``HAIR_SWING_DEFAULT``);
+    ValueError for a non-bool."""
     if not isinstance(swing, bool):
         raise ValueError("hair swing must be true or false")
     return SWING_ON if swing else SWING_OFF

@@ -36,8 +36,8 @@ EXPECTED, BY HAND FROM THE BRIEF AND app/core/garments.py (HUB_JOBS "hair:hairde
 [3] GET …/hair?item_id=hair_kai_bun — an unworn body hairstyle: hair_in_body True, plain False,
     stored_base False (no stored base set for "a bun"), equipped False.
 [4] GET …/hair?item_id=hair_ana (Ana's) -> 404; ?item_id=nothing -> 404; a player of Kai -> 403 (admin route).
-[5] POST /characters/Kai/hair/motion {item_id hair_kai_deck, swing true, stiffness 1.5} (rule R3: settings
-    saved on their own): 200 {swing true, stiffness 1.5} — no ``refit`` key — stored on hair_kai_deck
+[5] POST /characters/Kai/hair/settings {item_id hair_kai_deck, swing true, stiffness 1.5} (rule R3: settings
+    saved on their own): 200 {item_id, mode "hairdeck", run} — stored on hair_kai_deck
     (hair_swing "on", hair_stiffness 1.5) and ``garments.start_garment`` NOT called. The worn hairstyle
     hair_kai_body keeps no hair_swing.
 [6] POST /inventory/characters/Kai/outfit-sets/set1/hairstyle {hairstyle hair_kai_deck} -> 200
@@ -232,10 +232,11 @@ def main() -> int:
             client.cookies.set(sessions.SESSION_COOKIE_NAME, tokens[users.ROLE_ADMIN])
 
             # --- [5] ---------------------------------------------------------------------------------------------
-            print("[5] POST /hair/motion saves only (R3)")
-            r = client.post("/characters/Kai/hair/motion",
+            print("[5] POST /hair/settings saves only (R3)")
+            r = client.post("/characters/Kai/hair/settings",
                             json={"item_id": "hair_kai_deck", "swing": True, "stiffness": 1.5})
-            check("200 {swing, stiffness}", (r.status_code, r.json()), (200, {"swing": True, "stiffness": 1.5}))
+            check("200 {item_id, mode, run}", (r.status_code, r.json().get("item_id"), r.json().get("mode"), sorted(r.json())),
+                  (200, "hair_kai_deck", "hairdeck", ["item_id", "mode", "run"]))
             deck = garment_hair.hairstyle_settings(inventory.get_item("hair_kai_deck"))
             check("stored on hair_kai_deck", (deck.get("hair_swing"), deck.get("hair_stiffness")), ("on", 1.5))
             check("no run started", runs, [])

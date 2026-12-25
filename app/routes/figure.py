@@ -80,7 +80,7 @@ body actions):
 * ``PUT  /characters/{c}/figure/template/{item_id} {params, source}`` — store the parameters on the ITEM
   (every wearer; ``garment_template.set_params``); spends no hub job — the next Build re-drapes, and a top's cut
   is started on the CPU at once (``garment_template_cut.schedule``); a changed sleeve option composes a made atlas
-  again (``recompose``, CPU). 400 with the validation errors (nothing stored).
+  again (``recompose``, CPU; ``recompose_blocked``: why not). 400 with the validation errors (nothing stored).
 * ``POST /characters/{c}/figure/template/{item_id}/real-drape`` — the piece's drape was carried over from another
   character (``garment_transfer_build``) and is not wanted: it counts as not draped, the next Build drapes the piece on
   this body, once: if that drape fails, the carried one stays. Starts nothing itself; 409 when the drape is no transfer
@@ -96,8 +96,6 @@ body actions):
   503 empty chain (``NoRouteError`` text), 400 without a cut pattern or an item picture (never waits for a drape).
 * ``POST /characters/{c}/figure/template/{item_id}/cut/use {job}`` — "Use this answer": the job's stored answer, also
   a rejected one, is accepted and the atlas composed on the CPU (0 image jobs); 400 without an answer, 409 running.
-* ``POST /characters/{c}/figure/template/{item_id}/cut/sleeves {sleeve_print}`` — the sleeve option of the texture
-  ("plain" / "picture"), a made atlas composed again on the CPU; 400 unknown value.
 * ``POST /characters/{c}/figure/template/{item_id}/cut/back-job {back_job, render?}`` — the back-job option
   ("auto" / "render" / "front": kind default, always a back job, or front fabric over a plain back; part of the atlas
   key), ``render`` starts the back job.
@@ -706,7 +704,7 @@ class TemplateParamsRequest(BaseModel):
 def put_template_params(character_name: str, item_id: str, body: TemplateParamsRequest,
                         _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """The dialog's one Save. A changed sleeve option also composes a made atlas again (``recompose`` says whether that
-    started: CPU, 0 image jobs); a changed ``back_job`` starts nothing — the next "Make texture from cut" makes it."""
+    started: CPU, 0 image jobs; ``recompose_blocked`` why not, "" when there is no made atlas); a changed ``back_job`` starts nothing — the next "Make texture from cut" makes it."""
     from app.core import garment_cut_texture as gct, garment_template as gt
     before = gt.stored_of(_template_item(character_name, item_id)) or {}
     try:
@@ -714,13 +712,10 @@ def put_template_params(character_name: str, item_id: str, body: TemplateParamsR
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     _schedule_cut(character_name, item_id)
-    recompose = False
+    recompose, blocked = False, ""
     if before and before.get("sleeve_print") != record["params"].get("sleeve_print"):
-        try:
-            recompose = gct.recompose_made(character_name, item_id)
-        except (gct.NotReady, gct.Busy) as e:   # stored all the same; "Make texture from cut" composes it then
-            logger.info("Cut texture of %s for %s not composed again: %s", item_id, character_name, e)
-    return {"item_id": item_id, **record, "recompose": recompose}
+        recompose, blocked = gct.recompose_made(character_name, item_id)
+    return {"item_id": item_id, **record, "recompose": recompose, "recompose_blocked": blocked}
 
 
 def _schedule_cut(character_name: str, item_id: str) -> None:
@@ -1435,7 +1430,7 @@ def generate_template_cut(character_name: str, item_id: str, body: Optional[Temp
     except gct.Busy as e:
         raise HTTPException(status_code=409, detail=str(e))
     if not started:
-        raise HTTPException(status_code=409, detail="The texture from cut is being made already")
+        raise HTTPException(status_code=409, detail=gct.ALREADY_MADE)
     return _template_cut_payload(character_name, item_id)
 
 
@@ -1462,30 +1457,8 @@ def use_template_cut_answer(character_name: str, item_id: str, body: TemplateCut
     except gct.Busy as e:
         raise HTTPException(status_code=409, detail=str(e))
     if not started:
-        raise HTTPException(status_code=409, detail="The texture from cut is being made already")
+        raise HTTPException(status_code=409, detail=gct.ALREADY_MADE)
     return _template_cut_payload(character_name, item_id)
-
-
-class TemplateCutSleevesRequest(BaseModel):
-    #: ``garment_template.SLEEVE_PRINTS``: "plain" (the front panel's fabric) / "picture" (the model's sleeves).
-    sleeve_print: str
-
-
-@router.post("/{character_name}/figure/template/{item_id}/cut/sleeves")
-def set_template_cut_sleeves(character_name: str, item_id: str, body: TemplateCutSleevesRequest,
-                             _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """The Texture tab's sleeve option: stores the piece's ``sleeve_print`` (texture only — no drape) and composes a
-    made atlas again on the CPU (``garment_cut_texture.set_sleeve_print``, 0 image jobs). 400 for an unknown value or
-    a piece without parameters, 409 while a flow of this piece runs. Answers the box's payload plus ``recompose``."""
-    from app.core import garment_cut_texture as gct
-    _template_item(character_name, item_id)
-    try:
-        result = gct.set_sleeve_print(character_name, item_id, body.sleeve_print)
-    except (gct.NotReady, ValueError) as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except gct.Busy as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    return {**_template_cut_payload(character_name, item_id), "recompose": result["recompose"]}
 
 
 class TemplateCutBackJobRequest(BaseModel):
@@ -1516,7 +1489,7 @@ def set_template_cut_back_job(character_name: str, item_id: str, body: TemplateC
     except gct.Busy as e:
         raise HTTPException(status_code=409, detail=str(e))
     if body.render and not result["started"]:
-        raise HTTPException(status_code=409, detail="The texture from cut is being made already")
+        raise HTTPException(status_code=409, detail=gct.ALREADY_MADE)
     return {**_template_cut_payload(character_name, item_id), "started": result["started"]}
 
 

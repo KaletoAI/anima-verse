@@ -87,9 +87,11 @@ flat (40, 40, 150) block on transparent — no L* gradient anywhere, so its deta
     plan front 1, back 0, reused ["back"] (the back answer stays, the front is painted again).
 [M] The dialog's one Save (route ``PUT …/figure/template/{item}``) with both options of the Texture tab: the trousers of [I]
     with their made atlas (back_job "auto", sleeve_print "plain"). {sleeve_print "picture"} -> the atlas asked once to be
-    composed again (``start_recompose``), answer ``recompose`` True; the same again -> False. {back_job "front",
-    sleeve_print "plain"} -> both stored, False: no atlas is made for that back yet. ``start`` (image jobs) never runs.
-    Back to {"auto", "picture"} while another flow holds the piece (``Busy``) -> stored, ``recompose`` False, no error.
+    composed again (``start_recompose``), answer ``recompose`` True, ``recompose_blocked`` ""; the same again -> False, "". {back_job "front",
+    sleeve_print "plain"} -> both stored, False, "": no atlas is made for that back yet. ``start`` (image jobs) never runs.
+    Back to {"auto", "picture"} while another flow holds the piece (``Busy`` "held") -> stored, False, "held". {"plain"} while
+    its cut runs (``start_recompose`` False) -> stored, False, ``ALREADY_MADE``; {"picture"} without a cut pattern
+    (``NotReady`` "no pattern") -> stored, False, "no pattern".
 """
 import hashlib
 import io
@@ -406,17 +408,27 @@ def main() -> int:
     options = {"back_job": "front", "sleeve_print": "plain"}
 
     def put(changes):
-        return fr.put_template_params(CHAR, ITEM, fr.TemplateParamsRequest(params={**PARAMS, **changes}), {})["recompose"]
+        answer = fr.put_template_params(CHAR, ITEM, fr.TemplateParamsRequest(params={**PARAMS, **changes}), {})
+        return answer["recompose"], answer["recompose_blocked"]
 
     def busy(c, i, run=None):
         raise gct.Busy("held")
+
+    def not_cut(c, i, run=None):
+        raise gct.NotReady("no pattern")
     try:
         answers = [put({"sleeve_print": "picture"}), put({"sleeve_print": "picture"}), put(options)]
         check("[M] stored, composed again once, no image job",
-              (answers, {k: PARAMS[k] for k in options}, composed, jobs), ([True, False, False], options, [ITEM], []))
+              (answers, {k: PARAMS[k] for k in options}, composed, jobs), ([(True, ""), (False, ""), (False, "")], options, [ITEM], []))
         gct.start_recompose = busy
         check("[M] another flow runs: stored, not composed", (put({"back_job": "auto", "sleeve_print": "picture"}),
-                                                               PARAMS["sleeve_print"]), (False, "picture"))
+                                                               PARAMS["sleeve_print"]), ((False, "held"), "picture"))
+        gct.start_recompose = lambda c, i, run=None: False
+        check("[M] its own cut runs: stored, not composed", (put({"sleeve_print": "plain"}), PARAMS["sleeve_print"]),
+              ((False, gct.ALREADY_MADE), "plain"))
+        gct.start_recompose = not_cut
+        check("[M] no cut pattern: stored, not composed", (put({"sleeve_print": "picture"}), PARAMS["sleeve_print"]),
+              ((False, "no pattern"), "picture"))
     finally:
         gct.start, gct.start_recompose = real_start, real_recompose
         PARAMS["sleeve_print"] = "plain"

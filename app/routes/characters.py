@@ -2012,14 +2012,6 @@ def set_character_base_body_postprocess(character_name: str, body: Dict[str, Any
         raise HTTPException(status_code=404, detail=f"No operation {e.args[0]}")
 
 
-@router.post("/{character_name}/base-body/postprocess/{op_id}")
-def set_character_base_body_postprocess_one(character_name: str, op_id: str, body: Dict[str, Any],
-                                            _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """One option alone (``{"enabled": true|false}``), as the route above. ``{enabled, reference}``."""
-    done = set_character_base_body_postprocess(character_name, {"enabled": {op_id: body.get("enabled")}}, _)
-    return {**done, "enabled": op_id in done["enabled"]}
-
-
 @router.post("/{character_name}/base-body/postprocess-preview/{op_id}")
 def preview_character_base_body_postprocess(character_name: str, op_id: str,
                                             body: Optional[Dict[str, Any]] = None,
@@ -2082,21 +2074,8 @@ class PieceStateRequest(BaseModel):
     state: Any = None
 
 
-class HairMethodRequest(BaseModel):
-    # Plain strings, validated by garment_hair.set_hairstyle_mode (400, not 422). ``item_id`` "" = the worn
-    # hairstyle.
-    method: str = ""
-    item_id: str = ""
-
-
 class HairstyleItemRequest(BaseModel):
     # ``item_id`` "" = the worn hairstyle.
-    item_id: str = ""
-
-
-class HairstyleTextRequest(BaseModel):
-    # The hairstyle's text; ``item_id`` "" = the worn hairstyle.
-    description: str = ""
     item_id: str = ""
 
 
@@ -2104,14 +2083,6 @@ class HaarSeedRequest(BaseModel):
     # The HAAR seed to serve, or null for automatic (the best passing seed); validated by garment_hair.set_haar_seed
     # (400, not 422). ``item_id`` "" = the worn hairstyle.
     seed: Optional[Any] = None
-    item_id: str = ""
-
-
-class SafeHairOptionsRequest(BaseModel):
-    # A SAFE-Hair hairstyle's options: one of ``garment_hair.SAFEHAIR_WAVES`` / ``SAFEHAIR_OUTLINE``; null leaves
-    # the option as it is, "" resets it to the default. ``item_id`` "" = the worn hairstyle.
-    waves: Optional[str] = None
-    outline: Optional[str] = None
     item_id: str = ""
 
 
@@ -2130,51 +2101,11 @@ class HairSettingsRequest(BaseModel):
     outline: Any = None
 
 
-class HairColourRequest(BaseModel):
-    # "#rrggbb" or "" (automatic); validated by garment_hair.set_hair_colour. ``item_id`` "" = the worn hairstyle.
-    hex: str = ""
-    item_id: str = ""
-
-
-class HairCutRequest(BaseModel):
-    # Ruling A71: a HAAR hairstyle's cut — ``max_cm`` (a length) or ``at`` (a height on the body, one of
-    # ``hair_cut.LANDMARKS``), ``ends_cm`` the soft tip; null = automatic. Validated by ``hair_cut.normalise``.
-    # ``item_id`` "" = the worn hairstyle.
-    max_cm: Optional[float] = None
-    at: Optional[str] = None
-    ends_cm: Optional[float] = None
-    item_id: str = ""
-
-
-class HairPlacementRequest(BaseModel):
-    # Numbers or null (automatic); plain Any so garment_hair.set_hair_placement
-    # validates (400 with its message, not a schema 422). ``item_id`` "" = the worn hairstyle.
-    forward_m: Any = None
-    tilt_deg: Any = None
-    width_scale: Any = None
-    up_m: Any = None
-    item_id: str = ""
-
-
-class HairMotionRequest(BaseModel):
-    # Plain Any so hair_motion.set_hair_motion validates (400 with its message, not a schema 422).
-    # ``item_id`` "" = the worn hairstyle.
-    swing: Any = True
-    stiffness: Any = None
-    item_id: str = ""
-
-
 class HairstyleCreateRequest(BaseModel):
     # Plain strings, validated by garment_hair.create_hairstyle (400 with its message, not a schema 422):
     # ``description`` "" = the Appearance's hair text, ``mode`` "" = the world's default mode.
     description: str = ""
     mode: str = ""
-
-
-class FootwearWidthCapRequest(BaseModel):
-    # A number or null (back to the default); plain Any so garment_footwear.set_width_cap validates (400 with
-    # its message, not a schema 422).
-    cap: Any = None
 
 
 class GarmentFitSettingsRequest(BaseModel):
@@ -2690,31 +2621,6 @@ def delete_character_hairstyle(character_name: str, item_id: str,
     return _hairstyle_delete_errors(hairstyle_delete.delete_hairstyle, character_name, item_id)
 
 
-@router.post("/{character_name}/hair/method")
-def set_character_hair_method(character_name: str, body: HairMethodRequest,
-                              _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Set a hairstyle's mode (``item_id`` "" = the worn one): ``""`` (the
-    world default ``base_body.hairstyle_default_mode``), ``"body"`` (in the
-    body mesh), ``"hairdeck"`` or ``"haar"``; anything else is a 400. No GPU
-    work starts: the served model is re-assembled."""
-    from app.core import garment_assembly, garment_hair
-    _require_character(character_name)
-    item_id = _hairstyle_id(character_name, body.item_id)
-    try:
-        saved = garment_hair.set_hairstyle_mode(character_name, item_id, body.method)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    if not saved:
-        raise HTTPException(status_code=500, detail="Saving the hairstyle failed")
-    try:
-        garment_assembly.schedule(character_name)
-    except Exception as e:  # noqa: BLE001 — a failed schedule must not undo the stored choice
-        logger.warning("garment assembly schedule for %s failed: %s", character_name, e)
-    from app.models.inventory import get_item
-    return {"method": garment_hair.hairstyle_mode(get_item(item_id)), "method_source": "hairstyle",
-            "item_id": item_id}
-
-
 def _hair_run_estimate(character_name: str, item_id: str) -> Optional[Dict[str, Any]]:
     """What a hairstyle's Run all would run now; None off the figure pipeline, or when it cannot be told."""
     from app.core import base_body, garments
@@ -2732,7 +2638,7 @@ def set_character_hair_settings(character_name: str, body: HairSettingsRequest,
                                 _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """One Save of the hairstyle editor (``item_id`` "" = the worn one): the sent fields together or, when one is
     invalid (400), none (``garment_hair.save_hairstyle``). Runs no job: ``run`` is what its Run all would run
-    afterwards. A changed mode re-assembles the served model, like ``/hair/method``. ``{item_id, mode, run}``."""
+    afterwards. A changed mode re-assembles the served model. ``{item_id, mode, run}``."""
     from app.core import garment_assembly, garment_hair
     from app.models.inventory import get_item
     _require_character(character_name)
@@ -2785,60 +2691,13 @@ def set_character_haar_seed(character_name: str, body: HaarSeedRequest,
     return {"seed": panel.get("picked"), "served": panel.get("served"), "item_id": item_id}
 
 
-@router.post("/{character_name}/hair/safehair-options")
-def set_character_safehair_options(character_name: str, body: SafeHairOptionsRequest,
-                                   _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Save a SAFE-Hair hairstyle's options (``item_id`` "" = the worn one): ``waves`` (how wavy the strands
-    come out) and ``outline`` (whether they follow the hair outline of the picture). Runs nothing: the options are
-    part of the job fingerprint, so the strands read due and ``run`` says what its Run all would spend. 400 for an
-    unknown choice or an item that is no hairstyle of the character. ``{options, run, item_id}``."""
-    from app.core import garment_hair
-    from app.models.inventory import get_item
-    _require_character(character_name)
-    item_id = _hairstyle_id(character_name, body.item_id)
-    values = {key: value for key, value in (("safehair_waves", body.waves), ("safehair_outline", body.outline))
-              if value is not None}
-    try:
-        if not garment_hair.is_hairstyle(get_item(item_id), character_name):
-            raise ValueError(f"{item_id[:80]!r} is no hairstyle of {character_name}")
-        saved = garment_hair.set_hairstyle_settings(character_name, item_id, values) if values else True
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    if not saved:
-        raise HTTPException(status_code=500, detail="Saving the hairstyle failed")
-    return {"options": garment_hair.safehair_options(get_item(item_id)),
-            "run": _hair_run_estimate(character_name, item_id), "item_id": item_id}
-
-
-@router.post("/{character_name}/hair/description")
-def set_character_hairstyle_text(character_name: str, body: HairstyleTextRequest,
-                                 _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Save a hairstyle's text (``item_id`` "" = the worn one; ``garment_hair.set_hairstyle_description``). Runs
-    nothing: ``run`` is what its Run all would run afterwards (``garments.run_estimate``; None off the pipeline) —
-    the tab writes it beside the text. 400 for an empty text or an item that is no hairstyle of the character."""
-    from app.core import garment_hair
-    from app.models.inventory import get_item
-    _require_character(character_name)
-    item_id = _hairstyle_id(character_name, body.item_id)
-    try:
-        if not garment_hair.is_hairstyle(get_item(item_id), character_name):
-            raise ValueError(f"{item_id[:80]!r} is no hairstyle of {character_name}")
-        saved = garment_hair.set_hairstyle_description(character_name, item_id, body.description)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    if not saved:
-        raise HTTPException(status_code=500, detail="Saving the hairstyle failed")
-    return {"item_id": item_id, "description": garment_hair.hairstyle_description(get_item(item_id)),
-            "run": _hair_run_estimate(character_name, item_id)}
-
-
 @router.post("/{character_name}/hair/describe-from-profile", dependencies=[Depends(active_character)])
 def suggest_character_hairstyle_text(character_name: str, body: HairstyleItemRequest,
                                      _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """The Hairstyles tab's "Describe from profile picture" (Ruling A105): ONE queued vision LLM call
     (``garment_hair.suggest_haar_prompt``, task ``haar_hair_prompt``) writes the hairstyle's text — the HAAR prompt —
     off the character's profile picture. Saves NOTHING and starts no image or hub job: the tab puts ``text`` into the
-    field and the user saves it (POST …/hair/description). 400 for no profile picture or an item that is no
+    field and the user saves it (POST …/hair/settings). 400 for no profile picture or an item that is no
     hairstyle of the character, 502 when the LLM is not routed, fails or answers unusably."""
     from app.core import garment_hair
     _require_character(character_name)
@@ -2870,105 +2729,6 @@ def fill_npc_hair_from_picture(character_name: str,
         logger.warning("NPC hair from the profile picture of %s failed: %s", character_name, e)
         raise HTTPException(status_code=502, detail=f"No hair read: {e}")
     return {"hair": text}
-
-
-@router.post("/{character_name}/hair/colour")
-def set_character_hair_colour(character_name: str, body: HairColourRequest,
-                              _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Set a hairstyle's (``item_id`` "" = the worn one) manual HairDeck hair
-    colour (``"#rrggbb"``) or ``""`` for automatic (the hairstyle text's
-    named colour, else HairDeck's own colours: ``source`` ``"profile"`` /
-    ``"hairdeck"``). 400 on an invalid value. Only the fit fingerprint
-    changes: the next run re-fits from the cached HairDeck job, without a
-    HairDeck call (no run starts here)."""
-    from app.core import garment_hair
-    from app.models.inventory import get_item
-    _require_character(character_name)
-    item_id = _hairstyle_id(character_name, body.item_id)
-    try:
-        saved = garment_hair.set_hair_colour(character_name, item_id, body.hex)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    if not saved:
-        raise HTTPException(status_code=500, detail="Saving the hairstyle failed")
-    item = get_item(item_id)
-    override = garment_hair.hair_colour_override(garment_hair.hairstyle_settings(item))
-    named = garment_hair.profile_hair_colour(character_name, text=garment_hair.hairstyle_description(item))
-    return {"target": override or None, "source": "override" if override else ("profile" if named else "hairdeck")}
-
-
-@router.post("/{character_name}/hair/placement")
-def set_character_hair_placement(character_name: str, body: HairPlacementRequest,
-                                 _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Set a hairstyle's (``item_id`` "" = the worn one) HairDeck placement:
-    ``forward_m`` (metres along +z), ``tilt_deg`` (forward pitch, degrees;
-    -15..+30), ``width_scale`` (the sides' reach beyond the head) and ``up_m``
-    (metres along +y, Ruling A85), each a number or null for automatic
-    (forward ``garment_hairdeck.DEFAULT_FORWARD_M``, tilt solved to the brow
-    line, width 1, no up/down). 400 for a non-number or a value
-    beyond its limit. Only the fit fingerprint changes: the next run re-fits
-    from the cached HairDeck job, without a HairDeck call (no run starts
-    here)."""
-    from app.core import garment_hair
-    from app.models.inventory import get_item
-    _require_character(character_name)
-    item_id = _hairstyle_id(character_name, body.item_id)
-    try:
-        saved = garment_hair.set_hair_placement(character_name, item_id, body.forward_m, body.tilt_deg,
-                                                body.width_scale, body.up_m)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    if not saved:
-        raise HTTPException(status_code=500, detail="Saving the hairstyle failed")
-    return {"width_scale": None, "up_m": None,
-            **garment_hair.hair_placement(garment_hair.hairstyle_settings(get_item(item_id)))}
-
-
-@router.post("/{character_name}/hair/cut")
-def set_character_hair_cut(character_name: str, body: HairCutRequest,
-                           _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Set a HAAR hairstyle's (``item_id`` "" = the worn one) cut (Ruling A71): ``max_cm`` cuts every card at that
-    length, ``at`` where it first drops below a height on the body (``hair_cut.LANDMARKS``; not both), ``ends_cm``
-    the soft tip (null = Auto); all null = automatic. 400 for a value beyond its limits. Saving runs nothing: the
-    cut is in the HAAR fit fingerprint, so the fit reads due and Re-fit / Run all applies it on the CPU (no hub
-    job). ``{cut}`` — the stored setting."""
-    from app.core import garment_hair
-    from app.models.inventory import get_item
-    _require_character(character_name)
-    item_id = _hairstyle_id(character_name, body.item_id)
-    try:
-        saved = garment_hair.set_hair_cut(character_name, item_id,
-                                          {"max_cm": body.max_cm, "at": body.at, "ends_cm": body.ends_cm})
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    if not saved:
-        raise HTTPException(status_code=500, detail="Saving the hairstyle failed")
-    return {"cut": garment_hair.hair_cut(garment_hair.hairstyle_settings(get_item(item_id)))}
-
-
-@router.post("/{character_name}/hair/motion")
-def set_character_hair_motion(character_name: str, body: HairMotionRequest,
-                              _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Set how a hairstyle's (``item_id`` "" = the worn one) HairDeck hair
-    swings on its spring chains: ``swing`` (bool) and ``stiffness`` (a
-    factor × HairDeck's per-chain stiffness within
-    ``hair_motion.STIFFNESS_LIMITS``, null = 1). 400 for a non-bool swing or
-    a stiffness beyond its limits. Stiffness changes only the motion payload.
-    Swing is a fit input (Ruling H11): a changed Swing makes the hairstyle's
-    fit stale — saved on its own, nothing runs (Task 14, the user's rule R3:
-    settings independent of execution); the Hairstyles tab's Run all / Re-fit
-    refits it on the CPU. ``{swing, stiffness}`` — the stored settings."""
-    from app.core import garment_hair, hair_motion
-    from app.models.inventory import get_item
-    _require_character(character_name)
-    item_id = _hairstyle_id(character_name, body.item_id)
-    try:
-        saved = hair_motion.set_hair_motion(character_name, item_id, body.swing, body.stiffness)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    if not saved:
-        raise HTTPException(status_code=500, detail="Saving the hairstyle failed")
-    return hair_motion.settings(garment_hair.hairstyle_settings(get_item(item_id)))
 
 
 @router.post("/{character_name}/hair", status_code=202, dependencies=[Depends(active_character)])
@@ -3744,27 +3504,6 @@ def fetch_character_footwear_mesh_job(character_name: str, item_id: str, body: G
     return _fetch_garment_mesh_job(character_name, item_id, body.job_id, footwear=True)
 
 
-@router.post("/{character_name}/garments/{item_id}/footwear/width-cap")
-def set_character_footwear_width_cap(character_name: str, item_id: str, body: FootwearWidthCapRequest,
-                                     _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Set the per-fit width cap of a footwear piece (``garment_footwear.set_width_cap``): a number in
-    1.00..1.10, or null for the default 1.10. 400 for anything else or an item that is no footwear piece of
-    this character. Only the fit fingerprint changes: the next run re-fits from the cached shoe source on the
-    CPU (no run starts here). ``{item_id, width_cap, fsig}``."""
-    from app.core import garment_footwear, garment_store as gs
-    from app.models.character import get_character_profile
-    _require_character(character_name)
-    try:
-        saved = garment_footwear.set_width_cap(character_name, item_id, body.cap)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    if not saved:
-        raise HTTPException(status_code=500, detail="Saving the character profile failed")
-    profile = get_character_profile(character_name) or {}
-    return {"item_id": item_id, "width_cap": garment_footwear.width_cap(profile, item_id),
-            "fsig": gs.garment_fsig(character_name, item_id, profile=profile)}
-
-
 class FootwearSettingsRequest(BaseModel):
     # One Save of the shoe's fit settings: only the fields sent are changed. Plain Any, validated by
     # garment_footwear.save_settings (400 with its message, not a schema 422); null = the default.
@@ -3803,65 +3542,6 @@ def set_character_footwear_settings(character_name: str, item_id: str, body: Foo
     return {"item_id": item_id, "width_cap": garment_footwear.width_cap(profile, item_id),
             "allowance": garment_footwear.allowance(profile, item_id),
             "manual": garment_footwear.manual(profile, item_id), "fsig": fsig, "due": due}
-
-
-class FootwearAllowanceRequest(BaseModel):
-    # "auto" or a percent of footwear_fit.ALLOWANCE_STEPS per key; plain Any so garment_footwear.validate_allowance
-    # answers (400 with its message, not a schema 422). A key left out keeps its value.
-    width: Any = None
-    length: Any = None
-
-
-@router.post("/{character_name}/garments/{item_id}/footwear/allowance")
-def set_character_footwear_allowance(character_name: str, item_id: str, body: FootwearAllowanceRequest,
-                                     _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Ruling A82: store the footwear piece's width / length allowance (``garment_footwear.set_allowance``) — "auto"
-    or a percent of ``footwear_fit.ALLOWANCE_STEPS``. Runs nothing and spends nothing: a fixed value enters the fit
-    fingerprint, the fit becomes due and the next run (Re-fit / Run all / the Figure tab's Build) refits on the CPU,
-    0 hub jobs. 400 for a bad value or an item that is no footwear piece of this character.
-    ``{item_id, allowance, fsig, due}`` — ``due`` True when the fit of the new fingerprint is not made yet."""
-    from app.core import garment_footwear
-    _require_character(character_name)
-    changes = {k: v for k, v in (("width", body.width), ("length", body.length)) if v is not None}
-    try:
-        saved = garment_footwear.set_allowance(character_name, item_id, changes)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    if not saved:
-        raise HTTPException(status_code=500, detail="Saving the character profile failed")
-    profile, fsig, due = _footwear_fit_now(character_name, item_id)
-    return {"item_id": item_id, "allowance": garment_footwear.allowance(profile, item_id), "fsig": fsig, "due": due}
-
-
-class FootwearManualRequest(BaseModel):
-    # 2026-11-25: the manual adjustment of the wearer's fit; plain Any so garment_footwear.validate_manual answers
-    # (400 with its message, not a schema 422). ``reset`` True removes it.
-    offset_mm: Any = None
-    rotate_deg: Any = None
-    scale_pct: Any = None
-    reset: bool = False
-
-
-@router.post("/{character_name}/garments/{item_id}/footwear/manual")
-def set_character_footwear_manual(character_name: str, item_id: str, body: FootwearManualRequest,
-                                  _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Store the manual adjustment of the footwear piece's fit on this character (``garment_footwear.set_manual``):
-    ``offset_mm`` [forward, up, outward], ``rotate_deg`` [toe out, toe up, tilt in], ``scale_pct`` — or ``reset``.
-    Runs nothing and spends nothing: the adjustment enters the fit fingerprint, the fit becomes due and Re-fit / the
-    Build refits on the CPU, 0 hub jobs; the gates then judge the adjusted shoe. 400 for a bad value or an item that
-    is no footwear piece of this character. ``{item_id, manual, fsig, due}``."""
-    from app.core import garment_footwear
-    _require_character(character_name)
-    value = None if body.reset else {k: v for k, v in (("offset_mm", body.offset_mm), ("rotate_deg", body.rotate_deg),
-                                                         ("scale_pct", body.scale_pct)) if v is not None}
-    try:
-        saved = garment_footwear.set_manual(character_name, item_id, value)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    if not saved:
-        raise HTTPException(status_code=500, detail="Saving the character profile failed")
-    profile, fsig, due = _footwear_fit_now(character_name, item_id)
-    return {"item_id": item_id, "manual": garment_footwear.manual(profile, item_id), "fsig": fsig, "due": due}
 
 
 def _footwear_step_call(fn, character_name: str, item_id: str, step: str) -> Dict[str, Any]:
@@ -4742,48 +4422,6 @@ def rebuild_character_model3d_extension_rig(
         return rebuild_extension_rig(character_name, signature, tier=tier, force=force)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-
-
-class ExtensionTipRequest(BaseModel):
-    signature: str
-    group: str
-    tip: Optional[Dict[str, Any]] = None
-    #: Given → only the group's per-model switch changes, the tip stays.
-    enabled: Optional[bool] = None
-
-
-@router.post("/{character_name}/model3d/extension-tip")
-def save_character_model3d_extension_tip(character_name: str, body: ExtensionTipRequest,
-                                         _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Store a ``pair_tip`` group's tip override on one stored model
-    (``tip``: offsets per side, mirror, colour disc — None resets it; see
-    ``extension_rig.validate_tip_override``) — or, with ``enabled`` given,
-    only the group's per-model on/off switch (the 3D tab's, tip kept; off
-    builds no tip bone, stub or disc). Saves ONLY (Task UI2, rule R3): nothing
-    is rebuilt — ``{tip, due}``, ``due`` True when the model's extension rig
-    is now older than its settings (``POST …/extension-tip/apply`` or the Base
-    body tab's "Run all" rebuilds it). 400 for a malformed value or a group
-    the model does not carry, 409 while a tip rebuild of the character runs."""
-    from app.core import extension_tip
-    from app.core.face_retexture import safe_signature
-    from app.core.model3d import extension_settings_changed, find_model3d
-    _require_character(character_name)
-    try:
-        signature = safe_signature(body.signature)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    try:
-        if body.enabled is not None:
-            stored = extension_tip.save_tip_override(character_name, signature, body.group, enabled=body.enabled)
-        else:
-            stored = extension_tip.save_tip_override(character_name, signature, body.group, body.tip)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    except RuntimeError as exc:
-        status = 409 if str(exc) == extension_tip.REBUILD_RUNNING else 500
-        raise HTTPException(status, str(exc)) from exc
-    path = find_model3d(character_name, signature)
-    return {"tip": stored, "due": bool(path is not None and extension_settings_changed(character_name, path))}
 
 
 class ExtensionSettingsRequest(BaseModel):

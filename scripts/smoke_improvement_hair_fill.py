@@ -32,7 +32,7 @@ Expectations, derived by hand from § 6.5 and ``garments.HUB_JOBS``:
      hairstyle (``create_hairstyle``, mode "" = the world default "body") is
      worn, its hair in the body mesh → no candidate; the world default set
      to "hairdeck" changes no existing hairstyle → still none. Her
-     hairstyle switched to "hairdeck" (``set_hairstyle_mode``) → exactly one
+     hairstyle switched to "hairdeck" (``save_hairstyle``) → exactly one
      candidate ``character:Kira`` (the subject; the full key goes on with
      ``:<hairstyle id>:<token>``, the token sha256 of "<fsig>:<current base
      sha>", first 12 hex — the hair_fill module docstring) (Bald is no
@@ -223,7 +223,7 @@ def main() -> int:
             config._CONFIG.setdefault("base_body", {})["hairstyle_default_mode"] = "hairdeck"
             check("world default hairdeck: still none", rows(), [])
             config._CONFIG.pop("base_body", None)
-            check("Kira's hairstyle -> hairdeck", garment_hair.set_hairstyle_mode("Kira", item_id, "hairdeck"), True)
+            check("Kira's hairstyle -> hairdeck", garment_hair.save_hairstyle("Kira", item_id, {"mode": "hairdeck"}), True)
             check("hairdeck", rows(), [("character:Kira", "Kira · Medium blonde hair (HairDeck)", 1,
                                         "hairdeck 1")])
             check("the key: subject, hairstyle, fit token", [c.key for c in cands()],

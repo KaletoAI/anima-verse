@@ -185,12 +185,12 @@ def main() -> int:
         print("[E4] hair per method")
         hid = garment_hair.ensure_hairstyle("Demo")
         check("hairdeck", brief(estimate(hid)), (["hairdeck", "fit"], 1, "hairdeck 1", False))
-        check("mode body", garment_hair.set_hairstyle_mode("Demo", hid, "body"), True)
+        check("mode body", garment_hair.save_hairstyle("Demo", hid, {"mode": "body"}), True)
         check("body: no steps", brief(estimate(hid)), ([], 0, "Hair comes from the body mesh", False))
-        check("mode haar", garment_hair.set_hairstyle_mode("Demo", hid, "haar"), True)
+        check("mode haar", garment_hair.save_hairstyle("Demo", hid, {"mode": "haar"}), True)
         check("haar: 3 strand jobs", brief(estimate(hid)),
               (["haar", "fit"], 3, "haar 3 hub jobs (~30–55 s each) + 3 CPU fits (~25 s each)", False))
-        check("back to hairdeck", garment_hair.set_hairstyle_mode("Demo", hid, "hairdeck"), True)
+        check("back to hairdeck", garment_hair.save_hairstyle("Demo", hid, {"mode": "hairdeck"}), True)
 
         print("[E5] footwear")
         sid = inventory.add_item(name="Shoes", category="outfit_piece", prompt_fragment="black shoes",

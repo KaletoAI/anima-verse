@@ -3879,7 +3879,7 @@ def cut_info(character_name: str, item_id: str, record: Optional[Dict[str, Any]]
       "stale" (no record for this csig, but a ready one for an OLDER csig of the item: new islands, a new item
       picture, a new back view, a new prompt or post version — an old atlas is never painted onto new islands),
       "missing" (nothing made yet, or the item has no picture), "option" (a ready atlas composed with another
-      ``sleeve_print`` than the item's now — ``garment_cut_texture.set_sleeve_print`` composes it again on the CPU),
+      ``sleeve_print`` than the item's now — ``garment_cut_texture.recompose_made`` composes it again on the CPU),
       "drape_behind" (cut-first, 2026-11-21: a ready atlas exists for OTHER islands — another cut — made after this
       drape, and the drape's recorded ``cut_sig`` differs from the current cut's: ``cut_behind``, the next Build
       drapes the new cut — ``drape_state`` already calls such a drape not draped, so this is the moment between),

@@ -12,7 +12,7 @@ recorder; the extension fingerprint is replaced by ``json.dumps(overrides, sort_
 overrides (``effective_extension_overrides`` → ``model3d_opts.extension_rig_models[sig]``) so every expected
 value below is written out by hand.
 
-[1] ``extension_tip.save_tip_override(C, sig, "Tip", tip)`` stores ``extension_rig_models[sig]["Tip"]["tip"]`` (the
+[1] ``save_extension_settings(C, sig, {"Tip": {"tip": tip}})`` stores ``extension_rig_models[sig]["Tip"]["tip"]`` (the
     validated value) and starts NO rebuild (the recorder stays empty, no slot taken). While a rebuild of C runs
     (slot taken) → RuntimeError(REBUILD_RUNNING), nothing stored.
 [2] ``model3d.extension_settings_changed``: a sidecar without ``extension_rig`` → False (never built: its own run
@@ -25,11 +25,9 @@ value below is written out by hand.
     newer than the build → kind "extension_rig", steps [extension 0], hub_jobs 0; ``start_base_run_all`` →
     ``{"status": "started", "kind": "extension_rig"}`` and the recorder got (C, BSIG); with the slot taken →
     "busy". Built with the saved settings → kind "".
-[5] Routes (FastAPI, ``require_admin`` overridden): POST …/model3d/extension-tip {signature, group, tip} → 200
-    {tip, due: True} and no rebuild started; POST …/model3d/extension-tip/apply {signature} → 202 {started: true}
+[5] Routes (FastAPI, ``require_admin`` overridden): POST …/model3d/extension-settings {signature, groups {Tip {tip}}} → 200
+    {options} with that tip and no rebuild started; POST …/model3d/extension-tip/apply {signature} → 202 {started: true}
     and one rebuild; again while it runs → 409 REBUILD_RUNNING; the save while it runs → 409.
-
-Fails on 55a2a478: AttributeError — module ``extension_tip`` has no attribute ``save_tip_override``.
 """
 import json
 import sys
@@ -46,6 +44,7 @@ from app.core import db  # noqa: E402
 db.init_schema()
 
 from app.core import base_body, base_skin, extension_rig, extension_tip, figure_build, model3d  # noqa: E402
+from app.core.extension_settings import save_extension_settings  # noqa: E402
 import app.models.character as character_model  # noqa: E402
 
 FAILS = []
@@ -125,7 +124,8 @@ def wait_free():
 
 with common:
     # [1]
-    saved = extension_tip.save_tip_override(C, BSIG, "Tip", TIP)
+    save_extension_settings(C, BSIG, {"Tip": {"tip": TIP}})
+    saved = extension_rig.validate_tip_override(TIP)
     check("[1] stored", stored_tip(), saved)
     check("[1] the stored value has the offsets", (saved or {}).get("offsets"), [{"up": 2.0, "out": 0.0}, {"up": 2.0, "out": 0.0}])
     check("[1] no rebuild started", rebuilds, [])
@@ -133,7 +133,7 @@ with common:
     with extension_tip._lock:
         extension_tip._running[C] = BSIG
     try:
-        extension_tip.save_tip_override(C, BSIG, "Tip", None)
+        save_extension_settings(C, BSIG, {"Tip": {"tip": None}})
         check("[1] save while a rebuild runs refused", False)
     except RuntimeError as exc:
         check("[1] save while a rebuild runs refused", str(exc), extension_tip.REBUILD_RUNNING)
@@ -208,14 +208,14 @@ with common:
     (_tmp / "chars" / C).mkdir(parents=True)
     with Patch((characters_route, "get_character_dir", lambda c: _tmp / "chars" / c),
                (base_body, "base_model_info", lambda c, s: {"status": "ready"})):
-        r = client.post(f"/characters/{C}/model3d/extension-tip", json={"signature": BSIG, "group": "Tip", "tip": TIP})
-        check("[5] save answers", [r.status_code, r.json().get("due"), r.json().get("tip") == saved], [200, True, True])
+        r = client.post(f"/characters/{C}/model3d/extension-settings", json={"signature": BSIG, "groups": {"Tip": {"tip": TIP}}})
+        check("[5] save answers", [r.status_code, r.json()["options"]["extension_rig_models"][BSIG]["Tip"]["tip"] == saved], [200, True])
         check("[5] the save started no rebuild", rebuilds, [])
         with extension_tip._lock:
             extension_tip._running[C] = "held"
         r = client.post(f"/characters/{C}/model3d/extension-tip/apply", json={"signature": BSIG})
         check("[5] apply while one runs", [r.status_code, r.json().get("detail")], [409, extension_tip.REBUILD_RUNNING])
-        r = client.post(f"/characters/{C}/model3d/extension-tip", json={"signature": BSIG, "group": "Tip", "tip": None})
+        r = client.post(f"/characters/{C}/model3d/extension-settings", json={"signature": BSIG, "groups": {"Tip": {"tip": None}}})
         check("[5] save while one runs", r.status_code, 409)
         with extension_tip._lock:
             extension_tip._running.pop(C, None)

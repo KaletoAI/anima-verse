@@ -247,7 +247,7 @@ def main() -> int:
 
         print("[R2] a refused refit: width cap 1.00 on the wide foot")
         B2 = write_base(fx.foot_body_glb(0.10))
-        check("R2 cap set", gf.set_width_cap("Demo", heels, 1.00), True)
+        check("R2 cap set", gf.save_settings("Demo", heels, {"width_cap": 1.00}), True)
         F2 = gs.garment_fsig("Demo", heels)
         check("R2 fsig changed with the cap", F2 != F, True)
         TEXTURE.clear()
@@ -262,7 +262,7 @@ def main() -> int:
         info = gf.info("Demo", heels, profile=get_character_profile("Demo") or {})
         check("R2 freshness refused", (info["steps"]["fit"]["status"], info["steps"]["fit"]["freshness"]["reason"].startswith("Fit refused on this body: slim_needed")),
               ("refused", True))
-        check("R2 cap reset", gf.set_width_cap("Demo", heels, None), True)
+        check("R2 cap reset", gf.save_settings("Demo", heels, {"width_cap": None}), True)
         check("R2 fsig back", gs.garment_fsig("Demo", heels), F)
         write_base(repack(base_glb, generator="another export"))
         check("R2 back on B1: accepted (the refusal never overwrote the B1 record)", gf.fit_state("Demo", heels, F, B1), "accepted")

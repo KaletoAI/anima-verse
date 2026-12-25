@@ -481,7 +481,7 @@ Unit-interval results cap at 1; angle results cap at 180. Absolute character
 physics overrides in `model3d_opts.extension_motion` apply next, then clothing
 damping scales gain, then the multipliers of the poses the active states name apply (rest angle
 uses the maximum present value). The 3D panel's Extension bones numeric inputs and Reset edit
-these profile overrides via the admin-only character extension-motion endpoint,
+these profile overrides via the admin-only character extension-settings endpoint,
 under the character profile lock. The editor shows values before clothing damping and state composition.
 `motion_gravity_scale` remains separate: `gravity*(m*g-R_anchor*g_rest)`;
 it scales current gravity against the baked rest gravity. Static sag uses its own

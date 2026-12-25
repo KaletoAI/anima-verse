@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """HairDeck hair chains as a core motion source (plan docs/superpowers/plans/2026-11-12-hairdeck-spring-chains.md,
 Task 5): ``app/core/hair_motion.py``, its merge into ``extension_rig.motion_payload``, the hair payload's
-``hairdeck.chains`` block and ``POST /characters/{n}/hair/motion``.
+``hairdeck.chains`` block and ``POST /characters/{n}/hair/settings``.
 
 Usage:
     ./.venv/bin/python scripts/smoke_hair_motion_payload.py
@@ -23,9 +23,8 @@ unit, Ruling H1a; zeta 0.5; limits 0.8..6.0 Hz)
     True; "" or "maybe" -> the default, True;
     hair_stiffness "abc" -> 1.0, 2.5 (> 2.0) -> 1.0, true -> 1.0, "1.5" -> 1.5, 0.5 -> 0.5.
     The settings are the hairstyle's (plan 2026-11-12-unified-worn-pieces Task 13: ``garment`` keys of the item
-    hair_demo, mode hairdeck): set_hair_motion(Demo, hair_demo, True, 0.4) -> ValueError (0.4 < 0.5),
-    set_hair_motion(Demo, hair_demo, "yes", 1.0) -> ValueError (no bool), set_hair_motion(Demo, hair_demo, True,
-    "nan") -> ValueError: the hairstyle keeps its values (the fixture's hair_swing "on", no hair_stiffness).
+    hair_demo, mode hairdeck): save_hairstyle(Demo, hair_demo, {swing, stiffness}) with True, 0.4 -> ValueError
+    (0.4 < 0.5), with "yes", 1.0 -> ValueError (no bool), with True, "nan" -> ValueError: the hairstyle keeps its values (the fixture's hair_swing "on", no hair_stiffness).
 [3] motion_groups on a summary with chain 3 (weighted [_00, _01, _02], rigid [_00], stiffness 0.4) and chain 5
     (weighted [_00], rigid [_00], stiffness 0.3), settings {swing True, stiffness 1.0}, gravity_scale 1.0:
     - exactly one group "hair_c03", bones [HairGen_c03_01, HairGen_c03_02] (no _00: rigid; no _end), hair True,
@@ -48,7 +47,7 @@ unit, Ruling H1a; zeta 0.5; limits 0.8..6.0 Hz)
     groups == {"hair_c03": …} with freq_hz 1.48 and gravity_scale = the profile's motion_gravity_scale (0.5 here).
     Fails on the old code: extension_rig.py of commit 8076597d (the task BASE in the ledger), loaded from git,
     returns groups {} for the same character (its early return ``if not declarations`` came first).
-    Stiffness factor 1.5 (set_hair_motion) -> rev changes, freq_hz 2.22. Swing off -> groups {} and the rev equals
+    Stiffness factor 1.5 (save_hairstyle) -> rev changes, freq_hz 2.22. Swing off -> groups {} and the rev equals
     the no-hair rev of the old code (``_revision({"declarations": []})``), so a character without hair keeps its
     rev byte for byte. The fixture hairstyle has hair_swing "on" (explicit; the default is on since Ruling H-R1).
     served_chains caches the resolved fit (``hair_motion._served_fit``: 1 ``garment_store.accepted_fit`` call for 2
@@ -184,7 +183,7 @@ def main() -> int:
             return garment_hair.hairstyle_settings(inventory.get_item("hair_demo"))
 
         # --- [2] settings ----------------------------------------------------------
-        print("[2] settings and set_hair_motion")
+        print("[2] settings and their save")
         check("default swing ON (Ruling H-R1)", hm.HAIR_SWING_DEFAULT, True)
         check("{} -> defaults", hm.settings({}), {"swing": True, "stiffness": 1.0})
         check("None -> defaults", hm.settings(None), {"swing": True, "stiffness": 1.0})
@@ -194,10 +193,10 @@ def main() -> int:
             check(f"swing {raw!r} -> the default (on)", hm.settings({"hair_swing": raw})["swing"], True)
         for raw, want in (("abc", 1.0), (2.5, 1.0), (True, 1.0), ("1.5", 1.5), (0.5, 0.5), ("", 1.0)):
             check(f"stiffness {raw!r}", hm.settings({"hair_stiffness": raw})["stiffness"], want)
-        raises("stiffness 0.4 refused", lambda: hm.set_hair_motion("Demo", "hair_demo", True, 0.4))
-        raises("swing 'yes' refused", lambda: hm.set_hair_motion("Demo", "hair_demo", "yes", 1.0))
-        raises("stiffness nan refused", lambda: hm.set_hair_motion("Demo", "hair_demo", True, "nan"))
-        raises("no hairstyle of Demo", lambda: hm.set_hair_motion("Demo", "nobody_hair", True, 1.0))
+        raises("stiffness 0.4 refused", lambda: garment_hair.save_hairstyle("Demo", "hair_demo", {"swing": True, "stiffness": 0.4}))
+        raises("swing 'yes' refused", lambda: garment_hair.save_hairstyle("Demo", "hair_demo", {"swing": "yes", "stiffness": 1.0}))
+        raises("stiffness nan refused", lambda: garment_hair.save_hairstyle("Demo", "hair_demo", {"swing": True, "stiffness": "nan"}))
+        raises("no hairstyle of Demo", lambda: garment_hair.save_hairstyle("Demo", "nobody_hair", {"swing": True, "stiffness": 1.0}))
         check("hairstyle untouched", (hairstyle().get("hair_swing"), "hair_stiffness" in hairstyle()), ("on", False))
 
         # --- [3] motion_groups -----------------------------------------------------
@@ -288,16 +287,16 @@ def main() -> int:
             print(f"  FAIL old-code proof: git show {BASE_COMMIT} failed: {e}")
             FAILS.append("old-code proof")
 
-        check("set stiffness 1.5", hm.set_hair_motion("Demo", "hair_demo", True, 1.5), True)
+        check("set stiffness 1.5", garment_hair.save_hairstyle("Demo", "hair_demo", {"swing": True, "stiffness": 1.5}), True)
         p2 = extension_rig.motion_payload("Demo")
         check("rev changes with the stiffness", p2["rev"] != p1["rev"], True)
         close("freq_hz 2.22", p2["groups"]["hair_c03"]["freq_hz"], 2.22)
-        check("swing off", hm.set_hair_motion("Demo", "hair_demo", False, 1.5), True)
+        check("swing off", garment_hair.save_hairstyle("Demo", "hair_demo", {"swing": False, "stiffness": 1.5}), True)
         p3 = extension_rig.motion_payload("Demo")
         check("swing off -> no groups", p3["groups"], {})
         check("swing off -> the no-hair rev of the old code", p3["rev"],
               extension_rig._revision({"declarations": []}))
-        check("back to defaults", hm.set_hair_motion("Demo", "hair_demo", True, None), True)
+        check("back to defaults", garment_hair.save_hairstyle("Demo", "hair_demo", {"swing": True, "stiffness": None}), True)
 
         # a newer accepted fit on the same base -> served from the next poll on
         time.sleep(0.01)
@@ -338,7 +337,7 @@ def main() -> int:
                        profile=profile()))
 
         # --- [6] route -------------------------------------------------------------
-        print("[6] POST /characters/{n}/hair/motion")
+        print("[6] POST /characters/{n}/hair/settings")
         tokens = {}
         for role in (users.ROLE_ADMIN, users.ROLE_USER):
             uid = users.create_user("demo-" + role, "temporary-smoke-password", role, allowed_characters=["Demo"])
@@ -348,7 +347,7 @@ def main() -> int:
         from app.routes.characters import router
         app = FastAPI()
         app.include_router(router)
-        url = "/characters/Demo/hair/motion"
+        url = "/characters/Demo/hair/settings"
         with TestClient(app, raise_server_exceptions=False) as client:
             client.cookies.set(sessions.SESSION_COOKIE_NAME, tokens[users.ROLE_USER])
             check("player -> 403", client.post(url, json={"swing": False, "stiffness": 1.5}).status_code, 403)
@@ -363,12 +362,12 @@ def main() -> int:
             check("refused -> hairstyle unchanged", (hairstyle().get("hair_swing"), hairstyle().get("hair_stiffness")),
                   before)
             r = client.post(url, json={"swing": False, "stiffness": 1.5})
-            check("{false, 1.5} -> 200", (r.status_code, r.json()),
+            check("{false, 1.5} -> 200", (r.status_code, hm.settings(hairstyle())),
                   (200, {"swing": False, "stiffness": 1.5}))
             check("stored", (hairstyle().get("hair_swing"), hairstyle().get("hair_stiffness")), ("off", 1.5))
             check("swing change -> saved only, no run (R3)", runs, [])
             r = client.post(url, json={"swing": True, "stiffness": None})
-            check("{true, null} -> 200 defaults", (r.status_code, r.json()),
+            check("{true, null} -> 200 defaults", (r.status_code, hm.settings(hairstyle())),
                   (200, {"swing": True, "stiffness": 1.0}))
             check("stored as on / no key", (hairstyle().get("hair_swing"), "hair_stiffness" in hairstyle()),
                   ("on", False))
@@ -376,7 +375,7 @@ def main() -> int:
             check("stiffness only -> no run", (r.status_code, len(runs)), (200, 0))
             garments.start_garment = real_start
             check("unknown character -> 404",
-                  client.post("/characters/Nobody/hair/motion", json={"swing": True}).status_code, 404)
+                  client.post("/characters/Nobody/hair/settings", json={"swing": True}).status_code, 404)
 
         # --- [7] fit fingerprint -------------------------------------------------------
         print("[7] garment_fsig and Swing (Ruling H11)")

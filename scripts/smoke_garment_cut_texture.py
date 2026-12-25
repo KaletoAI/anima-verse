@@ -196,10 +196,11 @@ rules.
 [13.3] Run all: exactly 1 image call (the back), "ready", the front still accepted (re-posted with force), the atlas
     written, one assembly scheduled; ``cut_info`` texture "cut".
 [13.4] ``start_recompose`` runs the (stubbed) recompose once in its thread with accept "front".
-[13.5] ``set_sleeve_print("picture")``: stored (fake set_params), a re-compose started (accept None); before it runs
+[13.5] The sleeve option "picture" stored (fake set_params), ``recompose_made``: a re-compose started
+    (accept None); before it runs
     ``cut_info`` says "option" and the dialog ``option_stale`` True / ``current`` False; ``recompose()`` then: 0 image
     calls, the record's sleeve_print "picture", ``cut_info`` "cut", and the front job's fabric fill covers only the
-    band (the sleeves are the model's now). "glitter" -> ValueError.
+    band (the sleeves are the model's now).
 [13.6] Review finding 2026-11-21: a fresh item, both jobs pass (2 image calls, "ready"). Redo front with the green
     answer: 2 image calls (attempt 1 and 2, both rejected), the front "rejected", the back re-used from its raw file (0 calls) and still "ready" — not
     "skipped" — and its raw file on disk; the dialog offers Use this answer for both. ``recompose(accept="front")``:
@@ -1572,11 +1573,12 @@ with patch("app.models.inventory.get_item_image_path", lambda iid: str(ITEM_FILE
           and RECOMP == ["front"], (ok_start, RECOMP))
     # [13.5] the sleeve option: stored as a param, the made atlas composed again (CPU)
     RECOMP.clear()
-    res_sp = gct.set_sleeve_print(CHAR, "ov1", "picture", run=lambda c, i, accept=None: RECOMP.append(accept))
+    gt.set_params("ov1", {**gt.params_of(fake_get_item("ov1")), "sleeve_print": "picture"})
+    res_sp = gct.recompose_made(CHAR, "ov1", run=lambda c, i, accept=None: RECOMP.append(accept))
     wait_done("ov1")
     st_sp = gct.dialog_state(CHAR, "ov1")
     check("[13.5] the sleeve option changed: stored, a CPU re-compose started (accept None)",
-          res_sp == {"changed": True, "recompose": True} and RECOMP == [None] and SLEEVE_P.get("ov1") == "picture",
+          res_sp == (True, "") and RECOMP == [None] and SLEEVE_P.get("ov1") == "picture",
           (res_sp, RECOMP))
     check("[13.5] until it is composed again: cut_info 'option' (projection), the dialog not current",
           gt.cut_info(CHAR, "ov1", DRAPE_REC).get("cut_state") == "option" and st_sp.get("option_stale") is True
@@ -1589,11 +1591,6 @@ with patch("app.models.inventory.get_item_image_path", lambda iid: str(ITEM_FILE
           and gt.cut_info(CHAR, "ov1", DRAPE_REC).get("texture") == "cut"
           and (rec_sp["jobs"]["front"]["metrics"].get("fabric_fill") or {}).get("islands") == ["band"],
           (rec_sp.get("state"), rec_sp["jobs"]["front"]["metrics"].get("fabric_fill")))
-    try:
-        gct.set_sleeve_print(CHAR, "ov1", "glitter")
-        check("[13.5] an unknown sleeve option is an error", False)
-    except ValueError:
-        check("[13.5] an unknown sleeve option is an error", True)
     # [13.6] Redo front over two passed answers, rejected, then Use this answer (review finding 2026-11-21)
     item_fixture("ov2", texture="cut")
     backend.answer = answer_filled

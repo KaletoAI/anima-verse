@@ -2990,32 +2990,18 @@ def _take_attempt(record: dict, stem: Path, job: str, attempt: int) -> None:
     record["jobs"][job] = entry
 
 
-def set_sleeve_print(character_name: str, item_id: str, value: str, *, run=None) -> dict:
-    """Store the piece's ``sleeve_print`` ("plain" / "picture", ``TEXTURE_ONLY``: no drape) and, when the current
-    record has a ready atlas or accepted / passed answers, compose it again on the CPU in the background
-    (``recompose`` through ``start_recompose``). ``{"changed": bool, "recompose": bool}``."""
-    from app.core import garment_template as gt
-    from app.models.inventory import get_item
-    if value not in gt.SLEEVE_PRINTS:
-        raise ValueError(f"sleeve_print must be one of {', '.join(gt.SLEEVE_PRINTS)}")
-    item = get_item(item_id)
-    params = gt.params_of(item)
-    if not params:
-        raise NotReady("The piece has no template parameters yet")
-    changed = str(params.get("sleeve_print") or "plain") != value
-    if changed:
-        source = ((item or {}).get("outfit_piece") or {}).get("template", {}).get("source") or "user"
-        # plan E6: write onto the STORED params — a top with cups keeps its parked top fields
-        gt.set_params(item_id, {**(gt.stored_of(item) or params), "sleeve_print": value}, source=source)
-    return {"changed": changed, "recompose": recompose_made(character_name, item_id, run=run)}
-
-
-def recompose_made(character_name: str, item_id: str, *, run=None) -> bool:
+def recompose_made(character_name: str, item_id: str, *, run=None) -> tuple[bool, str]:
     """After a changed ``sleeve_print``: compose a made atlas (an answer passed or was accepted) again on the CPU in the
-    background. True when that was started; ``NotReady`` / ``Busy`` as ``start_recompose``."""
-    usable = usable_answers(character_name, item_id)
-    again = any(u["state"] == "ready" and u["raw"] for u in usable.values())
-    return bool(again and start_recompose(character_name, item_id, run=run))
+    background (0 image jobs). ``(started, reason)``: the reason says why a made atlas is not composed again now ("" when
+    it is, or when there is none) — the stored option then waits for "Make texture from cut"."""
+    if not any(u["state"] == "ready" and u["raw"] for u in usable_answers(character_name, item_id).values()):
+        return False, ""
+    try:
+        started = start_recompose(character_name, item_id, run=run)
+    except (NotReady, Busy) as e:
+        logger.info("Cut texture of %s for %s not composed again: %s", item_id, character_name, e)
+        return False, str(e)
+    return started, "" if started else ALREADY_MADE
 
 
 def set_back_job(character_name: str, item_id: str, value: str, *, render: bool = False, run=None) -> dict:
@@ -3507,6 +3493,8 @@ BLOCKED_MEDIA = "Media generation is off"
 BLOCKED_ROUTING = ("Routing chain for 'Garment — texture from cut' is empty — set it in /admin/settings → Media "
                    "Generation → Routing")
 BLOCKED_PICTURE = "The item has no picture"
+#: Why a cut flow of the piece does not start beside the running one.
+ALREADY_MADE = "The texture from cut is being made already"
 #: Garment transfer: the drape and its atlas came from another character; the client fills ``{character}``.
 CARRIED_TEXTURE = "Texture carried over from {character} — Drape on this body first"
 #: The record files the dialog shows (``cut_file``): per job its template, its Picture 2 and its answer, and the atlas.

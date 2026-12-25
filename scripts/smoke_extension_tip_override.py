@@ -45,7 +45,7 @@ markers rejected -> geometry):
     centroid (x=(i+.5)/1024*.6-.3, z=1.1+.6*(1-(j+.5)/1024)) is the tip within
     one texel. Soft edge 4 mm: alpha = 255*smooth((14+2-r)/4) for r the x/z
     distance to the tip (within 8/255), 0 beyond 16 mm.
-[9] The per-model switch (Python): set_tip_override(enabled=False) stores
+[9] The per-model switch (Python): save_extension_settings {Tip {enabled false}} stores
     {"enabled": False} next to the kept tip in extension_rig_models[sig]
     [group] — the 3D tab's dict; enabled=True removes the key again, so the
     stored dict, and with it the fingerprint, is the one of before (off
@@ -124,9 +124,10 @@ def switch_part():
     from app.core import paths
     paths.init(Path(tempfile.mkdtemp(prefix="tip-switch-")))   # never a real world (profile reads are patched)
     from app.core import extension_rig as er
-    from app.core import extension_tip
+    from app.core import extension_tip, model3d
+    from app.core.extension_settings import save_extension_settings
     import app.models.character as character
-    tip = {"offsets": [{"up": 4.0, "out": 0.0}], "mirror": True,
+    tip = {"offsets": [{"up": 4.0, "out": 0.0}] * 2, "mirror": True,
            "disc": {"enabled": True, "color": "#aa5544", "diameter_mm": 20.0, "soft_mm": 2.0}}
     store = {"model3d_opts": {"extension_rig_models": {"sig": {"Tip": {"tip": tip}, "Pair": {"flip": True}}}}}
     before = json.loads(json.dumps(store))
@@ -146,27 +147,30 @@ def switch_part():
     def fingerprint():
         return er.extension_rig_fingerprint(declared, er.model_extension_overrides(store, "sig"))
 
+    def switch(on):
+        return save_extension_settings("X", "sig", {"Tip": {"enabled": on}})
+
     with patch.object(extension_tip, "_tip_groups", lambda *a, **k: [{"id": "Tip"}]), \
+            patch.object(model3d, "find_model3d", lambda *a, **k: Path("sig.glb")), \
             patch.object(character, "get_character_profile", lambda name: json.loads(json.dumps(store))), \
             patch.object(character, "save_character_profile", save):
         first = fingerprint()
         SWITCH_IDS["on"] = enabled_ids()
-        returned = extension_tip.set_tip_override("X", "sig", "Tip", enabled=False)
+        switch(False)
         model = store["model3d_opts"]["extension_rig_models"]["sig"]
         check("[9] off stored beside the kept tip", model["Tip"] == {"tip": tip, "enabled": False}
-              and model["Pair"] == {"flip": True} and returned == tip, model)
+              and model["Pair"] == {"flip": True}, model)
         check("[9] off changes the fingerprint", fingerprint() != first)
         SWITCH_IDS["off"] = enabled_ids()
         check("[9] off drops Tip from the build", SWITCH_IDS == {"on": ["Pair", "Tip"], "off": ["Pair"]}, SWITCH_IDS)
-        extension_tip.set_tip_override("X", "sig", "Tip", enabled=True)
+        switch(True)
         check("[9] on again: the stored dict of before", store == before, store)
         check("[9] on again: the fingerprint of before", fingerprint() == first)
-        check("[9] a non-bool switch is refused", raises(lambda: extension_tip.set_tip_override(
-            "X", "sig", "Tip", enabled="no")))
-        outfit_part(er, extension_tip, store, declared)
+        check("[9] a non-bool switch is refused", raises(lambda: switch("no")))
+        outfit_part(er, switch, store, declared)
 
 
-def outfit_part(er, extension_tip, store, declared):
+def outfit_part(er, switch, store, declared):
     """[10] Outfit models on the base "sig" (Python; the Blender build of the
     resulting enabled list is [9]'s)."""
     from app.core import model3d
@@ -190,7 +194,7 @@ def outfit_part(er, extension_tip, store, declared):
     before = effective()
     check("[10] base on: the outfit builds Tip, its state is current",
           enabled_ids() == ["Pair", "Tip"] and current(built_on))
-    extension_tip.set_tip_override("X", "sig", "Tip", enabled=False)
+    switch(False)
     check("[10] base off: the outfit inherits the switch",
           effective()["Tip"].get("enabled") is False and er.inherited_extension_switches(
               store, "osig", outfit_meta, declared) == {"Tip": {"enabled": False, "reason": er.BASE_OFF_REASON}})
@@ -202,7 +206,7 @@ def outfit_part(er, extension_tip, store, declared):
     del models["osig"]
     check("[10] a base's own switch is never inherited onto itself",
           er.inherited_extension_switches(store, "sig", {"base": True, "base_signature": "sig"}, declared) == {})
-    extension_tip.set_tip_override("X", "sig", "Tip", enabled=True)
+    switch(True)
     check("[10] base on again: overrides, build list and state as before",
           effective() == before and enabled_ids() == ["Pair", "Tip"] and current(built_on))
 

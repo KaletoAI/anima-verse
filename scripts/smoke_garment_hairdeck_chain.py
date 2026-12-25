@@ -30,7 +30,7 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     removed value ("bogus", "edit_chain", "subtract") is "hairdeck" (hair items
     were made for HairDeck only before hairstyles). ``default_mode``: an
     absent, unknown or removed world value is "body", "haar" stays "haar"
-    (built since strand-hair Task 13). ``set_hairstyle_mode(H, "")`` = the
+    (built since strand-hair Task 13). ``save_hairstyle(H, {"mode": ""})`` = the
     world default "hairdeck"; "haar" is stored (then back to "hairdeck"),
     "bogus" a ValueError naming the modes.
     Schema: field_default("base_body", "hairstyle_default_mode") == "body",
@@ -273,7 +273,8 @@ def main() -> int:
                 indices=np.asarray(F, np.int64).reshape(-1, 3), joints=J, weights=W, joint_names=names,
                 material={"doubleSided": True}, colors=np.tile([0.3, 0.2, 0.1, 1.0], (len(P), 1)))
             m = {"max_push_m": push if push is not None else (0.01 if ok else 0.2),
-                 "moved_share": mode["moved"] if mode["moved"] is not None else 0.3, "icp_resid_p95_m": 0.004}
+                 "moved_share": mode["moved"] if mode["moved"] is not None else 0.3, "icp_resid_p95_m": 0.004,
+                 "neck_cards_share": 0.0}
             gate_ok, reasons = garment_hairdeck.gate(m, length_class)
             # The real fit's colour report, echoed: a recolour happened whenever a colour was asked for.
             colour = ({"applied": True, "delta_e_before": 20.0, "delta_e_after": 0.0}
@@ -377,16 +378,16 @@ def main() -> int:
         check("world haar", garment_hair.default_mode(), "haar")
         config._CONFIG["base_body"] = {"hairstyle_default_mode": "hairdeck"}
         check("world hairdeck", garment_hair.default_mode(), "hairdeck")
-        check("set body", garment_hair.set_hairstyle_mode("Demo", hid, "body"), True)
+        check("set body", garment_hair.save_hairstyle("Demo", hid, {"mode": "body"}), True)
         check("body stored", garment_hair.hair_mode("Demo"), "body")
-        check("set '' -> world default", (garment_hair.set_hairstyle_mode("Demo", hid, ""),
+        check("set '' -> world default", (garment_hair.save_hairstyle("Demo", hid, {"mode": ""}),
                                          garment_hair.hair_mode("Demo")), (True, "hairdeck"))
-        check("set haar", (garment_hair.set_hairstyle_mode("Demo", hid, "haar"), garment_hair.hair_mode("Demo")),
+        check("set haar", (garment_hair.save_hairstyle("Demo", hid, {"mode": "haar"}), garment_hair.hair_mode("Demo")),
               (True, "haar"))
-        check("set hairdeck again", (garment_hair.set_hairstyle_mode("Demo", hid, "hairdeck"),
+        check("set hairdeck again", (garment_hair.save_hairstyle("Demo", hid, {"mode": "hairdeck"}),
                                      garment_hair.hair_mode("Demo")), (True, "hairdeck"))
         try:
-            garment_hair.set_hairstyle_mode("Demo", hid, "bogus")
+            garment_hair.save_hairstyle("Demo", hid, {"mode": "bogus"})
             check("set bogus raises", False, True)
         except ValueError as e:
             check("set bogus raises", "hair mode must be one of" in str(e), True)
@@ -408,7 +409,7 @@ def main() -> int:
                 check(f"{gone} raises", True, True)
         f_edit = F_EDIT
 
-        garment_hair.set_hairstyle_mode("Demo", hid, "hairdeck")
+        garment_hair.save_hairstyle("Demo", hid, {"mode": "hairdeck"})
         h1 = gs.garment_hsig("Demo", hid)
         f_hd = gs.garment_fsig("Demo", hid)
         res = garments.run_garment("Demo", hid)
@@ -459,7 +460,7 @@ def main() -> int:
         check("calls", counts(), (1, 2))
         check("fsig/hsig unchanged", (gs.garment_fsig("Demo", hid), gs.garment_hsig("Demo", hid)), (f_hd, h1))
         check("re-fitted on the new base", fit_record(f_hd).get("base_model_sha256"), new_sha)
-        check("set colour", garment_hair.set_hair_colour("Demo", hid, "#FF8000"), True)
+        check("set colour", garment_hair.save_hairstyle("Demo", hid, {"colour": "#FF8000"}), True)
         f_col = gs.garment_fsig("Demo", hid)
         check("colour: hsig same, fsig new", (gs.garment_hsig("Demo", hid), f_col != f_hd), (h1, True))
         res = garments.run_garment("Demo", hid)
@@ -468,7 +469,7 @@ def main() -> int:
         check("colour record", fit_record(f_col).get("colour"),
               {"target": "#ff8000", "source": "override", "name": None, "applied": True, "delta_e_before": 20.0,
                "delta_e_after": 0.0})
-        check("reset colour", garment_hair.set_hair_colour("Demo", hid, ""), True)
+        check("reset colour", garment_hair.save_hairstyle("Demo", hid, {"colour": ""}), True)
         check("colour reset -> old fsig", gs.garment_fsig("Demo", hid), f_hd)
 
         # --- [4] no hair found ----------------------------------------------------

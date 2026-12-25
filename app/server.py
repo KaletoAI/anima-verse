@@ -162,7 +162,6 @@ from app.routes import prop_variants as prop_variants_route
 from app.routes import prop_actions as prop_actions_route
 from app.routes import improvements as improvements_route
 from app.routes import npc as npc_route
-from app.routes import extension_motion as extension_motion_route
 from app.routes import quests as quests_route
 from app.scheduler.scheduler_manager import SchedulerManager
 from app.core.dependencies import get_skill_manager
@@ -1348,7 +1347,6 @@ app.include_router(characters.router)
 app.include_router(character_panels_route.router)
 app.include_router(figure_route.router)
 app.include_router(npc_route.router)
-app.include_router(extension_motion_route.router)
 app.include_router(chat.router)
 app.include_router(scheduler.router, prefix="/scheduler", tags=["scheduler"])
 app.include_router(instagram.router, tags=["instagram"])

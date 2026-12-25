@@ -470,7 +470,7 @@ WIDTH_CAP = 1.10
 #: the item image, not a measured fact — a real shoe is as wide as the foot in it. The factor is the ball width of
 #: the wider foot over the insole's (``width_needed``); the margin is the cut's own (``footwear_cut.CLEARANCE_M``: the
 #: forefoot slimming takes the foot that far inside the widened walls). A width cap set in the Wardrobe (below
-#: ``WIDTH_CAP``: the slider's maximum IS the default, ``garment_footwear.set_width_cap``) still caps the shoe — the
+#: ``WIDTH_CAP``: the slider's maximum IS the default, ``garment_footwear.save_settings``) still caps the shoe — the
 #: user keeps the item's look; a boot keeps ``WIDTH_CAP`` for the whole item, its shaft its own
 #: ``SHAFT_WIDTH_CAP_*``. The applied cap is the record's ``scale.width_cap_applied``. Measured: module
 #: docstring, "Shoe width".

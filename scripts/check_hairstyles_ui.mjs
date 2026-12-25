@@ -110,7 +110,7 @@
  * [14] Describe from profile picture (Ruling A105). The hairstyle text (HairstyleText) of a HAAR hairstyle has a
  *     button `t('Describe from profile picture')` (busy label `t('Describing…')`) whose mouse-over names its cost:
  *     "one LLM call, no image and no hub job"; it posts `{ item_id: itemId }` to `…/hair/describe-from-profile`,
- *     puts the answer into the draft (`onChange(d.text)`) and saves nothing (no `/hair/description` call in
+ *     puts the answer into the draft (`onChange(d.text)`) and saves nothing (no `/hair/settings` call in
  *     `describe`); a failure is an error line (`role="alert"`), no native dialog. The button only for
  *     `mode === 'haar'`. The route is `@router.post("/{character_name}/hair/describe-from-profile")` with
  *     `Depends(require_admin)`. Every new string has a de.json key.

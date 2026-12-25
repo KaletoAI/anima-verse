@@ -75,14 +75,14 @@ visible_n 0 -> visible_poke 0, throat ledge 0.
      id, ``model_geometry``); then one of the highest body vertices moved 0.5 mm down (a geometry change, > the
      0.1 mm tolerance, far from the feet) -> "stale", info steps.fit {status stale, freshness reason "Body changed — refit pending"};
      the next run refits (ran ["fit"]) -> accepted on the new sha; fsig unchanged (no base in it).
-[P3] set_width_cap(Demo, heels, 1.02) -> True, profile footwear_width_cap {heels: 1.02}, fsig F2 != F; the run
+[P3] save_settings(Demo, heels, {width_cap 1.02}) -> True, profile footwear_width_cap {heels: 1.02}, fsig F2 != F; the run
      fits F2 with the total widening min(1.02, 1.0380) = 1.02 and width_cap 1.02, slim_needed 1 - 0.081888 x
      1.02 / 0.085 = 0.01735 (+-1e-3). At 1.02 the foot's ball stands (0.085 - 0.081888 x 1.02) / 2 = 0.74 mm out of
      each side wall, more than footwear_cut.SKIN_SEEN_EPS_M 0.25 mm: a skin spot (fit version 22), so Auto adds
      length; a size step widens the shoe with it, and the cap holds the TOTAL: scale.width_factor x
      allowance.size = 1.02 (4 places), skin_seen_mm2 ok; F's fit stays on disk. The route: cap 1.2 -> 400, cap "wide" -> 400, cap
-     1.02 -> {width_cap 1.02, fsig F2}; cap null -> width cap 1.10, the profile key gone, fsig back to F.
-     set_width_cap on a non-footwear item -> ValueError.
+     1.02 -> {width_cap 1.02, fsig F2, due false: its fit is made}; cap null -> width cap 1.10, the profile key gone, fsig back to F.
+     save_settings on a non-footwear item -> ValueError.
 [P4] Mesh mode, outfit body A (its own bytes: the joints renamed "mixamorig:<name>", the Mixamo chain): with the
      base-fit readers (garment_store.accepted_fit / newest_accepted_fits, garments.fit_on_body /
      body_fit_state) replaced by raisers, garments.body_fit(…, base_fit=(missing path, {}), build False) ->
@@ -126,7 +126,7 @@ visible_n 0 -> visible_poke 0, throat ledge 0.
      steps.fit.status "refused". The base replaced by the 0.10 m wide feet (foot_body_glb(0.10), sha changes):
      run_garment(Demo, pumps) at the DEFAULT cap (fit version 13): the pump has no shaft, so it is widened to the
      feet, x 0.10 / 0.070824 = 1.4119, slim_needed 0 (ok) -> refused by the cut (visible_poke, as on the 0.085
-     feet). With the Wardrobe cap 1.05 (set_width_cap) -> refused BEFORE any cut by the fit's own gate, error
+     feet). With the Wardrobe cap 1.05 (save_settings) -> refused BEFORE any cut by the fit's own gate, error
      containing "slim_needed 0.2563 > 0.18" (1 - 1.05 / 1.4119 = 0.2563, +-1e-3; gates.slim_needed {ok False,
      gating True}); on 80cdcd96 the default cap 1.10 already refused it there (slim 0.2209). The cap back to the
      default. An older fit reads stale: a pumps record of fit_version 14 (and 13, 12), accepted on the current
@@ -440,7 +440,7 @@ def main() -> int:
 
         # --- [P3] ---------------------------------------------------------------------------------------------
         print("[P3] width cap")
-        check("P3 set 1.02", gf.set_width_cap("Demo", heels, 1.02), True)
+        check("P3 set 1.02", gf.save_settings("Demo", heels, {"width_cap": 1.02}), True)
         check("P3 profile key", get_character_profile("Demo").get("footwear_width_cap"), {heels: 1.02})
         F2 = gs.garment_fsig("Demo", heels)
         check("P3 new fsig", F2 != F, True)
@@ -456,21 +456,22 @@ def main() -> int:
 
         def route(cap):
             try:
-                return routes.set_character_footwear_width_cap("Demo", heels, routes.FootwearWidthCapRequest(cap=cap),
-                                                               _={})
+                answer = routes.set_character_footwear_settings("Demo", heels, routes.FootwearSettingsRequest(width_cap=cap),
+                                                                _={})
+                return {key: answer[key] for key in ("item_id", "width_cap", "fsig", "due")}
             except HTTPException as e:
                 return e.status_code
         check("P3 route 1.2", route(1.2), 400)
         check("P3 route 'wide'", route("wide"), 400)
-        check("P3 route 1.02", route(1.02), {"item_id": heels, "width_cap": 1.02, "fsig": F2})
-        check("P3 route null", route(None), {"item_id": heels, "width_cap": 1.1, "fsig": F})
+        check("P3 route 1.02", route(1.02), {"item_id": heels, "width_cap": 1.02, "fsig": F2, "due": False})
+        check("P3 route null", route(None), {"item_id": heels, "width_cap": 1.1, "fsig": F, "due": False})
         check("P3 key removed", "footwear_width_cap" in get_character_profile("Demo"), False)
         hair = inventory.add_item(name="Scarf", category="outfit_piece", item_id="scarf",
                                   outfit_piece={"slots": ["neck"], "outfit_types": ["casual"],
                                                 "mesh_mode": "own_mesh"})["id"]
         inventory.add_to_inventory("Demo", hair)
         try:
-            gf.set_width_cap("Demo", hair, 1.05)
+            gf.save_settings("Demo", hair, {"width_cap": 1.05})
             check("P3 non-footwear refused", "stored", "ValueError")
         except ValueError:
             check("P3 non-footwear refused", "ValueError", "ValueError")
@@ -643,7 +644,7 @@ def main() -> int:
         check("P7 wide feet, default cap: widened, slim 0 ok, the cut refuses",
               (res.get("ok"), res.get("step"), "visible_poke" in str(res.get("error")), gw.get("value"), gw.get("ok")),
               (False, "fit", True, 0.0, True))
-        check("P7 Wardrobe cap 1.05", gf.set_width_cap("Demo", pumps, 1.05), True)
+        check("P7 Wardrobe cap 1.05", gf.save_settings("Demo", pumps, {"width_cap": 1.05}), True)
         res = garments.run_garment("Demo", pumps)
         # Ruling A162: a fit refused by its own gates is cut too (its attempt can be accepted) — the cut's reasons
         # follow the slim reason, which leads
@@ -654,7 +655,7 @@ def main() -> int:
         gw = (res.get("gates") or {}).get("slim_needed") or {}
         near("P7 slim_needed", gw.get("value"), 1 - 1.05 / 1.41189, 1e-3)
         check("P7 slim_needed refuses", (gw.get("ok"), gw.get("gating")), (False, True))
-        check("P7 cap back to the default", gf.set_width_cap("Demo", pumps, None), True)
+        check("P7 cap back to the default", gf.save_settings("Demo", pumps, {"width_cap": None}), True)
         check("P7 no hub", HUB, [])
         old = gs.garment_path("Demo", pumps, FP, "fit")
         shutil.copyfile(fit_path, old)

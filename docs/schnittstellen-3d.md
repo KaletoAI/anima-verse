@@ -15141,7 +15141,7 @@ takes the fresh record. A run that starts at the fit measures an insole of an ol
 recorded on (`inputs_state` = `footwear_source.state_token`); `garments.cached_failure` lets it go once that changed
 (a step run again, re-measured, accepted or un-accepted), so an acceptance never stays blocked by the failure before it.
 A refused FIT keeps its attempt as before (`fit_attempts`, accepted per body). The shoe's manual adjustment
-(`POST …/footwear/manual`, profile key `footwear_manual` per item: `offset_mm` [forward, up, outward] ≤ 40 mm,
+(`POST …/footwear/settings {manual}`, profile key `footwear_manual` per item: `offset_mm` [forward, up, outward] ≤ 40 mm,
 `rotate_deg` [toe out, toe up, tilt in] ≤ 25°, `scale_pct` −20 … +25) is a map `T` in the fit's cut frame about the
 heel end of the sole (`footwear_fit.manual_matrix`; outward and tilt in mirrored per side), applied in the fit
 before the cut and the gates, so both renderers receive the adjusted shoe as ordinary fit output; it enters the
@@ -15398,9 +15398,9 @@ the chain joints that carry weight and do not lie inside the head capsule at res
 `anchor_blend` row without swing); `freq_hz` = `HAIR_FREQ_PER_STIFFNESS` × HairDeck's per-chain stiffness × the
 character's Stiffness factor (clamped, rounded to 3 decimals). Collision runs against the `HAIR_REGIONS` capsules,
 the placement on today's skin through `anchor_blend` / `anchor_from` (see the hair-chain paragraph above). Admin
-surface: Game-Admin → Characters → Hairstyles, the selected hairstyle → Hair motion (`HairDeckPlacement.tsx`): the
+surface: Game-Admin → Characters → Hairstyles, the selected hairstyle → Hair motion (`HairLiveControls.tsx`): the
 chain count (or "No spring chains in this hairstyle — hair moves with the head"), Swing (a checkbox, default on since Ruling H-R1 —
-`POST /characters/{n}/hair/motion {swing, stiffness, item_id}` only saves it; the changed Swing makes the fit stale
+`POST /characters/{n}/hair/settings {swing, stiffness, item_id}`, the hairstyle's one Save, only stores it; the changed Swing makes the fit stale
 and the tab's Run all / Re-fit re-fits the hair on the CPU) and Stiffness (0.5–2.0, motion only, no refit).
 
 
@@ -15572,9 +15572,9 @@ extension mesh fingerprint, which contains only operation identity and parameter
 
 Manual character values live in `model3d_opts.extension_motion` as absolute
 per-group physics overrides. The admin-only
-`POST /characters/{name}/model3d/extension-motion` accepts
-`{"extension_motion":{"example_group":{"freq_hz":3,"flatten":0.5}}}`;
-`{"extension_motion":{}}` resets all character overrides. Writes validate the
+`POST /characters/{name}/model3d/extension-settings` accepts
+`{"groups":{"example_group":{"motion":{"freq_hz":3,"flatten":0.5}}}}`: only the fields
+it names change, `null` puts one back to the default. Writes validate the
 same ranges as world physics and hold `keyed_lock("character_profile", name)`
 around profile read and save. `/characters/{name}/model3d` adds `motion_defaults`
 (resolved package/world/attribute groups before character overrides, sliders, clothing and state), used by numeric inputs in the

@@ -353,7 +353,7 @@ PLACEMENT_ROUNDS = 4
 HAIRLINE_TOL_M = 0.001
 #: Step of the auto tilts tried when the hairline tilt fails the push gate (``_place_and_push``).
 GATE_TILT_STEP_DEG = 1.5
-#: Bounds of the manual values (the hair row's placement inputs; ``garment_hair.set_hair_placement``). The tilt is
+#: Bounds of the manual values (the hair row's placement inputs; ``garment_hair.save_hairstyle``). The tilt is
 #: asymmetric (Ruling A85, user 2026-11-15: "forward tilt must reach 30"): forward up to TILT_FORWARD_LIMIT_DEG, back
 #: down to -TILT_BACK_LIMIT_DEG as before. The auto tilt keeps its own range [0, AUTO_TILT_MAX_DEG], so an automatic
 #: fit is the same as before the wider manual range.

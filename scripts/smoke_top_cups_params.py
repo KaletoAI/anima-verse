@@ -5,7 +5,7 @@ STORED (``stored_params``: a top keeps both field sets, the top's and the cups')
 region and prompt path reads). Pure functions, no server, no world DB, no Blender. Every expectation is derived by
 hand from the schema:
 
-[P10] The one-field writes (``garment_cut_texture.select_cut`` / ``set_sleeve_print``, the e2e script's
+[P10] The one-field writes (``garment_cut_texture.select_cut`` / ``set_back_job``, the e2e script's
      ``--set-param``) write onto the STORED params: a cupped top stored with shoulders straps, neckline sweetheart,
      neck_depth 0.08 keeps them through each (they used to read the ACTIVE params and store the defaults strapless /
      straight / 0 — found in the dialog round trip of phase 2).
@@ -238,7 +238,7 @@ else:
     check("[P9] bra -> bra", bk(p3) == "bra", bk(p3))
     check("[P9] raw stored cupped top -> bra", bk({"kind": "top", "cups": "bra", "shoulders": "straps"}) == "bra")
 
-# [P10] the read-modify-writes of one field (the texture switch ``select_cut``, ``set_sleeve_print``, the e2e
+# [P10] the read-modify-writes of one field (the texture switch ``select_cut``, ``set_back_job``, the e2e
 # script's ``--set-param``) read the STORED params: a cupped top keeps its parked top fields through them (E6). An
 # in-memory item store stands in for the inventory.
 import contextlib  # noqa: E402
@@ -266,8 +266,8 @@ gct.select_cut("item_p10")
 check("[P10] select_cut: texture cut, parked fields kept",
       STORE["item_p10"]["outfit_piece"]["template"]["params"]["texture"] == "cut"
       and parked() == ("straps", "sweetheart", 0.08), parked())
-gct.set_sleeve_print("demo", "item_p10", "picture")
-check("[P10] set_sleeve_print: parked fields kept", parked() == ("straps", "sweetheart", 0.08), parked())
+gct.set_back_job("demo", "item_p10", "render")
+check("[P10] set_back_job: parked fields kept", parked() == ("straps", "sweetheart", 0.08), parked())
 sys.path.insert(0, str(ROOT / "scripts"))
 import e2e_cut_texture as e2e  # noqa: E402
 e2e.set_param("item_p10.push_up=0.5")

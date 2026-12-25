@@ -808,7 +808,7 @@ SOUNDS_LIKE_A_QUESTION = re.compile("validate|check|preview|propose|suggest|dete
 #: ... but it writes: the suggested mounts are stored with the props, the state of a take with the clip library.
 WRITES = {"/world/props/mount-classify", "/assets/clip-catalog/x/status"}
 SAVES = ("/world/locations/x", "/world/rooms/x/description", "/world/props/x/bulk", "/world/props/x/variants/0/generate", "/world/scenery", "/world/surface-textures/x/meta", "/rules/x", "/poses", "/characters/create",
-         "/inventory/items/x/generate-image", "/characters/x/profile", "/characters/x/figure/template/y/real-drape", "/characters/x/base-body/postprocess/y", "/quests/import", "/assets/clips-inbox/import", "/world-dev/free/x/discard")
+         "/inventory/items/x/generate-image", "/characters/x/profile", "/characters/x/figure/template/y/real-drape", "/characters/x/base-body/postprocess", "/quests/import", "/assets/clips-inbox/import", "/world-dev/free/x/discard")
 
 
 def in_the_pages():

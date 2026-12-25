@@ -1783,8 +1783,8 @@ world-settings endpoint. Reset removes the override so future package defaults f
 Effective order: package → world override → slot attribute-profile multipliers →
 absolute character overrides → bounce/weight → clothing product and lift → state bone pose. The character
 3D panel's Extension bones box shows Bounce/Weight sliders and Advanced numeric physics and Reset removes that
-character's group override. It sends `{extension_motion: {group_id: {field: value}}}`
-to admin-only `POST /characters/{name}/model3d/extension-motion`; profile storage
+character's group override. Its Save sends the changed fields `{signature, groups: {group_id: {motion: {field: value}}}}` (null = back to the default)
+to admin-only `POST /characters/{name}/model3d/extension-settings`; profile storage
 is `model3d_opts.extension_motion`, validated and saved under
 `keyed_lock("character_profile", name)`. Raw fields and ranges match world overrides; Bounce/Weight are character-only.
 The existing mesh-option route is independent.

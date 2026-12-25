@@ -35,7 +35,7 @@ Expected, by hand:
      wearer at step "insole" (garment_store.chain_failure, faked) blocks while the insole is refused (-> the failure)
      and no longer once the step is accepted by the user (-> None; the source is one per item).
 [A8] The three routes are registered under /characters and each carries ``require_admin`` (a player is refused
-     before the core runs): manual, steps/{step}/accept, steps/{step}/unaccept.
+     before the core runs): settings, steps/{step}/accept, steps/{step}/unaccept.
 """
 import hashlib
 import io
@@ -226,7 +226,7 @@ def main() -> int:
                 if getattr(r, "path", "").endswith(path_end):
                     return any(dep.call is require_admin for dep in r.dependant.dependencies)
             return False
-        check("A8 routes", [admin_only(p) for p in ("/footwear/manual", "/footwear/steps/{step}/accept",
+        check("A8 routes", [admin_only(p) for p in ("/footwear/settings", "/footwear/steps/{step}/accept",
                                                      "/footwear/steps/{step}/unaccept")], [True, True, True])
 
     print()

@@ -60,9 +60,9 @@ Metrics per seed (inside_head_3mm, eye_cards, face_cards, tip_p50_rel_shoulder_c
     eye_cards 2: run_garment -> ok False, step "fit", error starts "no variant passed — seed 1: 2 cards hang over
     the eyes"; generate 9, fit 10; accepted_fit(H2) None; haar_panel status "no variant passed". set_haar_seed(H2,
     2): run -> ok, ran ["fit"], fit 11; accepted_fit(H2) = that fit, inputs.seed 2, gates {ok False, picked True}.
-[7] Swing (hair_motion.set_hair_motion on / off) leaves H's fsig unchanged; hair_colour "#ff8000" changes it,
+[7] Swing (save_hairstyle {swing} on / off) leaves H's fsig unchanged; hair_colour "#ff8000" changes it,
     "" restores it.
-[8] Routes (TestClient, admin): POST /hair/method {method "haar", item_id H} -> 200 {method "haar"}; "bogus" ->
+[8] Routes (TestClient, admin): POST /hair/settings {mode "haar", item_id H} -> 200 {mode "haar"}; "bogus" ->
     400. POST /hair/haar-seed {seed 99} -> 400 (not stored), {seed "x"} -> 400, {seed 5} -> 200 {seed 5, served 5};
     GET /hair?item_id=H -> haar.picked 5 and 6 seeds, step_jobs {haar 3, fit 0}; {seed null} -> 200 {seed None,
     served 4}. GET /hairstyles: built_modes ["hairdeck", "haar", "safehair", "body"]. No generate / fit call.
@@ -73,12 +73,12 @@ Metrics per seed (inside_head_3mm, eye_cards, face_cards, tip_p50_rel_shoulder_c
 [10] Refit sweep: HAAR_FIT_VERSION bumped by one (V + 1) -> outdated_fits lists H and H2 (method "haar");
     refit_character -> both refitted, no generate call, fit +9 (H: 6 seeds, served 4 among them; H2: 3 seeds,
     the pick 2 among them); both records fit_version V + 1; H served 4, H2 served 2.
-[10b] Routes: GET /garments/H/haar/1/tile.png -> 200 image/png (PNG magic); seed 77 -> 404. POST /hair/description
-    {"  "} -> 400; {"long wavy  black hair"} -> 200, description "long wavy black hair" (whitespace folded), run
+[10b] Routes: GET /garments/H/haar/1/tile.png -> 200 image/png (PNG magic); seed 77 -> 404. POST /hair/settings
+    {description "  "} -> 400; "long wavy  black hair" -> 200, stored "long wavy black hair" (whitespace folded), run
     {steps ["haar", "fit"], hub_jobs 3, cpu_fits 3} (a new text = a new ssig without seeds); the hair GET then
     names "haar_changed" among the stale reasons and the new ssig has no seeds; no generate / fit call.
-[10c] The cut (Ruling A71) on H2: POST /hair/cut {max_cm 1} -> 400 (limits 3..150); {max_cm 30, at "chin"} -> 400
-    (a length or a height); {at "shoulder", ends_cm 2} -> 200 {cut {at "shoulder", ends_cm 2.0}}, no call; the hair
+[10c] The cut (Ruling A71) on H2: POST /hair/settings {cut {max_cm 1}} -> 400 (limits 3..150); {max_cm 30, at "chin"} ->
+    400 (a length or a height); {at "shoulder", ends_cm 2} -> 200, stored {at "shoulder", ends_cm 2.0}, no call; the hair
     GET names "cut_changed", haar.cut.saved = that cut, built {} (the fit was uncut), run {steps ["fit"], hub_jobs 0};
     the fsig changed. run_garment -> ran ["fit"], no generate call, fit_haar got cut = {at "shoulder", ends_cm 2.0},
     the record's inputs.cut is that cut and "cut_changed" is gone; the hair GET's haar.cut has built = that cut,
@@ -416,13 +416,14 @@ def main() -> int:
 
         # --- [7] -----------------------------------------------------------------
         print("[7] fingerprint: Swing out, colour in")
-        check("swing on", hair_motion.set_hair_motion("Demo", hid, True, None), True)
+        from app.models import inventory
+        check("swing on", garment_hair.save_hairstyle("Demo", hid, {"swing": True, "stiffness": None}), True)
         check("fsig (swing on)", gs.garment_fsig("Demo", hid), f4)
-        check("swing off", hair_motion.set_hair_motion("Demo", hid, False, None), True)
+        check("swing off", garment_hair.save_hairstyle("Demo", hid, {"swing": False, "stiffness": None}), True)
         check("fsig (swing off)", gs.garment_fsig("Demo", hid), f4)
-        garment_hair.set_hair_colour("Demo", hid, "#ff8000")
+        garment_hair.save_hairstyle("Demo", hid, {"colour": "#ff8000"})
         check("colour changes fsig", gs.garment_fsig("Demo", hid) != f4, True)
-        garment_hair.set_hair_colour("Demo", hid, "")
+        garment_hair.save_hairstyle("Demo", hid, {"colour": ""})
         check("colour back", gs.garment_fsig("Demo", hid), f4)
 
         # --- [8] -----------------------------------------------------------------
@@ -435,9 +436,9 @@ def main() -> int:
         app.include_router(router)
         app.dependency_overrides[require_admin] = lambda: {"role": "admin", "username": "demo"}
         with TestClient(app, raise_server_exceptions=False) as client:
-            r = client.post("/characters/Demo/hair/method", json={"method": "haar", "item_id": hid})
-            check("method haar", (r.status_code, r.json().get("method")), (200, "haar"))
-            r = client.post("/characters/Demo/hair/method", json={"method": "bogus", "item_id": hid})
+            r = client.post("/characters/Demo/hair/settings", json={"mode": "haar", "item_id": hid})
+            check("method haar", (r.status_code, r.json().get("mode")), (200, "haar"))
+            r = client.post("/characters/Demo/hair/settings", json={"mode": "bogus", "item_id": hid})
             check("method bogus", r.status_code, 400)
             for body in ({"seed": 99, "item_id": hid}, {"seed": "x", "item_id": hid}):
                 r = client.post("/characters/Demo/hair/haar-seed", json=body)
@@ -495,12 +496,13 @@ def main() -> int:
         before = counts()
         f_h2 = gs.garment_fsig("Demo", h2)
         with TestClient(app, raise_server_exceptions=False) as client:
-            r = client.post("/characters/Demo/hair/cut", json={"item_id": h2, "max_cm": 1})
+            r = client.post("/characters/Demo/hair/settings", json={"item_id": h2, "cut": {"max_cm": 1}})
             check("cut 1 cm refused", r.status_code, 400)
-            r = client.post("/characters/Demo/hair/cut", json={"item_id": h2, "max_cm": 30, "at": "chin"})
+            r = client.post("/characters/Demo/hair/settings", json={"item_id": h2, "cut": {"max_cm": 30, "at": "chin"}})
             check("length and height refused", r.status_code, 400)
-            r = client.post("/characters/Demo/hair/cut", json={"item_id": h2, "at": "shoulder", "ends_cm": 2})
-            check("cut saved", (r.status_code, r.json().get("cut")), (200, {"at": "shoulder", "ends_cm": 2.0}))
+            r = client.post("/characters/Demo/hair/settings", json={"item_id": h2, "cut": {"at": "shoulder", "ends_cm": 2}})
+            check("cut saved", (r.status_code, garment_hair.hair_cut(garment_hair.hairstyle_settings(inventory.get_item(h2)))),
+                  (200, {"at": "shoulder", "ends_cm": 2.0}))
             check("saving runs nothing", (counts()[0] - before[0], counts()[1] - before[1]), (0, 0))
             body = client.get(f"/characters/Demo/hair?item_id={h2}").json()
             check("cut due", ("cut_changed" in ((body.get("garment") or {}).get("stale_reasons") or []),
@@ -530,7 +532,7 @@ def main() -> int:
                                                headers={"If-None-Match": etag or "x"}).status_code, 304)
             check("cut source of an uncut hairstyle", client.get(f"/characters/Demo/garments/{hid}/haar-cut-source")
                   .status_code in (200, 404), True)
-        check("back to automatic", garment_hair.set_hair_cut("Demo", h2, {"max_cm": None, "at": None}), True)
+        check("back to automatic", garment_hair.save_hairstyle("Demo", h2, {"cut": {"max_cm": None, "at": None}}), True)
         check("automatic = the uncut fingerprint", gs.garment_fsig("Demo", h2), f_h2)
 
         # --- [10b] ---------------------------------------------------------------
@@ -541,12 +543,13 @@ def main() -> int:
             check("tile 1", (r.status_code, r.headers.get("content-type"), r.content[:8]),
                   (200, "image/png", b"\x89PNG\r\n\x1a\n"))
             check("tile 77", client.get(f"/characters/Demo/garments/{hid}/haar/77/tile.png").status_code, 404)
-            r = client.post("/characters/Demo/hair/description", json={"item_id": hid, "description": "  "})
+            r = client.post("/characters/Demo/hair/settings", json={"item_id": hid, "description": "  "})
             check("text blank", r.status_code, 400)
-            r = client.post("/characters/Demo/hair/description",
+            r = client.post("/characters/Demo/hair/settings",
                             json={"item_id": hid, "description": "long wavy  black hair"})
             run = (r.json().get("run") or {})
-            check("text saved", (r.status_code, r.json().get("description"), run.get("steps"), run.get("hub_jobs"),
+            check("text saved", (r.status_code, garment_hair.hairstyle_description(inventory.get_item(hid)),
+                                 run.get("steps"), run.get("hub_jobs"),
                                  run.get("cpu_fits")), (200, "long wavy black hair", ["haar", "fit"], 3, 3))
             body = client.get(f"/characters/Demo/hair?item_id={hid}").json()
             check("text due", ("haar_changed" in ((body.get("garment") or {}).get("stale_reasons") or []),

@@ -409,9 +409,15 @@ def save_hairstyle(character_name: str, item_id: str, changes: Dict[str, Any]) -
     """Store what one Save of the hairstyle editor sends, in ONE read-modify-write of the item under
     ``keyed_lock("garment_item", character_name)``. ``changes`` holds only the changed fields: ``mode``,
     ``description``, ``colour`` ("" = automatic), ``placement`` (any of ``PLACEMENT_KEYS``, None = automatic), ``cut``,
-    ``swing``, ``stiffness``, ``waves``, ``outline`` — each with the rules of its own ``set_…`` function. ValueError when
-    one of them is invalid or the item is no hairstyle of the character: nothing is stored then. Runs nothing. The
-    update result; True without a write when unchanged."""
+    ``swing``, ``stiffness``, ``waves``, ``outline``. ValueError when one of them is invalid or the item is no hairstyle
+    of the character: nothing is stored then. The update result; True without a write when unchanged.
+
+    Runs nothing; what a field feeds then reads due. ``mode`` ("" = ``default_mode``) of the worn hairstyle changes the
+    plain body's head (``base_body.base_identity``), built by a Build. ``description`` is also the item's
+    ``prompt_fragment``, a name made from the old text (``hairstyle_name``) follows it, and HAAR's strands
+    (``garment_store.garment_ssig``), a HairDeck fit and the prompts of hair in the body read it. ``colour``,
+    ``placement``, ``cut`` ({} / None = automatic) and ``swing`` only change the fit fingerprint: a CPU refit from the
+    cached job, no hub job. ``stiffness`` changes the motion payload alone."""
     from app.core import hair_cut as cut_rule
     from app.core import hair_motion
     from app.core.keyed_lock import keyed_lock
@@ -458,14 +464,6 @@ def save_hairstyle(character_name: str, item_id: str, changes: Dict[str, Any]) -
         return inventory.update_item(item["id"], updates) is not None
 
 
-def set_hairstyle_mode(character_name: str, item_id: str, mode: str) -> bool:
-    """Set a hairstyle's mode (``""`` = the world's ``default_mode``).
-    ValueError for an unknown mode or an item that is no hairstyle of the character. Starts nothing: a mode
-    change of the worn hairstyle changes the plain body's head (``base_body.base_identity``), built by a
-    Build."""
-    return save_hairstyle(character_name, item_id, {"mode": mode})
-
-
 def _checked_mode(mode: str) -> str:
     mode = str(mode or "").strip() or default_mode()
     if mode not in BUILT_MODES:
@@ -495,31 +493,11 @@ def hair_cut(settings: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         return {}
 
 
-def set_hair_cut(character_name: str, item_id: str, value: Any) -> bool:
-    """Store a hairstyle's HAAR cut (``hair_cut``: ``hair_cut.normalise``d; ``{}`` / None = automatic, the key is
-    dropped) in ONE read-modify-write of the item (``set_hairstyle_settings``). Runs nothing: the cut is in the HAAR
-    fit fingerprint, so the fit step reads due and its CPU refit (no hub job) applies it. ValueError for a value
-    ``normalise`` refuses or an item that is no hairstyle of the character. The update result."""
-    from app.core import hair_cut as cut_rule
-    cut = cut_rule.normalise(value)
-    return set_hairstyle_settings(character_name, item_id, {"hair_cut": cut or None})
-
-
-def set_hairstyle_description(character_name: str, item_id: str, description: str) -> bool:
-    """Store a hairstyle's text (``garment.description`` and the item's ``prompt_fragment``; a name that was made
-    from the old text, ``hairstyle_name``, follows the new one) in ONE read-modify-write of the item under
-    ``keyed_lock("garment_item", character_name)``. Runs nothing: what the text feeds reads due — HAAR's strands
-    (``garment_store.garment_ssig``), a HairDeck fit, the plain body's prompts of hair in the body. ValueError for
-    an empty text or an item that is no hairstyle of the character. The update result; True without a write when
-    unchanged."""
-    return save_hairstyle(character_name, item_id, {"description": description})
-
-
 # --- The HAAR prompt from the profile picture (Ruling A105) -------------------------------------------------------
 # A HAAR hairstyle's text (``garment.description``) IS the HAAR prompt (``garment_store.haar_prompt``). The
 # Hairstyles tab's "Describe from profile picture" asks the vision task ``HAAR_PROMPT_TASK`` (template
 # ``tasks/haar_hair_prompt.md``) to write that text off the character's profile picture; the answer is only a
-# suggestion — the route saves nothing, the user edits it and saves it through ``set_hairstyle_description``.
+# suggestion — the route saves nothing, the user edits it and saves it with the hairstyle (``save_hairstyle``).
 
 #: The LLM task (``llm_tasks.TASK_TYPES``, unrouted → ``image_recognition``) and its template.
 HAAR_PROMPT_TASK = "haar_hair_prompt"
@@ -583,14 +561,6 @@ def suggest_haar_prompt(character_name: str, item_id: str) -> str:
         return clean_haar_prompt(getattr(response, "content", "") or "")
     except ValueError as e:
         raise RuntimeError(str(e)) from e
-
-
-def set_hair_colour(character_name: str, item_id: str, hex_colour: str) -> bool:
-    """Store a hairstyle's manual hair colour (``hair_colour``, lower-case
-    ``#rrggbb``); ``""`` = automatic (HairDeck's own colours). ValueError for
-    anything else. Only the HairDeck fit fingerprint changes: the next run
-    re-fits from the cached HairDeck job."""
-    return set_hairstyle_settings(character_name, item_id, {"hair_colour": _checked_colour(hex_colour)})
 
 
 def _checked_colour(hex_colour: Any) -> str:
@@ -663,20 +633,6 @@ def hair_placement(settings: Optional[Dict[str, Any]]) -> Dict[str, Optional[flo
         if value is not None or name not in _PLACEMENT_WHEN_SET:
             out[name] = value
     return out
-
-
-def set_hair_placement(character_name: str, item_id: str, forward_m: Any, tilt_deg: Any,
-                       width_scale: Any = None, up_m: Any = None) -> bool:
-    """Store a hairstyle's manual HairDeck placement (``hair_forward_m`` / ``hair_tilt_deg`` /
-    ``hair_width_scale`` / ``hair_up_m``; None or "" = automatic, the key is dropped). ValueError for a non-number
-    or a value beyond its range (``_placement_range``) — nothing is stored then. All keys are written in ONE read-modify-write of the item (``set_hairstyle_settings``). Only the
-    HairDeck fit fingerprint changes: the next run re-fits from the cached HairDeck job."""
-    values = {"forward_m": _placement_value("forward_m", forward_m),
-              "tilt_deg": _placement_value("tilt_deg", tilt_deg),
-              "width_scale": _placement_value("width_scale", width_scale),
-              "up_m": _placement_value("up_m", up_m)}
-    return set_hairstyle_settings(character_name, item_id,
-                                  {PLACEMENT_KEYS[name]: value for name, value in values.items()})
 
 
 # --- Length class and named colour of the hair ---------------------------------

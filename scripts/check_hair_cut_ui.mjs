@@ -38,11 +38,11 @@
  *     104 cm", the "Ends" slider "3 cm auto", Save DISABLED (nothing dragged), "In use: Full length · soft tip Auto
  *     (3 cm)"; with stale_reasons ["cut_changed"] the due line "Saved, not applied — Re-fit applies it (no hub job)";
  *     built null → "In use: not cut yet — the next fit cuts it". In hairdeck mode (or without a panel) no "Cut" group.
- * [7] Wiring: Save posts `post('cut', cutPostBody(cut))` and Automatic `post('cut', cutPostBody({}))` — no other
- *     request in the Cut group, nothing runs (`…/hair/cut` only); the tab fetches `haar.cut.source_url`, computes
+ * [7] Wiring: the cut is part of the hairstyle's draft (Automatic = {}) and of its one Save (`…/hair/settings`) — no
+ *     request in the Cut group; the tab fetches `haar.cut.source_url`, computes
  *     `cutOverride(…, drafts.cut)` and hands it to the viewer as `meshAdjust.cut`, and draws `cutRuler` as the
  *     reference; the viewer writes the cut positions AND uv.y of the first vertices, keeps the base v to restore, and
- *     pauses the strands while a cut is shown (`strandOn(false)`, `paused`); the routes `POST …/hair/cut` and
+ *     pauses the strands while a cut is shown (`strandOn(false)`, `paused`); the routes `POST …/hair/settings` and
  *     `GET …/garments/{item_id}/haar-cut-source` take `Depends(require_admin)`; no native dialog in the touched files.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -207,7 +207,7 @@ check('[7] the viewer writes positions and v, restores, pauses the strands', [
 [true, true, true, true, true]);
 const block = (re) => (route.match(re) || [''])[0];
 check('[7] routes are admin-only', [
-  /Depends\(require_admin\)/.test(block(/@router\.post\("\/\{character_name\}\/hair\/cut"\)[\s\S]*?\n\n\n/)),
+  /Depends\(require_admin\)/.test(block(/@router\.post\("\/\{character_name\}\/hair\/settings"\)[\s\S]*?\n\n\n/)),
   /Depends\(require_admin\)/.test(block(/@router\.get\("\/\{character_name\}\/garments\/\{item_id\}\/haar-cut-source"\)[\s\S]*?\n\n\n/))],
 [true, true]);
 check('[7] no native dialog', [live, tab, src('frontend/src/tabs/characters/hairCut.ts')]

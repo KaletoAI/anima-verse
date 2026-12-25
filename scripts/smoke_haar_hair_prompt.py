@@ -35,7 +35,7 @@ Expected values, derived by hand from the code:
 [7] The route ``suggest_character_hairstyle_text`` returns {item_id: H, text}; no picture -> 400; a raising LLM ->
     502; a refusal answer -> 502. Its dependencies include ``require_admin`` (players are refused);
     ``smoke_auth_gate.py`` covers the gate itself.
-[8] The HAAR step receives the saved text: after ``set_hairstyle_description(Demo, H, suggestion)``
+[8] The HAAR step receives the saved text: after ``save_hairstyle(Demo, H, {"description": suggestion})``
     ``garment_store.haar_prompt(H)`` == the suggestion and ``garments._run_haar`` hands it to the hub operation's
     inputs (``prompt``).
 """
@@ -221,7 +221,7 @@ def main() -> int:
         check("no picture -> 400", status(lambda: char_route.suggest_character_hairstyle_text("Demo", body, {})), 400)
 
         print("[8] the HAAR step receives the saved text")
-        check("save", garment_hair.set_hairstyle_description("Demo", hid, text), True)
+        check("save", garment_hair.save_hairstyle("Demo", hid, {"description": text}), True)
         check("haar_prompt", gs.haar_prompt(hid), text)
         sent_ops: list = []
         real_ops = (hub_ops.create, hub_ops.execute)

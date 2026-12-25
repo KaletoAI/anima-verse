@@ -291,7 +291,17 @@ def main():
         physics[0].update(axis_gain=[.5, 1, .15], flatten=.7, sag_max_deg=50, spill_max_deg=30, head_sag=.3, attribute_profiles={'response': {'fast': {'gain': .2}}})
         check(extension_rig_fingerprint(physics) == extension_rig_fingerprint(declarations),
               'physics-only declaration keeps mesh fingerprint')
-        from app.routes.extension_motion import _set_extension_motion_sync
+        from app.routes import characters as characters_route
+
+        def motion_groups(overrides):
+            """The panel's save that leaves exactly ``overrides``: a stored field it does not name goes back to null."""
+            kept = model3d.get_model3d_options('sample')['extension_motion']
+            return {group: {'motion': {**dict.fromkeys(kept.get(group, {})), **overrides.get(group, {})}}
+                    for group in {**kept, **overrides}}
+
+        def save_motion(overrides):
+            return characters_route.save_character_model3d_extension_settings(
+                'sample', characters_route.ExtensionSettingsRequest(groups=motion_groups(overrides)), {})
         stored = get_character_profile('sample')
         stored['body_slots'] = attributed['body_slots']
         check(save_character_profile('sample', stored), 'attribute profile stored')
@@ -303,14 +313,13 @@ def main():
         from scripts.smoke_extension_rig_p1 import run_async
         import httpx
         from app.core.auth_dependency import require_admin
-        from app.routes.extension_motion import router
         route_app = FastAPI()
-        route_app.include_router(router)
+        route_app.include_router(characters_route.router)
         route_app.dependency_overrides[require_admin] = lambda: {'role': 'admin'}
         async def post_motion():
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=route_app), base_url='http://test') as client:
-                return await client.post('/characters/sample/model3d/extension-motion',
-                                         json={'extension_motion': overrides})
+                return await client.post('/characters/sample/model3d/extension-settings',
+                                         json={'groups': motion_groups(overrides)})
         posted = run_async(post_motion())
         check(posted.status_code == 200, 'manual physics async HTTP route')
         response = posted.json()
@@ -333,23 +342,23 @@ def main():
               and motion_payload('sample', masked)['rev'] != motion_payload('sample')['rev'],
               'revision tracks attribute changes masked by absolute overrides')
         slider_overrides = slider_profile['model3d_opts']['extension_motion']
-        saved_sliders = _set_extension_motion_sync('sample', {'extension_motion': slider_overrides})
+        saved_sliders = save_motion(slider_overrides)
         check(saved_sliders['options']['extension_motion'] == slider_overrides,
               'HTTP slider/new field storage round trip')
         check(extension_metadata('sample')['fingerprint'] == fp, 'sliders leave mesh fingerprint unchanged')
         draft_defaults = model3d.get_model3d_info('sample')['motion_defaults']['sample_group']
         check(abs(draft_defaults['gain'] - .3) < 1e-12 and draft_defaults['freq_hz'] == 4.4,
               'editor defaults precede raw overrides and sliders')
-        _set_extension_motion_sync('sample', {'extension_motion': overrides})
+        save_motion(overrides)
         for bad in ({'translate': -1}, {'translate': 2}, {'translate': True}, {'translate': float('nan')}, {'axis_gain': [1, 1]}, {'axis_gain': [1, 1, -1]}, {'axis_gain': [False, 1, 1]}, {'gain': True}, {'flatten': -1}, {'flatten': 2}, {'sag_max_deg': 181},
                     {'sag_max_deg': float('nan')}, {'spill_max_deg': 181}, {'head_sag': -1}, {'bounce': .49}, {'weight': 1.51}, {'bounce': True}, {'unknown': 1}):
             try:
-                _set_extension_motion_sync('sample', {'extension_motion': {'sample_group': bad}})
+                save_motion({'sample_group': bad})
             except HTTPException as exc:
                 check(exc.status_code == 400, 'manual physics validation')
             else:
                 raise AssertionError('invalid manual physics accepted')
-        _set_extension_motion_sync('sample', {'extension_motion': {}})
+        save_motion({})
         restored = get_character_profile('sample')
         restored.pop('body_slots', None)
         check(save_character_profile('sample', restored), 'reset restores profile fixture')

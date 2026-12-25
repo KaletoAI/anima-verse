@@ -33,7 +33,7 @@ Expected, derived by hand from the ruling:
     - Width +10 %: k unchanged, width factor = 1.1 x wf0; ``scale.allowance`` = {width_pct 10, length_pct 0,
       heel_room_m 0, size 1}.
 [3] ``garment_fsig`` (storage): Demo wears the footwear item "heels". Auto/Auto = the fingerprint F0 (no
-    "allowance" input); ``set_allowance(length 4)`` stores {"heels": {"length": 4}} and changes it (F1 != F0);
+    "allowance" input); ``save_settings({allowance {length 4}})`` stores {"heels": {"length": 4}} and changes it (F1 != F0);
     width 6 changes it again; both back to auto -> the profile key gone and the fingerprint F0 again. A stored 3
     reads as auto. A non-footwear item -> ValueError.
 [3b] One Save (``save_settings``): {width_cap 1.05, allowance {length 4}, manual forward 3 mm} -> ONE profile write with
@@ -283,20 +283,20 @@ def main() -> int:
         F0 = gs.garment_fsig("Demo", heels)
         check("auto: no allowance input", "allowance" in gf.fsig_inputs(
             "Demo", inventory.get_item(heels), profile=get_character_profile("Demo")), False)
-        check("set length 4", gf.set_allowance("Demo", heels, {"length": 4}), True)
+        check("set length 4", gf.save_settings("Demo", heels, {"allowance": {"length": 4}}), True)
         check("stored", get_character_profile("Demo").get(gf.ALLOWANCE_KEY), {heels: {"length": 4}})
         F1 = gs.garment_fsig("Demo", heels)
         check("length 4 changes the fingerprint", F1 != F0, True)
-        gf.set_allowance("Demo", heels, {"width": 6})
+        gf.save_settings("Demo", heels, {"allowance": {"width": 6}})
         F2 = gs.garment_fsig("Demo", heels)
         check("width 6 changes it again", F2 not in (F0, F1), True)
         check("read back", gf.allowance(get_character_profile("Demo"), heels), {"width": 6, "length": 4})
-        gf.set_allowance("Demo", heels, {"width": "auto", "length": "auto"})
+        gf.save_settings("Demo", heels, {"allowance": {"width": "auto", "length": "auto"}})
         check("auto again: key gone", gf.ALLOWANCE_KEY in get_character_profile("Demo"), False)
         check("auto again: F0", gs.garment_fsig("Demo", heels), F0)
         check("stored 3 reads as auto", gf.allowance({gf.ALLOWANCE_KEY: {heels: {"length": 3}}}, heels),
               {"width": "auto", "length": "auto"})
-        raises("not footwear", lambda: gf.set_allowance("Demo", shirt, {"length": 4}))
+        raises("not footwear", lambda: gf.save_settings("Demo", shirt, {"allowance": {"length": 4}}))
 
         print("[3b] one Save")
         from app.models import character as character_store

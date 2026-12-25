@@ -1167,9 +1167,10 @@ hold, so:
 - **Sleeves and neckband** are not taken from the model: `fill_fabric` cuts the plainest `PATCH_CM` = 8 cm window of
   the main panel (within ΔE76 10 of its base colour), tiles it mirrored (seamless) and moves its Lab mean onto the
   panel's base colour, over every grown pixel whose nearest island is a sleeve, cuff or the neckband. The template
-  param **`sleeve_print`** (`"plain"` default / `"picture"`, `TEXTURE_ONLY`, set in the Texture tab via
-  `POST …/cut/sleeves`) takes the model's sleeves and cuffs for a garment with a print on a sleeve; a switch composes
-  the atlas again on the CPU (`recompose`); until then `cut_info` says `"option"`. The back job paints the back panel
+  param **`sleeve_print`** (`"plain"` default / `"picture"`, `TEXTURE_ONLY`, chosen in the Texture tab,
+  stored by the dialog's Save) takes the model's sleeves and cuffs for a garment with a print on a sleeve; a switch composes
+  the atlas again on the CPU (`recompose`; while that cannot start the save says why — `recompose_blocked` — and "Make texture from cut" applies it);
+  until then `cut_info` says `"option"`. The back job paints the back panel
   alone anyway.
 - **Trims in their own colour** (stage "layers", 2026-11-22; Glut's bra: straps and band black with gold edges in the
   picture, the fill gave them the cups' scales). `trim_style` reads the item's prompt fragment in segments (split at
@@ -1204,8 +1205,8 @@ hold, so:
   its detail gate from the back view's own detail (`references` → `detail.back`). A missing back view is made first
   and the counts assume the back job until it is measured.
 - **Forcing the back job** (2026-11-27: back pockets on jeans, a yoke or seams can measure plain). The template param
-  **`back_job`** (`"auto"` default / `"render"` / `"front"`, `garment_template.BACK_JOBS`, `TEXTURE_ONLY`; set in the
-  Texture tab through `POST …/cut/back-job`) controls whether a back job runs over a plain back view. `"auto"` resolves
+  **`back_job`** (`"auto"` default / `"render"` / `"front"`, `garment_template.BACK_JOBS`, `TEXTURE_ONLY`; chosen in the
+  Texture tab, stored by the dialog's Save) controls whether a back job runs over a plain back view. `"auto"` resolves
   to the piece's kind default (`garment_template.BACK_JOB_DEFAULTS`: `"trousers"` → `"render"`, every other kind →
   `"front"`, where the detail measure decides); `"render"` always runs a back job; `"front"` lets the measure decide
   even on trousers (`garment_template.back_job_of` returns the effective `"render"` / `"front"`, `back_forced_of` is
@@ -1400,8 +1401,8 @@ or one without a recorded `cut_sig`, which no Build re-drapes for the cut).
 | `GET /characters/{c}/figure/template/{item_id}/cut` | status (`running`, `step`), the current record with both jobs, `can_generate`, `blocked_reason` (ONE true reason: the cut state, picture, media, routing or another flow of the piece), `pattern_reason`, `cutting`, `cut_at`, `cut_wall_s`, `plan` (job count), `current`, `texture`, `applied`, `has_back`, `upscale`, `islands_sha`, which files exist |
 | `POST /characters/{c}/figure/template/{item_id}/cut/generate` | start the flow, body `{"only": "" / "front" / "back"}` (409 media off or another flow of the piece runs, 400 not cut / no picture, 503 no route — all before a thread starts) |
 | `POST /characters/{c}/figure/template/{item_id}/cut/use` | "Use this answer", body `{"job": "front" / "back"}`: the stored answer (also a rejected one) accepted and composed on the CPU, 0 image jobs (400 no answer / not cut, 409 a flow of the piece runs) |
-| `POST /characters/{c}/figure/template/{item_id}/cut/sleeves` | the sleeve option, body `{"sleeve_print": "plain" / "picture"}`: stored (no drape), a made atlas composed again on the CPU (400 unknown value) |
-| `POST /characters/{c}/figure/template/{item_id}/cut/back-job` | the back-job option, body `{"back_job": "auto" / "render" / "front", "render": bool}`: stored (part of the atlas key, no drape); `render` starts the back job (`only="back"`, the front answer kept); errors as `/cut/generate` |
+| `PUT /characters/{c}/figure/template/{item_id}` | the dialog's one Save, body `{"params", "source"}`, the sleeve and back-job options among them: stored; a changed `sleeve_print` composes a made atlas again on the CPU (`recompose`, else `recompose_blocked` = why not); no image job |
+| `POST /characters/{c}/figure/template/{item_id}/cut/back-job` | the dialog's "Render back job…", body `{"back_job": "auto" / "render" / "front", "render": bool}`: stored (part of the atlas key, no drape); `render` starts the back job (`only="back"`, the front answer kept); errors as `/cut/generate` |
 | `GET /characters/{c}/figure/template/{item_id}/cut/{kind}.png` | `kind` = `template_front` / `item` / `raw_front` / `template_back` / `back_ref` / `raw_back` / `atlas` of the current (or the `v=`-named) csig |
 | `GET /characters/{c}/figure/template/{item_id}/pattern.png` | the DEBUG pattern sheet of the current cut (pastel islands, names, cm sizes, grain arrows, seam letters, cap height, px/cm), written by the cut-only run as `templates/cut/{item}_{cut_sig}.pattern.png` (rendered when missing); 404 while not cut or a grid kind. Never sent to a model. |
 
