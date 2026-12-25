@@ -17,6 +17,8 @@
  *       Fit yellow "Due", "The placement setting changed after the fit in use (<when>) — Re-fit applies it
  *       (no hub job); that fit stays in use until then." — the HairDeck row stays green.
  *     The base model rebuilt (base_model_changed, body built at B): the reason names B in brackets.
+ *     Made with other settings of the backend (other_settings): still green "Current", the reason adds the mark with
+ *       the button's cost (1 hub job); HAAR's panel the same with 3 hub jobs.
  *     No profile picture, nothing made: HairDeck grey "Not made yet", its button disabled "Set a profile picture
  *       first"; Fit grey "Not fitted yet", "Waits for the HairDeck result.", its button disabled "Needs the
  *       HairDeck result first".
@@ -182,6 +184,18 @@ check('[2] current', brief(m.hairStepRows(info(), undefined, when)), [
   ['hairdeck', 'green', 'Current', 'Made <H> from the profile picture.', 'Regenerate — 1 hub job, then fit on the CPU', null],
   ['fit', 'green', 'Current', 'Fitted <F> on the current base model. 6 spring chains.', 'Re-fit — no hub job', null],
 ]);
+const MARK = ' Made with other settings of the backend than its current ones — it stays in use; the button makes it anew '
+  + 'with the current ones (';
+check('[2] other settings of the backend', brief(m.hairStepRows(info({ hairdeck: hd({ other_settings: true }) }), undefined,
+  when))[0].slice(1, 4), ['green', 'Current', 'Made <H> from the profile picture.' + MARK + '1 hub job).']);
+{
+  const seeds = [1, 2, 3].map((seed) => ({ seed, passed: true, reasons: [], served: seed === 1 }));
+  const row = brief(m.hairStepRows(info({ method: 'haar', step_jobs: { haar: 3, fit: 0 },
+    garment: garment({ steps: { fit: { status: 'accepted', created_at: 'F' }, haar: { status: 'accepted', seeds: [1, 2, 3], created_at: 'S' } } }),
+    haar: { ssig: 'x', status: 'accepted', seeds, next_seeds: [1, 2, 3], jobs: 3, picked: null, served: 1,
+      other_settings: true } }), undefined, when))[0];
+  check('[2] HAAR: other settings', [row[1], row[2], row[3].endsWith(MARK + '3 hub jobs).')], ['green', 'Current', true]);
+}
 const placed = info({ garment: garment({ stale_reasons: ['placement_changed'] }),
   run: { steps: ['fit'], hub_jobs: 0, note: '', refit: false } });
 check('[2] placement saved after the fit', brief(m.hairStepRows(placed, undefined, when)).map((r) => r.slice(0, 4)), [

@@ -55,6 +55,11 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     nothing. garment_info: method "hairdeck" (source "hairstyle": the mode is the item's), steps
     ["hairdeck", "fit"], hairdeck status "accepted", fit "accepted",
     served_fsig = fsig. A second run: ran [], no call.
+[2b] Other settings of the backend (review 2026-12-25, clothing-build #6): extra_params {"input_steps": 99} -> hsig and
+    fsig stay (the stored job has the same other inputs), a run: ran [], calls (1, 1), estimate 0 hub jobs; the panel says
+    other_settings. A job record of before the key (``made_from`` taken out) under the current settings: the sweep's
+    ``stamp_hair_jobs`` writes 1, a second one 0, and the other settings find it. Another profile picture is no other
+    setting: another hsig. Back to {"input_steps": 30}: other_settings False.
 [3] Review Focus 2 — the base model rewritten under the same B1 with only
     another texture colour (another sha, SAME geometry): the fit stays
     accepted (Ruling A107, ``model_geometry``) — the Build's hair step finds
@@ -70,7 +75,7 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     0.0); record colour {target "#ff8000", source "override", name None,
     applied True, ΔE 20.0 -> 0.0}. Back to "":
     fsig = the [3] fsig again (accepted, nothing to run).
-[4] Review Focus 1 — extra_params {"input_steps": 31} (new hsig) and a job
+[4] Review Focus 1 — HAIRDECK_VERSION 31 (new hsig) and a job
     whose info.json notes ["no hair found"]: {ok False, step "hairdeck",
     error "HairDeck found no hair in the profile picture"}; generate_hair 2,
     fit calls unchanged; the job record accepted False with that error and
@@ -78,13 +83,13 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     [3] hairdeck fit (newest accepted fit of the method). A plain re-run
     with the note "No person found in the picture" refuses the same way
     (case-insensitive phrase match), generate_hair 3.
-[5] a. extra_params {"input_steps": 32}, the fit gate refuses once, then
+[5] a. HAIRDECK_VERSION 32, the fit gate refuses once, then
     accepts: ok, ran ["hairdeck", "fit"]; the two new generate_hair calls
     have seeds [42, 43]; the second fit call got the seed-43 hair; the job
     record attempt 2, seed 43, fit_attempts = 1 (attempt 1, seed 42, ok
     False); the fit record inputs seed 43 / attempt 2, refused_attempts 1.
     Running totals (generate_hair, fit): after [4] (3, 3), after a (5, 5).
-    b. extra_params {"input_steps": 33}, both fits refuse (totals (7, 7)):
+    b. HAIRDECK_VERSION 33, both fits refuse (totals (7, 7)):
     {ok False, step "fit"}, gates.attempts = [(1, 42, False), (2, 43, False)], the error
     says "fit refused for every stored HairDeck seed (42, 43)"; no fit file
     under the current fsig; the job record keeps both fit_attempts; status
@@ -117,7 +122,7 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     is the migration's, Task 3); H's stored mode "edit_chain" still serves
     [5a], no generation call.
 [8] Coordinator ruling 2026-11-09 — every stored seed is weighed. Back on
-    the [5a] hsig (extra_params {"input_steps": 32}): the job folder stores
+    the [5a] hsig (HAIRDECK_VERSION 32): the job folder stores
     seeds [42, 43]; the [5a] fit chose 43 (42 was refused then). The stub
     now answers per seed: 42 -> max_push_m 0.05, 43 -> 0.08 (both pass the
     0.12 gate). run_garment(steps "fit", force) -> ok, ran ["fit"], NO
@@ -142,6 +147,8 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     "hair"); "short dark brown hair, a full beard" -> ("short", "dark
     brown"); "long hair" -> ("long", None). (``length_phrase`` went with the
     hair edit chain.)
+    [10] (last) An explicit Regenerate (steps "hairdeck", force) with {"input_steps": 99}: 1 generate_hair call with
+    seed 42 (the new settings' first) into the folder of ANOTHER hsig, which is served from then on, other_settings False.
     The stub's moved_share 0.93 (Kai's seed 43), push 0.01. The hairstyle's
     description set to "short brunette hair" (plan Task 13: the text is the
     hairstyle's; not the Appearance's, so its length is the class word):
@@ -444,6 +451,26 @@ def main() -> int:
         res = garments.run_garment("Demo", hid)
         check("second run", (res.get("ok"), res.get("ran"), counts()), (True, [], (1, 1)))
 
+        print("[2b] other settings of the backend order nothing")
+        shown = lambda: garments.hairdeck_panel("Demo", hid)["other_settings"]  # noqa: E731
+        backend.extra_params = {"input_steps": 99}
+        check("hsig and fsig stay", (gs.garment_hsig("Demo", hid), gs.garment_fsig("Demo", hid)), (h1, f_hd))
+        res = garments.run_garment("Demo", hid)
+        check("nothing runs", (res.get("ok"), res.get("ran"), counts()), (True, [], (1, 1)))
+        check("estimate", garments.run_estimate("Demo", hid)["hub_jobs"], 0)
+        check("marked", shown(), True)
+        backend.extra_params = {"input_steps": 30}
+        check("not marked under its own settings", shown(), False)
+        rec = gs.read_record(job / "record.json")
+        rec.pop("made_from")
+        gs.write_record(job / "record.json", rec)
+        check("the sweep stamps a record of before", (gs.stamp_hair_jobs("Demo"), gs.stamp_hair_jobs("Demo")), (1, 0))
+        backend.extra_params = {"input_steps": 99}
+        check("found by the stamp", gs.garment_hsig("Demo", hid), h1)
+        other = {**get_character_profile("Demo"), "profile_image": "Demo_none.png"}
+        check("another picture is another job", gs.garment_hsig("Demo", hid, profile=other) != h1, True)
+        backend.extra_params = {"input_steps": 30}
+
         # --- [3] base change and colour override re-fit only ----------------------
         print("[3] base change / colour: fit only")
         write_model(b1, (120, 90, 80))
@@ -474,9 +501,9 @@ def main() -> int:
 
         # --- [4] no hair found ----------------------------------------------------
         print("[4] no hair found")
-        backend.extra_params = {"input_steps": 31}
+        gs.HAIRDECK_VERSION = 31
         h4 = gs.garment_hsig("Demo", hid)
-        check("extra_params change hsig", h4 != h1, True)
+        check("another HairDeck version changes the hsig", h4 != h1, True)
         mode["notes"] = ["no hair found"]
         res = garments.run_garment("Demo", hid)
         check("refused", (res.get("ok"), res.get("step"), res.get("error")),
@@ -495,7 +522,7 @@ def main() -> int:
 
         # --- [5] gate refusal -> seed 43 ------------------------------------------
         print("[5] fit refusal and the seed-43 retry")
-        backend.extra_params = {"input_steps": 32}
+        gs.HAIRDECK_VERSION = 32
         h5a, f5a = gs.garment_hsig("Demo", hid), gs.garment_fsig("Demo", hid)
         mode["fit_ok"] = [False, True]
         res = garments.run_garment("Demo", hid)
@@ -510,7 +537,7 @@ def main() -> int:
         check("a: fit record", (r.get("accepted"), r["inputs"].get("seed"), r["inputs"].get("attempt"),
                                 len(r.get("refused_attempts") or [])), (True, 43, 2, 1))
 
-        backend.extra_params = {"input_steps": 33}
+        gs.HAIRDECK_VERSION = 33
         h5b, f5b = gs.garment_hsig("Demo", hid), gs.garment_fsig("Demo", hid)
         mode["fit_ok"] = [False, False]
         res = garments.run_garment("Demo", hid)
@@ -596,7 +623,7 @@ def main() -> int:
 
         # --- [8] every stored seed is weighed --------------------------------------
         print("[8] re-fit picks the best stored seed without HairDeck")
-        backend.extra_params = {"input_steps": 32}
+        gs.HAIRDECK_VERSION = 32
         check("[5a] hsig again", (gs.garment_hsig("Demo", hid), gs.garment_fsig("Demo", hid)), (h5a, f5a))
         folder = gs.hairdeck_dir("Demo", hid, h5a)
         check("stored seeds", garments._stored_seeds("Demo", hid, h5a), [42, 43])
@@ -681,6 +708,17 @@ def main() -> int:
               (res.get("ok"), res.get("step"), "moved_share 0.93 > 0.9" in (res.get("error") or ""), counts()),
               (False, "fit", True, (before[0], before[1] + 2)))
         mode["moved"] = None
+
+        print("[10] Regenerate uses the current settings")
+        backend.extra_params = {"input_steps": 99}
+        old = gs.garment_hsig("Demo", hid)
+        check("served and marked", (old, garments.hairdeck_panel("Demo", hid)["other_settings"]), (h5a, True))
+        before = len(HAIR_CALLS)
+        res = garments.run_garment("Demo", hid, steps="hairdeck", force=True)
+        check("one job, seed 42", (res.get("ok"), res.get("ran"), [c["seed"] for c in HAIR_CALLS[before:]]),
+              (True, ["hairdeck", "fit"], [42]))
+        check("served from then on", (gs.garment_hsig("Demo", hid) != old, res.get("fsig") == gs.garment_fsig("Demo", hid),
+                                      garments.hairdeck_panel("Demo", hid)["other_settings"]), (True, True, False))
 
     print()
     if FAILS:

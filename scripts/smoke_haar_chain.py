@@ -85,6 +85,10 @@ Metrics per seed (inside_head_3mm, eye_cards, face_cards, tip_p50_rel_shoulder_c
     landmarks {shoulder 1.4} and a source_url whose GET is 200 {cards 2, rows 17, landmarks, rails = the stub's 204
     float32 (card 0, row 16, left y = float32(1.28))}, 304 on its ETag. Back to automatic -> the fsig before the cut
     (an uncut hairstyle keeps its fingerprint).
+[10d] Other settings of the backend (review 2026-12-25, clothing-build #6), H5 = "straight blond hair" made with
+    {"input_steps": 50}: seeds 1-3. {"input_steps": 80}: same ssig, estimate [] / 0 jobs, a run makes 0 calls; the panel
+    says other_settings and names the button's seeds 1, 2, 3 (a new folder). The step's button (steps "haar", force):
+    3 calls into another ssig, served from then on, other_settings False; back to 50: the first ssig again.
 [11] Outbound connections: 0.
 """
 import base64
@@ -555,6 +559,29 @@ def main() -> int:
             check("text due", ("haar_changed" in ((body.get("garment") or {}).get("stale_reasons") or []),
                                (body.get("haar") or {}).get("seeds")), (True, []))
         check("text runs nothing", (counts()[0] - before[0], counts()[1] - before[1]), (0, 0))
+
+        print("[10d] other settings of the backend")
+        mode["busy"] = False
+        mode["metrics"] = {1: (0, 0, 2, -8.0), 2: (0, 0, 1, -20.0), 3: (5, 0, 0, -15.0)}
+        h5 = garment_hair.create_hairstyle("Demo", "straight blond hair", "haar")
+        n0 = len(GEN)
+        check("made", (garments.run_garment("Demo", h5).get("ok"), len(GEN) - n0), (True, 3))
+        s5, f5 = gs.garment_ssig("Demo", h5), gs.garment_fsig("Demo", h5)
+        backend.extra_params = {"input_steps": 80}
+        check("ssig and fsig stay", (gs.garment_ssig("Demo", h5), gs.garment_fsig("Demo", h5)), (s5, f5))
+        est = garments.run_estimate("Demo", h5)
+        check("nothing due", (est["steps"], est["hub_jobs"], garments.run_garment("Demo", h5).get("ran"), len(GEN) - n0),
+              ([], 0, [], 3))
+        panel = garments.haar_panel("Demo", h5)
+        check("marked", (panel["other_settings"], panel["next_seeds"], len(panel["seeds"])), (True, [1, 2, 3], 3))
+        res = garments.run_garment("Demo", h5, steps="haar", force=True)
+        check("the button asks with the current ones", (res.get("ok"), [c["params"]["seed"] for c in GEN[n0 + 3:]]),
+              (True, [1, 2, 3]))
+        s6 = gs.garment_ssig("Demo", h5)
+        check("served from then on", (s6 != s5, res.get("fsig") == gs.garment_fsig("Demo", h5),
+                                      garments.haar_panel("Demo", h5)["other_settings"]), (True, True, False))
+        backend.extra_params = {"input_steps": 50}
+        check("back: the first result", gs.garment_ssig("Demo", h5), s5)
 
         # --- [11] ----------------------------------------------------------------
         print("[11] outbound connections")

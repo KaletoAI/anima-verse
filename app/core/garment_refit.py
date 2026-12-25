@@ -778,6 +778,10 @@ def refit_character(character_name: str, *, on_hold: Optional[Any] = None) -> Op
                 logger.info("Garment refit %s: base views kept with %d image group(s)", character_name, kept)
         except Exception:  # noqa: BLE001 — the refits below do not depend on it
             logger.exception("Garment refit %s: keeping the base views failed", character_name)
+        try:
+            gs.stamp_hair_jobs(character_name)
+        except Exception:  # noqa: BLE001 — the refits below do not depend on it
+            logger.exception("Garment refit %s: stamping the stored hair jobs failed", character_name)
         for item_id, kind, fsig, method in outdated_fits(character_name, profile=profile):
             old = gs.read_record(gs.garment_path(character_name, item_id, fsig, "fit").with_suffix(".json"))
             # The inputs as they are BEFORE the refit (a refit never changes them).

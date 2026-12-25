@@ -5237,6 +5237,7 @@
     "{error} — Regenerate tries a new seed ({cost}).": "{error} — „Neu erzeugen“ versucht einen neuen Seed ({cost}).",
     "No hair found in the picture": "Keine Haare im Bild gefunden",
     "Made {when} from the profile picture.": "Erstellt {when} aus dem Profilbild.",
+    "Made with other settings of the backend than its current ones — it stays in use; the button makes it anew with the current ones ({cost}).": "Mit anderen Einstellungen des Backends gemacht als den aktuellen — bleibt in Gebrauch; der Knopf macht es mit den aktuellen neu ({cost}).",
     "No profile picture — set one in the Profile tab, then Run all makes the hair.": "Kein Profilbild — setze eines im Profil-Reiter, dann erstellt „Alles ausführen“ die Haare.",
     "{reason} after the hair in use was made ({when}) — Run all or Regenerate makes it anew ({cost}).": "{reason}, nachdem die verwendeten Haare erstellt wurden ({when}) — „Alles ausführen“ oder „Neu erzeugen“ erstellt sie neu ({cost}).",
     "No HairDeck result yet — Run all or Regenerate makes it ({cost}).": "Noch kein HairDeck-Ergebnis — „Alles ausführen“ oder „Neu erzeugen“ erstellt es ({cost}).",

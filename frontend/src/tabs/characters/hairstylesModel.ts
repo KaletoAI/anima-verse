@@ -58,6 +58,8 @@ export interface HaarPanel {
   ssig: string
   status: 'missing' | 'unfitted' | 'passed' | 'no variant passed'
   seeds: HaarSeedEntry[]
+  /** Made with other settings of the backend than its current ones: served as it is, made anew only by the button. */
+  other_settings?: boolean
   next_seeds: number[]
   jobs: number
   picked: number | null
@@ -119,6 +121,8 @@ export interface StepInput {
     seed: number | null
     backend: string | null
     attempt: number | null
+    /** Made with other settings of the backend than its current ones (`HaarPanel.other_settings`). */
+    other_settings?: boolean
     images: { input: unknown }
     input_source?: string
     chains?: { count: number | null; fitted: boolean; swing: boolean } | null
@@ -168,6 +172,9 @@ const HAAR_FIT_REASONS = ['base_changed', 'base_model_changed', 'fit_algorithm_u
   'seed_changed', 'cut_changed']
 /** SAFE-Hair: the text is not its job's input, so a changed text is the fit's reason too. */
 const SAFEHAIR_FIT_REASONS = [...HAAR_FIT_REASONS, 'description_changed']
+
+/** The mark of a stored hair result made with other settings of its backend. */
+export const OTHER_SETTINGS = 'Made with other settings of the backend than its current ones — it stays in use; the button makes it anew with the current ones ({cost}).'
 
 /** "1 CPU fit" / "N CPU fits". */
 export function cpuFitsLabel(n: number, t: Tr = EN): string {
@@ -241,6 +248,7 @@ function haarStepRows(info: StepInput, t: Tr, when: When): StepRow[] {
     haarRow.reason = (sh ? t('{n} variants made {when} from the profile picture.')
       : t('{n} variants made {when} from the hairstyle text.')).replace('{n}', String(seeds))
       .replace('{when}', when(step.created_at) || t('earlier'))
+    if (hp?.other_settings) haarRow.reason += ' ' + t(OTHER_SETTINGS).replace('{cost}', cost)
   } else if (noRoute) {
     haarRow.light = 'red'
     haarRow.state = t('No backend')
@@ -456,6 +464,7 @@ export function hairStepRows(info: StepInput, t: Tr = EN, when: When = (s) => s 
     hdRow.light = 'green'
     hdRow.state = t('Current')
     hdRow.reason = t('Made {when} from the profile picture.').replace('{when}', when(hd.created_at) || t('earlier'))
+    if (hd.other_settings) hdRow.reason += ' ' + t(OTHER_SETTINGS).replace('{cost}', jobsLabel(hubJobs, t))
   } else if (noInput) {
     hdRow.state = t('Not made yet')
     hdRow.reason = t('No profile picture — set one in the Profile tab, then Run all makes the hair.')

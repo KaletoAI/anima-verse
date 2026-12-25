@@ -207,6 +207,8 @@ export interface HairDeckPanel {
   /** accepted · refused (no hair found / a file missing) · missing (not run) */
   status: 'accepted' | 'refused' | 'missing'
   attempt: number | null
+  /** Made with other settings of the backend than its current ones; served as it is until a Regenerate. */
+  other_settings?: boolean
   /** The seed the fit chose (else the newest HairDeck run's seed). */
   seed: number | null
   /** The newest HairDeck run's seed. */

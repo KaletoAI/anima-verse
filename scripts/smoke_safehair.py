@@ -40,7 +40,7 @@ EXPECTED VALUES, DERIVED BY HAND
 [5] Store. steps_for("hair", "safehair") == ("haar", "fit") (HAAR's steps); STRAND_METHODS == ("haar",
     "safehair"); HUB_JOBS["hair:safehair"] == {"haar": 1, "fit": 0} (ONE job per run), HUB_JOBS["hair:haar"]
     still {"haar": 3, "fit": 0}; fit_version_for("hair", "safehair") == HAAR_FIT_VERSION.
-    _safehair_ssig with stubbed inputs (picture sha "abc", extra_params {}, no beard): 12 hex; the same item
+    _safehair_payload's md5 with stubbed inputs (picture sha "abc", extra_params {}, no beard): 12 hex; the same item
     twice -> equal; waves "straight" -> another; outline "free" -> a third; another picture sha -> a fourth;
     the hairstyle's TEXT is not in it (description changed -> equal).
 [6] Hairline pull. B = {cx 0, cz 0, head_d 0.2, top 1.7, landmarks {brow_y 1.5}}: target = 1.5 + 0.25 * (1.7 -
@@ -256,7 +256,8 @@ def part5():
     garment_beard.hsig_inputs = lambda *_a, **_k: {}
 
     def sig(**garment):
-        return gs._safehair_ssig("Demo", {"id": "hair_demo", "garment": {"mesh_mode": "safehair", **garment}}, {})
+        return gs._md5(gs._safehair_payload("Demo", {"id": "hair_demo", "garment": {"mesh_mode": "safehair", **garment}},
+                                            {}))
     base = sig()
     check("12 hex", (len(base), all(c in "0123456789abcdef" for c in base)), (12, True))
     check("stable", sig(), base)

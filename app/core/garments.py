@@ -939,6 +939,7 @@ def _run_hairdeck(character_name: str, item_id: str, hsig: str, profile: Dict[st
     staging = folder.parent / f".{folder.name}.{os.getpid()}.{threading.get_ident()}.tmp"
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir()
+    made_from = gs.hair_made_from(character_name, item_id, gs.HAIRDECK, profile=profile)
     try:
         result = service.get_image_service().generate_hair(
             str(send), str(staging), character_name=character_name, params={"seed": seed})
@@ -955,7 +956,8 @@ def _run_hairdeck(character_name: str, item_id: str, hsig: str, profile: Dict[st
             "error": "moving files",
             "files": names, "backend": result.get("backend"), "job_id": result.get("job_id"),
             "route": result.get("route"), "profile_image_sha256": _sha(image),
-            "fit_attempts": list(fit_attempts or []), "created_at": utc_now_iso()}
+            "fit_attempts": list(fit_attempts or []), "created_at": utc_now_iso(),
+            gs.MADE_FROM: made_from}
         folder.mkdir(exist_ok=True)
         gs.write_record(folder / gs.HAIRDECK_RECORD, record)
         for path in sorted(staging.iterdir()):
@@ -1184,9 +1186,12 @@ def _run_haar(character_name: str, item_id: str, ssig: str, seeds: List[int], *,
         if not prompt:
             raise base_body.MissingInput("The hairstyle has no text — HAAR makes the hair from it")
 
+    made_from = gs.hair_made_from(character_name, item_id, gs.SAFEHAIR if from_image else gs.HAAR, profile=profile)
+
     def asked(record: Dict[str, Any]) -> None:
         known = {int(s) for s in record.get("seeds") or [] if str(s).isdigit()}
         record["seeds"] = sorted(known | set(seeds))
+        record[gs.MADE_FROM] = made_from
 
     _write_haar_record(character_name, item_id, ssig, asked)
     op = hub_ops.create(HAAR_OP_KIND, f"garment_haar:{character_name}:{item_id}:{ssig}",
@@ -2589,7 +2594,8 @@ def run_garment(character_name: str, item_id: str, *, steps: Union[None, str, It
     from app.core.garment_images import run_budget
     # A190: one run — each piece-only view spends at most ``GHOST_RUN_JOBS`` image jobs in it.
     with (contextlib.nullcontext() if beside else gs.char_lock(character_name)), \
-            gs.run_item_lock(character_name, item_id), run_budget():
+            gs.run_item_lock(character_name, item_id), run_budget(), \
+            gs.new_hair_job(bool(force) and (not wanted or not {"hairdeck", "haar"}.isdisjoint(wanted))):
         result = _run_locked(character_name, item, kind, wanted, view, bool(force), state, only=bool(only),
                              **({"prerequisites": True} if prerequisites else {}))
         _note_outcome(character_name, item_id, result)
@@ -5543,6 +5549,8 @@ def hairdeck_panel(character_name: str, item_id: str, *,
             fitted_seed = inputs.get("seed")
             break
     return {"hsig": hsig, "status": job["status"], "attempt": job["attempt"],
+            "other_settings": job["status"] == "accepted" and gs.hair_settings_changed(
+                character_name, item_id, gs.HAIRDECK, hsig, profile=profile),
             "seed": fitted_seed if fitted_seed is not None else job["seed"], "job_seed": job["seed"],
             "seeds_tried": len(_job_seeds(_hairdeck_record(character_name, item_id, hsig))),
             "backend": job["backend"], "created_at": job["created_at"], "error": job["error"],
@@ -5581,6 +5589,8 @@ def haar_panel(character_name: str, item_id: str, *,
       ``picked`` the hairstyle's ``haar_seed``; ``in_use`` the seed of the fit the preview shows (its record's
       ``inputs.seed`` when it was made from this ``ssig``);
     - ``in_use``: that seed (None without such a fit);
+    - ``other_settings``: these variants were made with other settings of the backend than its current ones (they
+      stay in use, a Regenerate asks with the current ones: ``garment_store._hair_job``);
     - ``next_seeds``: the seeds the step's button asks for; ``jobs``: ``HAAR_SEEDS`` (its hub jobs);
     - ``route``: ``{routed, backend}`` — the backend the ``hair_strands`` occasion is meant to run on for the
       character (``routing.intended_backend``: configuration only); ``routed`` False when there is none, so the
@@ -5613,6 +5623,10 @@ def haar_panel(character_name: str, item_id: str, *,
                       if stamp is not None else None,
                       "served": seed == served, "picked": seed == pick, "in_use": seed == in_use})
     fitted = [e for e in seeds if e["passed"] is not None]
+    method = garment_hair.hairstyle_mode(item)
+    strands = method if method in gs.STRAND_METHODS else gs.HAAR
+    with gs.new_hair_job():  # the button asks with the backend's current settings
+        asks = gs.garment_ssig(character_name, item_id, profile=profile)
     if not seeds:
         status = "missing"
     elif any(e["passed"] for e in fitted):
@@ -5622,7 +5636,9 @@ def haar_panel(character_name: str, item_id: str, *,
     else:
         status = NO_VARIANT_PASSED
     return gs.finite_json({"ssig": ssig, "status": status, "seeds": seeds,
-                           "next_seeds": _haar_next_seeds(character_name, item_id, ssig),
+                           "other_settings": bool(seeds) and gs.hair_settings_changed(
+                               character_name, item_id, strands, ssig, profile=profile),
+                           "next_seeds": _haar_next_seeds(character_name, item_id, asks),
                            "jobs": strand_seeds_per_run(item_id),
                            "picked": pick, "served": served, "in_use": in_use,
                            "route": haar_route(character_name, method=garment_hair.hairstyle_mode(item)),

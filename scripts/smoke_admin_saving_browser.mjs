@@ -55,6 +55,7 @@
  *             (/model3d/options with both), stored
  *   bodyfrom  "Body from: Sliders" -> 0 writes, Run all rests; Save -> 1 write (/base-body/shape with the source alone), and every Save rests
  *   hairstyle text and mode edited -> 0 writes; Save -> 1 write (/hair/settings with both), stored
+ *             afterwards its stored HairDeck hair of other backend settings shows the mark, 0 writes
  *   outfit    hairstyle of the saved outfit chosen -> 0 writes, Apply rests; another outfit asks; Save -> 1 write, stored
  *   pose      the Wardrobe opened for an outfit without a default-pose picture -> 0 writes, "No render yet" with a Generate and no
  *             Auto box; Generate (answered here) -> 1 write ({kinds: [pose]})
@@ -128,6 +129,13 @@ for name in ("Kai", "Mira"):
     save_character_profile(name, {"name": name}, create_new=True)
 save_character_profile("Nora", {"name": "Nora", "template": "human-roleplay", "age": "30", "gender": "female"}, create_new=True)
 bun = garment_hair._mint_hairstyle("Nora", "head", "a bun", "body")["id"]
+# Bun's hair made with other settings of HairDeck than today's (another fingerprint, the same inputs).
+from app.core import garment_store
+deck = garment_store.hairdeck_dir("Nora", bun, "a" * 12); deck.mkdir(parents=True)
+for end in ("_nohead", ""):
+    (deck / f"hair_seed42{end}.glb").write_bytes(box_glb())
+garment_store.write_record(deck / garment_store.HAIRDECK_RECORD, {"accepted": True, "attempt": 1, "seed": 42, "seeds": [42],
+    "created_at": "2026-01-01T00:00:00+00:00", "made_from": garment_store.hair_made_from("Nora", bun, "hairdeck")})
 from app.models import inventory
 coat = inventory.add_item("Coat", category="outfit_piece", outfit_piece={"slots": ["outer"], "mesh_mode": "own_mesh"})["id"]
 inventory.add_to_inventory("Nora", coat)
@@ -756,6 +764,12 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     assert.deepEqual(writes, [['/characters/Nora/hair/settings', { item_id: ready.bun, mode: 'hairdeck', description: 'a long braid' }]])
     const { hairstyles } = await json('/characters/Nora/hairstyles')
     assert.deepEqual(hairstyles.map(h => h.mode), ['hairdeck'])
+    // The stored hair of other backend settings is served and marked; showing it asks for nothing.
+    writes = []
+    await openNora('Hairstyles')
+    await page.getByText(/Made with other settings of the backend than its current ones .*\(1 hub job\)/).first().waitFor()
+    await shot('hairstyle-other-settings')
+    assert.deepEqual(writes, [])
   })
 
   await run('outfit', async () => {

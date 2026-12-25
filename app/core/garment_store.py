@@ -116,7 +116,9 @@ seeds live in ONE folder per ``ssig``::
 ``hair_strands`` occasion is meant to run on and ``HAAR_VERSION`` (``garment_ssig``). A seed folder appears
 whole (it is renamed into place). ``results`` are the per-seed fit verdicts on the base model they name; the
 SERVED seed (``haar_served_seed``) is the hairstyle's ``haar_seed`` while that seed is stored, else the best
-passing one (``haar_best_seed``, spec § 6.3.1). The HAAR fsig is the edit-chain payload plus ``method``,
+passing one (``haar_best_seed``, spec § 6.3.1). Other ``extra_params`` order nothing: the stored result of the
+same inputs (``made_from``) keeps its fingerprint and is marked until a Regenerate (``_hair_job``, HairDeck too).
+The HAAR fsig is the edit-chain payload plus ``method``,
 ``ssig``, the served ``seed`` and the colour override — Swing is not in it (HAAR has no chains).
 
 The SOURCE of an image group (``garment_source``, refit before re-render)::
@@ -139,6 +141,8 @@ import math
 import os
 import re
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -571,9 +575,113 @@ def strands_backend_params(character_name: str) -> Dict[str, Any]:
     return _intended_params("hair_strands", character_name)
 
 
+#: Set for a run that asks for NEW hair (``new_hair_job``): the job fingerprints name the current backend's
+#: ``extra_params`` even when a result made with others is stored.
+_NEW_HAIR_JOB: ContextVar[bool] = ContextVar("new_hair_job", default=False)
+#: Key of a hair job's ``record.json``: the fingerprint of its inputs WITHOUT the backend's ``extra_params``.
+MADE_FROM = "made_from"
+
+
+@contextmanager
+def new_hair_job(on: bool = True):
+    """The hair job fingerprints of this run are those of a job made now (a Regenerate of the strands / cards)."""
+    token = _NEW_HAIR_JOB.set(bool(on))
+    try:
+        yield
+    finally:
+        _NEW_HAIR_JOB.reset(token)
+
+
+def _hair_job_stored(folder: Path, method: str) -> bool:
+    """Whether the hair job folder holds a result: HairDeck an accepted job with the files of its seed, the strand
+    methods a stored seed."""
+    if not folder.is_dir():
+        return False
+    if method == HAIRDECK:
+        record = read_record(folder / HAIRDECK_RECORD)
+        return record.get("accepted") is True and all(
+            (folder / f"hair_seed{record.get('seed')}{end}.glb").is_file() for end in ("_nohead", ""))
+    return bool(_seeds_in(folder))
+
+
+def _hair_job(character_name: str, item_id: str, method: str, payload: Dict[str, Any]) -> str:
+    """The fingerprint of the hair job ``payload`` names — or, when nothing is stored under it, that of the newest
+    stored result of the same inputs made with other ``extra_params`` of the backend (its record's ``made_from``):
+    other settings are no other hair, so they order nothing by themselves (review 2026-12-25). ``hair_settings_changed``
+    marks it; a Regenerate (``new_hair_job``) uses the current settings."""
+    current = _md5(payload)
+    if _NEW_HAIR_JOB.get():
+        return current
+    try:
+        folder = hairdeck_dir(character_name, item_id, current)
+    except ValueError:
+        return current
+    if not folder.parent.is_dir() or _hair_job_stored(folder, method):
+        return current
+    key = _made_from(payload)
+    found: List[Tuple[str, str]] = []
+    for other in folder.parent.iterdir():
+        sig = other.name[len(item_id) + 1:]
+        if other.name != f"{item_id}_{sig}" or not _FSIG_RE.fullmatch(sig):
+            continue
+        record = read_record(other / HAIRDECK_RECORD)
+        if record.get(MADE_FROM) == key and _hair_job_stored(other, method):
+            jobs = record.get("jobs") if isinstance(record.get("jobs"), dict) else {}
+            stamps = [str(j.get("created_at") or "") for j in jobs.values() if isinstance(j, dict)]
+            found.append((max([str(record.get("created_at") or ""), *stamps]), sig))
+    return max(found)[1] if found else current
+
+
+def _made_from(payload: Dict[str, Any]) -> str:
+    return _md5({k: v for k, v in payload.items() if k != "extra_params"})
+
+
+def _hair_payload(character_name: str, item_id: str, method: str,
+                  profile: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    from app.models.inventory import get_item
+    if method == HAIRDECK:
+        return _hsig_payload(character_name, profile)
+    return _ssig_payload(character_name, item_id, get_item(str(item_id or "")), profile)
+
+
+def hair_made_from(character_name: str, item_id: str, method: str, *,
+                   profile: Optional[Dict[str, Any]] = None) -> str:
+    """What a hair job made now records as ``made_from``."""
+    return _made_from(_hair_payload(character_name, item_id, method, profile))
+
+
+def hair_settings_changed(character_name: str, item_id: str, method: str, sig: str, *,
+                          profile: Optional[Dict[str, Any]] = None) -> bool:
+    """Whether the stored result ``sig`` (``garment_hsig`` / ``garment_ssig``) was made with other settings of the
+    backend than its current ones."""
+    return bool(sig) and sig != _md5(_hair_payload(character_name, item_id, method, profile))
+
+
+def stamp_hair_jobs(character_name: str) -> int:
+    """Write ``made_from`` into the stored result of each hairstyle's CURRENT fingerprint that has none (a job of
+    before the key; the boot refit sweep, which holds the character's runs), so a later change of the backend's
+    settings finds it. Returns the records written."""
+    from app.core import garment_hair
+    from app.models.character import get_character_profile
+    profile = get_character_profile(character_name) or {}
+    done = 0
+    for item in garment_hair.hairstyles(character_name):
+        item_id, method = str(item.get("id") or ""), garment_hair.hairstyle_mode(item)
+        if method not in (HAIRDECK, *STRAND_METHODS):
+            continue
+        payload = _hair_payload(character_name, item_id, method, profile)
+        folder = hairdeck_dir(character_name, item_id, _md5(payload))
+        record = read_record(folder / HAIRDECK_RECORD)
+        if record and not record.get(MADE_FROM) and _hair_job_stored(folder, method):
+            write_record(folder / HAIRDECK_RECORD, {**record, MADE_FROM: _made_from(payload)})
+            done += 1
+    return done
+
+
 def garment_hsig(character_name: str, item_id: str, *,
                  profile: Optional[Dict[str, Any]] = None) -> str:
-    """md5[:12] over ``{profile_image, extra_params, version}``: the sha256
+    """The HairDeck job of the hairstyle (``_hair_job``: made now, or stored with other backend settings):
+    md5[:12] over ``{profile_image, extra_params, version}``: the sha256
     of the character's current profile picture ("" without one), the
     ``extra_params`` of the intended ``hair_mesh`` backend
     (``hairdeck_backend_params``) and ``HAIRDECK_VERSION`` — plus
@@ -582,15 +690,17 @@ def garment_hsig(character_name: str, item_id: str, *,
     removed; absent otherwise, so such an hsig is unchanged). Names the
     HairDeck job folder (``hairdeck_dir``). Neither the base nor the colour
     override is in it: changing them re-fits, never re-runs HairDeck."""
+    return _hair_job(character_name, item_id, HAIRDECK, _hsig_payload(character_name, profile))
+
+
+def _hsig_payload(character_name: str, profile: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     from app.core import base_body, garment_beard
     from app.core.model_refs import current_profile_image
     profile = _profile_of(character_name, profile)
-    payload = {"profile_image": base_body.file_sha256(current_profile_image(character_name, profile=profile)),
-               "extra_params": hairdeck_backend_params(character_name),
-               "version": HAIRDECK_VERSION,
-               **garment_beard.hsig_inputs(character_name, profile=profile)}
-    digest = hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8"))
-    return digest.hexdigest()[:12]
+    return {"profile_image": base_body.file_sha256(current_profile_image(character_name, profile=profile)),
+            "extra_params": hairdeck_backend_params(character_name),
+            "version": HAIRDECK_VERSION,
+            **garment_beard.hsig_inputs(character_name, profile=profile)}
 
 
 def haar_prompt(item_id: str) -> str:
@@ -606,36 +716,45 @@ def strands_image_backend_params(character_name: str) -> Dict[str, Any]:
     return _intended_params("hair_strands_image", character_name)
 
 
-def _safehair_ssig(character_name: str, item: Optional[Dict[str, Any]], profile: Optional[Dict[str, Any]]) -> str:
-    """md5[:12] over ``{source, profile_image, extra_params, options, version}`` (+ ``beard_free`` like
+def _safehair_payload(character_name: str, item: Optional[Dict[str, Any]],
+                      profile: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The ssig payload of a SAFE-Hair hairstyle:
+    ``{source, profile_image, extra_params, options, version}`` (+ ``beard_free`` like
     ``garment_hsig``): the sha256 of the current profile picture, the ``extra_params`` of the intended
     ``hair_strands_image`` backend, the alias params of the hairstyle's options
     (``garment_hair.safehair_alias_params``) and ``SAFEHAIR_VERSION``."""
     from app.core import base_body, garment_beard, garment_hair
     from app.core.model_refs import current_profile_image
     profile = _profile_of(character_name, profile)
-    return _md5({"source": "image",
-                 "profile_image": base_body.file_sha256(current_profile_image(character_name, profile=profile)),
-                 "extra_params": strands_image_backend_params(character_name),
-                 "options": garment_hair.safehair_alias_params(item), "version": SAFEHAIR_VERSION,
-                 **garment_beard.hsig_inputs(character_name, profile=profile)})
+    return {"source": "image",
+            "profile_image": base_body.file_sha256(current_profile_image(character_name, profile=profile)),
+            "extra_params": strands_image_backend_params(character_name),
+            "options": garment_hair.safehair_alias_params(item), "version": SAFEHAIR_VERSION,
+            **garment_beard.hsig_inputs(character_name, profile=profile)}
 
 
 def garment_ssig(character_name: str, item_id: str, *,
                  profile: Optional[Dict[str, Any]] = None) -> str:
-    """md5[:12] over ``{prompt, extra_params, version}``: the hairstyle's text (``haar_prompt``), the
+    """The strand job of the hairstyle (``_hair_job``: made now, or stored with other backend settings):
+    md5[:12] over ``{prompt, extra_params, version}``: the hairstyle's text (``haar_prompt``), the
     ``extra_params`` of the intended ``hair_strands`` backend (``strands_backend_params``) and ``HAAR_VERSION``.
     Names the HAAR job folder (``haar_dir``). Neither the base nor the colour is in it: changing them re-fits the
-    stored seeds, never asks HAAR again. A SAFE-Hair hairstyle (``garment_hair.SAFEHAIR_MODE``): ``_safehair_ssig``
+    stored seeds, never asks HAAR again. A SAFE-Hair hairstyle (``garment_hair.SAFEHAIR_MODE``): ``_safehair_payload``
     instead — its picture and options, never its text."""
     from app.core import garment_hair
     from app.models.inventory import get_item
     item = get_item(str(item_id or ""))
+    method = SAFEHAIR if garment_hair.hairstyle_mode(item) == garment_hair.SAFEHAIR_MODE else HAAR
+    return _hair_job(character_name, item_id, method, _ssig_payload(character_name, item_id, item, profile))
+
+
+def _ssig_payload(character_name: str, item_id: str, item: Optional[Dict[str, Any]],
+                  profile: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    from app.core import garment_hair
     if garment_hair.hairstyle_mode(item) == garment_hair.SAFEHAIR_MODE:
-        return _safehair_ssig(character_name, item, profile)
-    payload = {"prompt": haar_prompt(item_id), "extra_params": strands_backend_params(character_name),
-               "version": HAAR_VERSION}
-    return _md5(payload)
+        return _safehair_payload(character_name, item, profile)
+    return {"prompt": haar_prompt(item_id), "extra_params": strands_backend_params(character_name),
+            "version": HAAR_VERSION}
 
 
 def haar_dir(character_name: str, item_id: str, ssig: str) -> Path:
@@ -662,8 +781,11 @@ def haar_seed_dir(folder: Path, seed: int) -> Path:
 def haar_seeds(character_name: str, item_id: str, ssig: str) -> List[int]:
     """Every seed stored in the HAAR folder of ``ssig`` (a ``s{seed}/`` folder holding a strand file and a head
     file — a ``_strands.npz`` of an image job comes without a head, ``strand_file``), ascending. A seed folder is renamed into place whole, so a listed seed is complete."""
+    return _seeds_in(haar_dir(character_name, item_id, ssig))
+
+
+def _seeds_in(folder: Path) -> List[int]:
     from app.core import strand_file
-    folder = haar_dir(character_name, item_id, ssig)
     if not folder.is_dir():
         return []
     out: List[int] = []
@@ -793,7 +915,8 @@ def garment_fsig(character_name: str, item_id: str, *,
     if profile is not None and psig is None:
         return _garment_fsig(character_name, item_id, profile=profile, state=state, method=method, swing=swing)
     from app.core import body_shape
-    return read_scope.memo("garment_fsig", (character_name, item_id, psig, state, method, swing, body_shape.view_key()),
+    return read_scope.memo("garment_fsig", (character_name, item_id, psig, state, method, swing, body_shape.view_key(),
+                                            _NEW_HAIR_JOB.get()),
                            lambda: _garment_fsig(character_name, item_id, profile=profile, state=state,
                                                  method=method, swing=swing))
 
