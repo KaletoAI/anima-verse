@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using AnimaNative.Figures;
 using AnimaNative.Scatter;
 using AnimaNative.Scene;
@@ -123,7 +124,10 @@ public sealed partial class WorldBuilder
         var measured = slot.PropBoxes = MeasurePropBoxes(slot);
         slot.NavFootprints = MeasureNavFootprints(slot, scene, measured);
         st.DeriveAll(roomId => RoomPropBoxes(measured, roomId), slot.Places);
+        // Taken before the request: an outline that ends in between must still be followed by one that bakes.
+        var waiting = slot.NavFootprints.Where(f => f.Pending).Select(f => f.Outline).Distinct().ToList();
         RequestNavBake(slot);
+        if (waiting.Count > 0) _ = BakeWhenOutlinedAsync(slot, waiting);
     }
 
     /// <summary>
@@ -148,14 +152,17 @@ public sealed partial class WorldBuilder
         return boxes;
     }
 
+    /// <summary>The furniture outlines of this world, one per model (<see cref="Nav.PropOutlines"/>).</summary>
+    internal Nav.PropOutlines Outlines { get; init; } = new();
+
     /// <summary>
     /// Fix plan step 1: the <see cref="PropFootprint"/> of every placement the navigation looks at
-    /// (<see cref="NavSource.IsObstacleSpec"/>), from the mesh triangles in world metres (<c>Mesh.GetFaces</c>), the band
-    /// <c>storey floor + climb … storey floor + agent height</c> (<see cref="NavSource.StoreyFloorY"/>), in the frame of
-    /// the placement's yaw node (its x axis after the prop's and the location's yaw). Each result is kept per node instance
-    /// and reused while the node's world transform and the band stay the same.
+    /// (<see cref="NavSource.IsObstacleSpec"/>), for the band <c>storey floor + climb … storey floor + agent height</c>
+    /// (<see cref="NavSource.StoreyFloorY"/>), in the frame of the placement's yaw node (its x axis after the prop's and the
+    /// location's yaw). The outline itself is the model's (<see cref="Outlines"/>): equal placements share one, a large model
+    /// is rastered on a worker, and until then the entry is <see cref="MeasuredFootprint.Pending"/>.
     /// </summary>
-    private static List<MeasuredFootprint> MeasureNavFootprints(LocationSlot slot, ScenePayload scene, IReadOnlyList<MeasuredPropBox> boxes)
+    private List<MeasuredFootprint> MeasureNavFootprints(LocationSlot slot, ScenePayload scene, IReadOnlyList<MeasuredPropBox> boxes)
     {
         var group = slot.Group;
         var p = Nav.NavBakeParams.Current;
@@ -165,46 +172,63 @@ public sealed partial class WorldBuilder
         {
             if (!Nav.NavSource.IsObstacleSpec(rec.Spec) || rec.Node is not { } node || !GodotObject.IsInstanceValid(node)) continue;
             var xf = group.Transform * ChainTo(node.GetParent(), group) * node.Transform;
+            var basis = (node.GetNodeOrNull<Node3D>("Yaw") is { } yaw ? xf * yaw.Transform : xf).Basis;
+            var axis = new P2(basis.X.X, basis.X.Z);
+            // The placement's own frame: the world basis with the yaw turned back, the origin at the node.
+            var (e1, e2) = Nav.PropFootprint.Axes(axis);
+            var back = new Basis(new Vector3((float)e1.X, 0, (float)e2.X), Vector3.Up, new Vector3((float)e1.Z, 0, (float)e2.Z));
+            var parts = new List<Nav.FacePart>();
+            CollectFaces(slot, node, new Transform3D(back * xf.Basis, Vector3.Zero), parts, seen);
+            if (parts.Count == 0) continue;   // no mesh: no outline (as the box measure skips it)
+
             double floor = Nav.NavSource.StoreyFloorY(scene, slot.Stands.Frame, rec.Spec.Level);
             double low = floor + p.AgentMaxClimb, high = floor + p.AgentHeight;
-            ulong id = node.GetInstanceId();
-            seen.Add(id);
-            Nav.PropFootprint.Result? fp;
-            if (slot.FootprintCache.TryGetValue(id, out var hit) && hit.Xf == xf && hit.Low == low && hit.High == high) fp = hit.Footprint;
-            else
-            {
-                var tris = new List<Overview.Vec3>();
-                CollectFaces(node, xf, tris);
-                if (tris.Count == 0) continue;   // no mesh: no outline (as the box measure skips it)
-                var basis = (node.GetNodeOrNull<Node3D>("Yaw") is { } yaw ? xf * yaw.Transform : xf).Basis;
-                fp = Nav.PropFootprint.Of(tris, new P2(basis.X.X, basis.X.Z), low, high);
-                slot.FootprintCache[id] = (xf, low, high, fp);
-            }
+            var origin = new Overview.Vec3(xf.Origin.X, xf.Origin.Y, xf.Origin.Z);
+            var outline = Outlines.Of(parts, low - origin.Y, high - origin.Y);
             var box = boxes.FirstOrDefault(b => ReferenceEquals(b.Spec, rec.Spec));
             double aabb = box is null ? 0 : (box.Max.X - box.Min.X) * (box.Max.Z - box.Min.Z);
-            result.Add(new MeasuredFootprint(rec.Spec, fp, aabb));
+            result.Add(new MeasuredFootprint(rec.Spec, outline, axis, origin, low, high, aabb));
         }
-        foreach (var stale in slot.FootprintCache.Keys.Where(k => !seen.Contains(k)).ToList()) slot.FootprintCache.Remove(stale);
+        foreach (var stale in slot.OwnFaces.Keys.Where(k => !seen.Contains(k)).ToList()) slot.OwnFaces.Remove(stale);
         return result;
     }
 
-    /// <summary>Every mesh triangle under <paramref name="node"/> in the frame <paramref name="xf"/> maps into (its own transform included).</summary>
-    private static void CollectFaces(Node node, Transform3D xf, List<Overview.Vec3> tris)
+    /// <summary>
+    /// Every mesh under <paramref name="node"/> with its way into the frame <paramref name="xf"/> maps into (the node's own
+    /// transform included). The triangles come with the GLB template (<see cref="ModelCache.FacesOf"/>); only a mesh without
+    /// one — a stand-in box, a moving part split off its model — is read from the engine, once while it stands.
+    /// </summary>
+    private void CollectFaces(LocationSlot slot, Node node, Transform3D xf, List<Nav.FacePart> parts, HashSet<ulong> seen)
     {
-        var faces = node switch
+        var mesh = node switch
         {
-            MeshInstance3D mi when mi.Mesh is not null => mi.Mesh.GetFaces(),
-            ImporterMeshInstance3D imi when imi.Mesh is not null => imi.Mesh.GetMesh()?.GetFaces(),
+            MeshInstance3D mi => mi.Mesh,
+            ImporterMeshInstance3D imi => imi.Mesh?.GetMesh(),
             _ => null,
         };
-        if (faces is not null)
-            foreach (var f in faces)
+        if (mesh is not null)
+        {
+            var faces = _models.FacesOf(mesh);
+            if (faces is null)
             {
-                var w = xf * f;
-                tris.Add(new Overview.Vec3(w.X, w.Y, w.Z));
+                ulong id = mesh.GetInstanceId();
+                seen.Add(id);
+                if (!slot.OwnFaces.TryGetValue(id, out faces))
+                {
+                    var read = mesh.GetFaces();
+                    slot.OwnFaces[id] = faces = new Nav.MeshFaces(MemoryMarshal.Cast<Vector3, float>(read).ToArray(),
+                                                                  Enumerable.Range(0, read.Length).ToArray());
+                }
             }
+            if (faces.Triangles > 0)
+            {
+                Basis b = xf.Basis;
+                parts.Add(new Nav.FacePart(faces, new Mat3(b.X.X, b.Y.X, b.Z.X, b.X.Y, b.Y.Y, b.Z.Y, b.X.Z, b.Y.Z, b.Z.Z),
+                                           new Overview.Vec3(xf.Origin.X, xf.Origin.Y, xf.Origin.Z)));
+            }
+        }
         foreach (var child in node.GetChildren())
-            if (child is Node3D c) CollectFaces(c, xf * c.Transform, tris);
+            if (child is Node3D c) CollectFaces(slot, c, xf * c.Transform, parts, seen);
     }
 
     /// <summary><c>roomProps</c>: the measured boxes of the room's props.</summary>
@@ -215,5 +239,28 @@ public sealed partial class WorldBuilder
 /// <summary>One placed prop's measured world box (<see cref="WorldBuilder.DeriveStands"/>).</summary>
 internal sealed record MeasuredPropBox(SceneModelSpec Spec, Overview.Vec3 Min, Overview.Vec3 Max);
 
-/// <summary>One furniture placement's navigation outline (null: nothing in the walking band) and its old AABB area (log).</summary>
-internal sealed record MeasuredFootprint(SceneModelSpec Spec, Nav.PropFootprint.Result? Footprint, double AabbArea);
+/// <summary>
+/// One furniture placement for the navigation: its model's outline and where it stands, plus its old AABB area (log).
+/// </summary>
+internal sealed class MeasuredFootprint
+{
+    private readonly P2 _axis;
+    private readonly Overview.Vec3 _origin;
+    private readonly double _low, _high;
+    private Nav.PropFootprint.Result? _placed;
+
+    public MeasuredFootprint(SceneModelSpec spec, Nav.PropOutlines.Outline outline, P2 axis, Overview.Vec3 origin, double low, double high, double aabbArea)
+    {
+        (Spec, Outline, AabbArea) = (spec, outline, aabbArea);
+        (_axis, _origin, _low, _high) = (axis, origin, low, high);
+    }
+
+    public SceneModelSpec Spec { get; }
+    public Nav.PropOutlines.Outline Outline { get; }
+    public double AabbArea { get; }
+    /// <summary>The outline is still being computed.</summary>
+    public bool Pending => !Outline.Ready;
+    /// <summary>The outline in the world (null: nothing in the walking band, or still pending).</summary>
+    public Nav.PropFootprint.Result? Footprint
+        => _placed ??= Outline.Value is { } own ? Nav.PropFootprint.Placed(own, _axis, _origin, _low, _high) : null;
+}

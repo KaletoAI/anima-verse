@@ -73,7 +73,7 @@ public static class SceneModels
                                                  Node3D parent, double lift, ModelStats stats, RecipeMaterials? phMaterials, Func<bool>? alive = null)
     {
         var url = ModelVariants.PickModelVariant(spec, tier);
-        ModelCache.Template? template = url.Length > 0 ? await cache.GetAsync(url) : null;
+        ModelCache.Template? template = url.Length > 0 ? await cache.GetAsync(url, faces: Nav.NavSource.IsObstacleSpec(spec)) : null;
         // Task 44: fetch may finish after a residency step was invalidated or its world was freed.
         if (alive is not null && !alive()) throw new OperationCanceledException("Residency placement invalidated");
         if (template is null)

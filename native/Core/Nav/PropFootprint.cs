@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using AnimaNative.Overview;
 using AnimaNative.Scatter;
 
@@ -53,37 +54,84 @@ public static class PropFootprint
     /// </summary>
     public static Result? Of(IReadOnlyList<Vec3> tris, P2 axis, double bandLow, double bandHigh, double cell = CellM)
     {
+        var (e1, e2) = Axes(axis);
+        var v = new Vec3[tris.Count - tris.Count % 3];
+        var index = new int[v.Length];
+        for (int i = 0; i < v.Length; i++)
+        {
+            var t = tris[i];
+            v[i] = new Vec3(t.X * e1.X + t.Z * e1.Z, t.Y, t.X * e2.X + t.Z * e2.Z);
+            index[i] = i;
+        }
+        return Raster(v, index, bandLow, bandHigh, cell) is { } own ? Placed(own, axis, default, bandLow, bandHigh) : null;
+    }
+
+    /// <summary>
+    /// The footprint of a model in its OWN frame (x along the prop's axis, y up, the origin at the placement's), for the band
+    /// in that frame; <see cref="Placed"/> moves it into the world. Pure arithmetic, made for a worker thread.
+    /// </summary>
+    public static Result? InOwnFrame(IReadOnlyList<FacePart> parts, double bandLow, double bandHigh, double cell = CellM)
+    {
+        int vertices = 0, corners = 0;
+        foreach (var p in parts) { vertices += p.Faces.Xyz.Length / 3; corners += 3 * p.Faces.Triangles; }
+        var v = new Vec3[vertices];
+        var index = new int[corners];
+        int vi = 0, ii = 0;
+        foreach (var p in parts)
+        {
+            int first = vi;
+            var xyz = p.Faces.Xyz;
+            for (int i = 0; i + 2 < xyz.Length; i += 3) v[vi++] = p.Map(new Vec3(xyz[i], xyz[i + 1], xyz[i + 2]));
+            for (int i = 0; i < 3 * p.Faces.Triangles; i++) index[ii++] = first + p.Faces.Indices[i];
+        }
+        return Raster(v, index, bandLow, bandHigh, cell);
+    }
+
+    /// <summary>
+    /// A footprint in its own frame, placed: its x axis along <paramref name="axis"/> (world xz), its origin at
+    /// <paramref name="origin"/>. The heights stay inside the placement's band <paramref name="bandLow"/> …
+    /// <paramref name="bandHigh"/> (world) — the shared outline may have been cut up to a millimetre beside it.
+    /// </summary>
+    public static Result Placed(Result own, P2 axis, Vec3 origin, double bandLow, double bandHigh)
+    {
+        var (e1, e2) = Axes(axis);
+        var outlines = own.Outlines.Select(ring => ring.Select(q =>
+            new P2(origin.X + q.X * e1.X + q.Z * e2.X, origin.Z + q.X * e1.Z + q.Z * e2.Z)).ToArray()).ToList();
+        return new Result(Math.Clamp(own.BottomY + origin.Y, bandLow, bandHigh), Math.Clamp(own.TopY + origin.Y, bandLow, bandHigh), outlines);
+    }
+
+    /// <summary>The two horizontal unit axes of the prop frame in world xz.</summary>
+    public static (P2 E1, P2 E2) Axes(P2 axis)
+    {
         double al = Math.Sqrt(axis.X * axis.X + axis.Z * axis.Z);
         var e1 = al > 1e-12 && double.IsFinite(al) ? new P2(axis.X / al, axis.Z / al) : new P2(1, 0);
-        var e2 = new P2(-e1.Z, e1.X);
+        return (e1, new P2(-e1.Z, e1.X));
+    }
 
-        var polys = new List<(double A, double B)[]>();
+    /// <summary>
+    /// Steps 1–4 on triangles in the prop frame (x = a, z = b). Two passes over the triangles with the same few buffers — the
+    /// bounds, then the cells — so a large model leaves no garbage per triangle.
+    /// </summary>
+    private static Result? Raster(Vec3[] v, int[] index, double bandLow, double bandHigh, double cell)
+    {
+        Span<Vec3> tri = stackalloc Vec3[3];
+        Span<Vec3> cut = stackalloc Vec3[8];
+        Span<Vec3> poly = stackalloc Vec3[8];
         double bottom = double.PositiveInfinity, top = double.NegativeInfinity;
         double a0 = double.PositiveInfinity, b0 = double.PositiveInfinity, a1 = double.NegativeInfinity, b1 = double.NegativeInfinity;
-        for (int t = 0; t + 2 < tris.Count; t += 3)
+        for (int t = 0; t + 2 < index.Length; t += 3)
         {
-            var v0 = tris[t];
-            var v1 = tris[t + 1];
-            var v2 = tris[t + 2];
-            double lo = Math.Min(v0.Y, Math.Min(v1.Y, v2.Y)), hi = Math.Max(v0.Y, Math.Max(v1.Y, v2.Y));
-            if (!(hi > bandLow) || !(lo < bandHigh)) continue;   // the same test as NavSource's Blocks
-            var clipped = Clip(Clip(new List<Vec3> { v0, v1, v2 }, bandLow, true), bandHigh, false);
-            if (clipped.Count < 2) continue;
-            var proj = new (double A, double B)[clipped.Count];
-            for (int i = 0; i < clipped.Count; i++)
+            int n = InBand(t, tri, cut, poly);
+            for (int i = 0; i < n; i++)
             {
-                var v = clipped[i];
-                if (!double.IsFinite(v.X) || !double.IsFinite(v.Y) || !double.IsFinite(v.Z)) { proj = Array.Empty<(double, double)>(); break; }
-                double a = v.X * e1.X + v.Z * e1.Z, b = v.X * e2.X + v.Z * e2.Z;
-                proj[i] = (a, b);
-                bottom = Math.Min(bottom, v.Y);
-                top = Math.Max(top, v.Y);
-                a0 = Math.Min(a0, a); a1 = Math.Max(a1, a);
-                b0 = Math.Min(b0, b); b1 = Math.Max(b1, b);
+                var q = poly[i];
+                bottom = Math.Min(bottom, q.Y);
+                top = Math.Max(top, q.Y);
+                a0 = Math.Min(a0, q.X); a1 = Math.Max(a1, q.X);
+                b0 = Math.Min(b0, q.Z); b1 = Math.Max(b1, q.Z);
             }
-            if (proj.Length > 0) polys.Add(proj);
         }
-        if (polys.Count == 0) return null;
+        if (!(bottom <= top)) return null;
 
         double c = cell > 0 && double.IsFinite(cell) ? cell : CellM;
         double spanA = a1 - a0, spanB = b1 - b0;
@@ -94,13 +142,17 @@ public static class PropFootprint
         int Ib(double b) => Math.Clamp((int)Math.Floor((b - b0) / c), 0, nb - 1);
         var marked = new bool[na, nb];
 
-        foreach (var poly in polys)
+        for (int t = 0; t + 2 < index.Length; t += 3)
         {
+            int count = InBand(t, tri, cut, poly);
+            if (count == 0) continue;
             // the edges, sampled at most half a cell apart
-            for (int i = 0; i < poly.Length; i++)
+            double pa0 = double.PositiveInfinity, pa1 = double.NegativeInfinity, pb0 = double.PositiveInfinity, pb1 = double.NegativeInfinity;
+            for (int i = 0; i < count; i++)
             {
-                var (pa, pb) = poly[i];
-                var (qa, qb) = poly[(i + 1) % poly.Length];
+                double pa = poly[i].X, pb = poly[i].Z, qa = poly[(i + 1) % count].X, qb = poly[(i + 1) % count].Z;
+                pa0 = Math.Min(pa0, pa); pa1 = Math.Max(pa1, pa);
+                pb0 = Math.Min(pb0, pb); pb1 = Math.Max(pb1, pb);
                 double len = Math.Sqrt((qa - pa) * (qa - pa) + (qb - pb) * (qb - pb));
                 int n = Math.Max(1, (int)Math.Ceiling(len / (c / 2)));
                 for (int k = 0; k <= n; k++)
@@ -110,16 +162,10 @@ public static class PropFootprint
                 }
             }
             // the projected area: every cell whose centre lies inside
-            if (poly.Length < 3) continue;
-            double pa0 = double.PositiveInfinity, pa1 = double.NegativeInfinity, pb0 = double.PositiveInfinity, pb1 = double.NegativeInfinity;
-            foreach (var (pa, pb) in poly)
-            {
-                pa0 = Math.Min(pa0, pa); pa1 = Math.Max(pa1, pa);
-                pb0 = Math.Min(pb0, pb); pb1 = Math.Max(pb1, pb);
-            }
+            if (count < 3) continue;
             for (int i = Ia(pa0); i <= Ia(pa1); i++)
                 for (int j = Ib(pb0); j <= Ib(pb1); j++)
-                    if (!marked[i, j] && Inside(poly, a0 + (i + 0.5) * c, b0 + (j + 0.5) * c)) marked[i, j] = true;
+                    if (!marked[i, j] && Inside(poly[..count], a0 + (i + 0.5) * c, b0 + (j + 0.5) * c)) marked[i, j] = true;
         }
 
         // filled = marked, or between marked cells in its row AND in its column
@@ -169,41 +215,55 @@ public static class PropFootprint
             double za = b0 + j0 * c, zb = Math.Min(b0 + (j1 + 1) * c, b1);
             if (xb - xa < 1e-9) xb = xa + Math.Min(c, 1e-3);
             if (zb - za < 1e-9) zb = za + Math.Min(c, 1e-3);
-            P2 W(double a, double b) => new(a * e1.X + b * e2.X, a * e1.Z + b * e2.Z);
-            var ring = new[] { W(xa, za), W(xb, za), W(xb, zb), W(xa, zb) };
-            if (Shoelace(ring) < 0) Array.Reverse(ring);
-            return ring;
+            return new[] { new P2(xa, za), new P2(xb, za), new P2(xb, zb), new P2(xa, zb) };   // counter-clockwise
+        }
+
+        // The part of triangle t inside the band, in `into`; 0 when it does not reach into it (or is no real triangle).
+        int InBand(int t, Span<Vec3> corner, Span<Vec3> half, Span<Vec3> into)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                corner[i] = v[index[t + i]];
+                if (!double.IsFinite(corner[i].X) || !double.IsFinite(corner[i].Y) || !double.IsFinite(corner[i].Z)) return 0;
+            }
+            double lo = Math.Min(corner[0].Y, Math.Min(corner[1].Y, corner[2].Y)), hi = Math.Max(corner[0].Y, Math.Max(corner[1].Y, corner[2].Y));
+            if (!(hi > bandLow) || !(lo < bandHigh)) return 0;   // the same test as NavSource's Blocks
+            int n = Clip(corner, bandLow, true, half);
+            n = Clip(half[..n], bandHigh, false, into);
+            return n < 2 ? 0 : n;
         }
     }
 
-    /// <summary>Sutherland–Hodgman against one horizontal plane: keeps y ≥ <paramref name="y"/> (keepAbove) or y ≤ it.</summary>
-    private static List<Vec3> Clip(List<Vec3> poly, double y, bool keepAbove)
+    /// <summary>
+    /// Sutherland–Hodgman against one horizontal plane: keeps y ≥ <paramref name="y"/> (keepAbove) or y ≤ it. Writes the kept
+    /// polygon to <paramref name="res"/> (room for one more vertex than <paramref name="poly"/>) and returns its size.
+    /// </summary>
+    private static int Clip(ReadOnlySpan<Vec3> poly, double y, bool keepAbove, Span<Vec3> res)
     {
-        var res = new List<Vec3>(poly.Count + 2);
-        for (int i = 0; i < poly.Count; i++)
+        int count = 0;
+        for (int i = 0; i < poly.Length; i++)
         {
             var p = poly[i];
-            var q = poly[(i + 1) % poly.Count];
+            var q = poly[(i + 1) % poly.Length];
             bool pin = keepAbove ? p.Y >= y : p.Y <= y;
             bool qin = keepAbove ? q.Y >= y : q.Y <= y;
-            if (pin) res.Add(p);
+            if (pin) res[count++] = p;
             if (pin != qin)
             {
                 double f = (y - p.Y) / (q.Y - p.Y);
-                res.Add(new Vec3(p.X + (q.X - p.X) * f, y, p.Z + (q.Z - p.Z) * f));
+                res[count++] = new Vec3(p.X + (q.X - p.X) * f, y, p.Z + (q.Z - p.Z) * f);
             }
         }
-        return res;
+        return count;
     }
 
-    /// <summary>Even–odd point-in-polygon (a degenerate, edge-on projection contains no point).</summary>
-    private static bool Inside((double A, double B)[] poly, double a, double b)
+    /// <summary>Even–odd point-in-polygon in (x, z) (a degenerate, edge-on projection contains no point).</summary>
+    private static bool Inside(ReadOnlySpan<Vec3> poly, double a, double b)
     {
         bool inside = false;
         for (int i = 0, k = poly.Length - 1; i < poly.Length; k = i++)
         {
-            var (ia, ib) = poly[i];
-            var (ka, kb) = poly[k];
+            double ia = poly[i].X, ib = poly[i].Z, ka = poly[k].X, kb = poly[k].Z;
             if ((ib > b) != (kb > b) && a < (ka - ia) * (b - ib) / (kb - ib) + ia) inside = !inside;
         }
         return inside;

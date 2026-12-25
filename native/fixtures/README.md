@@ -2089,6 +2089,13 @@ The source fingerprint is the cache key (16 entries, memory only); every bake lo
   (cache hit) → the pending map is armed with the lock (T0 off: a real change, so it waits for its next `MapChanged`) and
   swapped once ready: T0 of the NEW map off, T1 on, P1 ends ≥ 0.5 m before (103, 0, −1) (as N7). `SetLocks(None)` → T0 on,
   P1 8.262258 again.
+- **N17** (furniture outlines once per model, `NavCheck.ModelOutlinesAsync`) the armchair's box is replaced by a real GLB
+  (`broadleaf_low.glb` at 0.9 m), two more stand at x − 1.5 (yaw 90°) and z + 4.5 (yaw 37°): the same model, scale and
+  band → ONE job for the worker, which the check holds back. The meshes' triangles came with the template, so only the two
+  boxes left (bed, rug) were read from the engine. While the job is held nothing is baked and the old map stands; released, a
+  new map comes. Each placed outline covers what `PropFootprint.Of` gives for the engine's own world triangles
+  (`Mesh.GetFaces`), both ways to one raster cell (0.05), heights to 2 mm (the shared band's tolerance is 1 mm). The box
+  put back → the first fingerprint again (cache hit), `ActiveMaps` as before.
 - **N11** the way down is queued first (`SetOpen(false)`, a stream view without the avatar at (400, 0): 300 m from the
   location, beyond the 180 m near hysteresis and within 560 m → far; no pin holds it), then — still near in that frame —
   the armchair moves +0.25 m and `DeriveStands` starts a bake (cache miss). The driver's down step unmounts the detail
@@ -2202,8 +2209,8 @@ old state until the next sync); `LockState.None` → both green; `NavOverlayVisi
 
 **`--check nav`, footprint and funnel part F1–F6 (fix plan "Kollision im nativen Client", `Check/NavFootprintCheck.cs`,
 `Core/Nav/PropFootprint.cs`, `tests/PropFootprintTests.cs`).** Furniture used to enter the navmesh as the WORLD AABB of the
-whole model (`ModelPlacement.Measure`), and a threshold was one rectangle W − 2r wide without a funnel. Now each placement's
-triangles (`Mesh.GetFaces`) are clipped to the band storey floor + 0.25 … + 1.8 and rastered in the prop's OWN horizontal
+whole model (`ModelPlacement.Measure`), and a threshold was one rectangle W − 2r wide without a funnel. Now each model's
+triangles (`MeshFaces`, read with the GLB; one outline per model, scale and band, `Core/Nav/PropOutlines.cs`, then placed) are clipped to the band storey floor + 0.25 … + 1.8 and rastered in the prop's OWN horizontal
 frame (the x axis of its `Yaw` node in world, i.e. after prop and location yaw) on a 0.05 m grid that starts at the band
 geometry's own minimum; a cell is filled when marked (an edge point or an inside projection) or between marked cells in
 its row AND its column; equal runs of neighbouring rows merge into rectangles, the last row / column ends at the geometry's

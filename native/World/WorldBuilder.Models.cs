@@ -109,7 +109,7 @@ public sealed partial class WorldBuilder
             if (url == rec.Url) { rec.WantUrl = url; return; }
             if (rec.WantUrl == url) return;
             rec.WantUrl = url;
-            var template = await _models.GetAsync(url);
+            var template = await _models.GetAsync(url, faces: Nav.NavSource.IsObstacleSpec(rec.Spec));
             if (rec.WantUrl != url || slot.Generation != generation || !IsMounted(slot)) return;
             rec.WantUrl = null;
             if (template is null) return;   // keep what stands

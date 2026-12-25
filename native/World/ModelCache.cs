@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using AnimaNative.Api;
 using AnimaNative.Gltf;
+using AnimaNative.Nav;
 using Godot;
 
 namespace AnimaNative.World;
@@ -39,11 +40,20 @@ public sealed class ModelCache
     /// scene generation, material neutralisation and cache accounting resume on the main thread.</summary>
     /// <param name="share">Paket 5: a backdrop building — its materials (textures included) are shared by content with
     /// every other building's, see <see cref="GlbShare"/>.</param>
-    public Task<Template?> GetAsync(string url, bool share = false)
+    /// <param name="faces">A piece of furniture the navigation goes round: its triangles are kept (<see cref="FacesOf"/>),
+    /// read by the worker that parses the GLB.</param>
+    public Task<Template?> GetAsync(string url, bool share = false, bool faces = false)
     {
+        if (faces) _wantFaces.Add(url);
         if (!_loads.TryGetValue(url, out var task)) _loads[url] = task = Load(url, share);
         return task;
     }
+
+    private readonly HashSet<string> _wantFaces = new();
+    private readonly Dictionary<ulong, MeshFaces> _faces = new();
+
+    /// <summary>The triangles of a template's mesh, shared by every placement of it; null when they were not read with it.</summary>
+    public MeshFaces? FacesOf(Mesh mesh) => _faces.GetValueOrDefault(mesh.GetInstanceId());
 
     private readonly ConcurrentDictionary<string, Material> _shared = new();
     /// <summary>How many distinct materials the shared models wear.</summary>
@@ -72,12 +82,16 @@ public sealed class ModelCache
             if (generation != _generation) return null;
             bool compressed = GlbMeshoptDecoder.IsCompressed(bytes);
             string[]? keys = null;
+            MeshFaces?[]? faces = null;
+            bool wantFaces = _wantFaces.Contains(url);
             var (doc, state, counts) = await Task.Run(() =>
             {
                 using var parse = (_source as AnimaApi)?.Measurements.Time("scene GLB", "parse");
                 var plain = GlbLoader.Prepare(bytes);
                 if (share) (plain, keys) = GlbShare.Strip(plain, _shared.ContainsKey);
-                return GlbLoader.Parse(plain, url);
+                var parsed = GlbLoader.Parse(plain, url);
+                if (wantFaces) faces = GlbLoader.Faces(parsed.State);
+                return parsed;
             });
             // Task 44: world disposal invalidates late imports before a detached template node is generated.
             if (generation != _generation) { doc.Dispose(); state.Dispose(); return null; }
@@ -87,6 +101,12 @@ public sealed class ModelCache
                 root = GlbLoader.Generate(doc, state, url);
             Neutralized += NeutralizeMaterials(root);
             if (keys is not null) ShareMaterials(root, state, keys);
+            if (faces is not null)
+            {
+                var meshes = state.GetMeshes();
+                for (int i = 0; i < faces.Length && i < meshes.Count; i++)
+                    if (faces[i] is { } f && meshes[i].Mesh?.GetMesh() is { } mesh) _faces[mesh.GetInstanceId()] = f;
+            }
             Loaded++;
             Bytes += bytes.Length;
             return new Template(root, counts, compressed, bytes.Length, url);
@@ -153,6 +173,8 @@ public sealed class ModelCache
             if (task.IsCompletedSuccessfully && task.Result is { } t && GodotObject.IsInstanceValid(t.Root))
                 t.Root.Free();
         _loads.Clear();
+        _wantFaces.Clear();
+        _faces.Clear();
         _shared.Clear();
     }
 }

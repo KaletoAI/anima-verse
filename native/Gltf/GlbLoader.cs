@@ -1,4 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using AnimaNative.Nav;
 using Godot;
 
 namespace AnimaNative.Gltf;
@@ -108,6 +112,42 @@ public static class GlbLoader
             if (gm.Mesh is { } mesh && (gm.OriginalName == "body_under" || mesh.ResourceName == "body_under"))
                 return mesh.GetMesh();
         return null;
+    }
+
+    /// <summary>
+    /// The triangles of every mesh of the parsed state, in the order of <c>GetMeshes()</c> (null = none): CPU data, so a
+    /// worker reads them — <c>Mesh.GetFaces</c> on the finished mesh would fetch them back from the GPU on the main thread.
+    /// </summary>
+    public static MeshFaces?[] Faces(GltfState state)
+    {
+        var meshes = state.GetMeshes();
+        var result = new MeshFaces?[meshes.Count];
+        for (int m = 0; m < meshes.Count; m++)
+        {
+            if (meshes[m].Mesh is not { } mesh) continue;
+            var xyz = new List<float>();
+            var index = new List<int>();
+            for (int s = 0; s < mesh.GetSurfaceCount(); s++)
+            {
+                var type = mesh.GetSurfacePrimitiveType(s);
+                if (type is not (Mesh.PrimitiveType.Triangles or Mesh.PrimitiveType.TriangleStrip)) continue;
+                var arrays = mesh.GetSurfaceArrays(s);
+                var verts = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                var idx = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+                if (idx.Length == 0) idx = Enumerable.Range(0, verts.Length).ToArray();
+                int first = xyz.Count / 3;
+                xyz.AddRange(MemoryMarshal.Cast<Vector3, float>(verts));
+                int step = type == Mesh.PrimitiveType.Triangles ? 3 : 1;
+                for (int i = 0; i + 2 < idx.Length; i += step)
+                {
+                    index.Add(first + idx[i]);
+                    index.Add(first + idx[i + 1]);
+                    index.Add(first + idx[i + 2]);
+                }
+            }
+            if (index.Count > 0) result[m] = new MeshFaces(xyz.ToArray(), index.ToArray());
+        }
+        return result;
     }
 
     /// <summary>

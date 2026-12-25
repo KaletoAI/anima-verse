@@ -4,6 +4,7 @@
  "/assets/animation-clips/female/waiting.fbx?v=fixturefemale003": "repo:shared/models/clips/female/waiting.fbx",
  "/assets/animation-clips/waiting.fbx?v=fixturewaiting01": "repo:shared/models/clips/waiting.fbx",
  "/assets/animation-clips/reading.fbx?v=fixturereading01": "repo:shared/models/clips/reading.fbx",
+ "/assets/props/broadleaf/model.glb?tier=low": "repo:native/fixtures/assets/props/broadleaf_low.glb",
  "/assets/animation-rig": "repo:shared/models/rig/reference.fbx",
  "/assets/surface-textures/ground_grass.png": "../ground_grass.png",
  "/assets/surface-textures/dark_stone_2.jpg": "repo:shared/surface_textures/dark_stone_2_1785267141.jpg",

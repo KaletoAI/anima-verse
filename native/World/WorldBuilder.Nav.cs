@@ -278,12 +278,20 @@ public sealed partial class WorldBuilder
     /// Decision 5: bake the slot's navigation if its source changed. Not near or nothing walkable → released; the same
     /// fingerprint as the active (or pending) map → nothing; a bake running → it is marked stale when the source differs
     /// from its own; else a cache hit or a new bake, which ends as a pending map (<see cref="OnNavMapChanged"/>).
+    /// While a furniture outline is still being computed nothing is baked: the source is not known yet, and
+    /// <see cref="BakeWhenOutlinedAsync"/> asks again.
     /// </summary>
     internal void RequestNavBake(LocationSlot slot)
     {
         if (_residencyStopped || slot.Ring != Ring.Near || slot.Scene is not { } scene || Height is null)
         {
             ReleaseNav(slot);
+            return;
+        }
+        if (slot.NavFootprints.Any(f => f.Pending))
+        {
+            // A running bake is for an older source; the request that follows the outlines clears the mark if it is the same.
+            if (_navJobs.TryGetValue(slot, out var older)) older.Stale = true;
             return;
         }
         var p = NavBakeParams.Current;
@@ -316,6 +324,29 @@ public sealed partial class WorldBuilder
         var started = new NavJob { Generation = slot.Generation, Fingerprint = src.Fingerprint };
         _navJobs[slot] = started;
         _ = BakeAsync(slot, src, p, started, watch);
+    }
+
+    /// <summary>
+    /// Waits for the outlines (<paramref name="waiting"/>) the last <see cref="DeriveStands"/> left to a worker, then asks
+    /// for the bake — unless the slot was derived again, unmounted or freed meanwhile (the newer call waits for its own
+    /// outlines). An outline that failed is logged and leaves its placement without one.
+    /// </summary>
+    private async System.Threading.Tasks.Task BakeWhenOutlinedAsync(LocationSlot slot, IReadOnlyList<PropOutlines.Outline> waiting)
+    {
+        var footprints = slot.NavFootprints;
+        int generation = slot.Generation;
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            await System.Threading.Tasks.Task.WhenAll(waiting.Select(o => o.Done));
+        }
+        catch (Exception e)
+        {
+            _log($"[nav] outlines loc={slot.Loc.Id} failed: {e.Message}");
+        }
+        if (!ReferenceEquals(slot.NavFootprints, footprints) || slot.Generation != generation) return;
+        _log(FormattableString.Invariant($"[nav] outlines loc={slot.Loc.Id} props={footprints.Count} computed={waiting.Count} ms={watch.Elapsed.TotalMilliseconds:0.#}"));
+        RequestNavBake(slot);
     }
 
     private async System.Threading.Tasks.Task BakeAsync(LocationSlot slot, NavSourceData src, NavBakeParams p, NavJob job, Stopwatch watch)

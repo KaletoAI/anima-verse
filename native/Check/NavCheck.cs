@@ -46,6 +46,8 @@ namespace AnimaNative.Check;
 ///   N9  the swapped navigation: two measured furniture outlines (± 0.01; the rug has none), the Task 1 fingerprint, P1 8.262 again;
 ///   N10 an unchanged DeriveStands bakes nothing; the armchair moved 0.5 m → a new map, the old one freed;
 ///   N11 a bake in flight while the detail unmounts → no navigation, no subscription, active maps back to the start;
+///   N17 three equal pieces of furniture with a real GLB → one outline, computed on a worker from the triangles the parse
+///       worker read; the old map stands until it is there; each outline covers what the engine's own triangles give;
 ///   N12 a lock on r-b keeps NavFor in its frame, closes T0, survives a rebake (T0 of the new map off), unlock opens it;
 ///   N13 no MapChanged subscription before the first bake or once nothing is pending, the first map swapped on its
 ///       first MapChanged, StopResidency during a bake unsubscribes and leaves no map.
@@ -369,7 +371,12 @@ public static class NavCheck
         var source = new FixtureSource(dir, fixtures);
         var world = new Node3D { Name = "NavWorld" };
         host.AddChild(world);
-        var builder = new WorldBuilder(source, line => GD.Print("[check-nav] " + line), strict: true);
+        // N17: a large outline waits for the check's word before it goes to the worker.
+        var held = new List<Task<PropFootprint.Result?>>();
+        var builder = new WorldBuilder(source, line => GD.Print("[check-nav] " + line), strict: true)
+        {
+            Outlines = new PropOutlines(work => { var t = new Task<PropFootprint.Result?>(work); held.Add(t); return t; }),
+        };
         int mapsBefore = ActiveMaps();
         try
         {
@@ -485,6 +492,12 @@ public static class NavCheck
             await PhysicsFrames(host, 2);
             Eq("N15 active maps unchanged after ground swap round-trip", ActiveMaps(), mapsMid);
 
+            // ---- N17 real models: one outline per model, on a worker ----
+            var navModels = await ModelOutlinesAsync(host, builder, slot, navRestored, held);
+            Expect("N17 the stand-in box again → the original fingerprint", navModels.Fingerprint == src.Fingerprint, "");
+            await PhysicsFrames(host, 2);
+            Eq("N17 active maps unchanged", ActiveMaps(), mapsMid);
+
             // ---- N11 a bake in flight while the detail unmounts (the residency way down) ----
             // The way down is queued first (the driver steps in a continuation), then the armchair moves and a bake starts
             // while the slot is still near; the unmount runs before that bake's result arrives.
@@ -535,6 +548,98 @@ public static class NavCheck
             world.QueueFree();
         }
     }
+
+    /// <summary>
+    /// N17: the armchair's box becomes a real GLB (0.9 m high) and two more stand beside it, turned by 90° and 37°. Hand
+    /// derivation: native/fixtures/README.md, section "Nav world". Returns the navigation after the box is back.
+    /// </summary>
+    private static async Task<LocationNav> ModelOutlinesAsync(Node3D host, WorldBuilder builder, LocationSlot slot, LocationNav nav,
+                                                                List<Task<PropFootprint.Result?>> held)
+    {
+        const string url = "/assets/props/broadleaf/model.glb?tier=low";
+        var chair = Armchair(slot);
+        var box = chair.Node!;
+        var parent = (Node3D)box.GetParent();
+        var template = await builder.Models!.GetAsync(url, faces: true) ?? throw new InvalidOperationException("nav N17: no model");
+        parent.RemoveChild(box);
+        var stands = new[] { (Dx: 0f, Dz: 0f, Yaw: 0f), (Dx: -1.5f, Dz: 0f, Yaw: 90f), (Dx: 0f, Dz: 4.5f, Yaw: 37f) };
+        var recs = new List<PlacedModel>();
+        foreach (var (dx, dz, yaw) in stands)
+        {
+            var node = ModelPlacement.Place(ModelCache.Instance(template), chair.Spec);
+            node.Position += new Vector3(dx, 0, dz);
+            node.GetNode<Node3D>("Yaw").Transform = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(yaw)), Vector3.Zero);
+            parent.AddChild(node);
+            if (recs.Count == 0) chair.Node = node;
+            else slot.Placements.Add(new PlacedModel { Spec = chair.Spec, Parent = parent, Node = node });
+            recs.Add(recs.Count == 0 ? chair : slot.Placements[^1]);
+        }
+        builder.DeriveStands(slot);
+        Eq("N17 three equal models → one computation, on the worker", held.Count, 1);
+        var footprints = slot.NavFootprints.Where(f => ReferenceEquals(f.Spec, chair.Spec)).ToList();
+        Eq("N17 three placements measured", footprints.Count, 3);
+        Expect("N17 the triangles come from the parse worker, none read back from the engine",
+               slot.OwnFaces.Count == 2, $"{slot.OwnFaces.Count} own meshes (want the bed's and the rug's box)");
+        await PhysicsFrames(host, 5);
+        Expect("N17 no bake before the outline is there, the old map stands", !builder.NavBaking(slot) && builder.NavFor(slot) == nav, "");
+        held[0].Start(TaskScheduler.Default);
+        var nav2 = await AwaitNav(host, builder, slot, nav.Map, "N17 models");
+        Expect("N17 a new fingerprint", nav2.Fingerprint != nav.Fingerprint, "");
+
+        int cells = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            var node = recs[i].Node!;
+            var tris = new List<Vec3>();
+            EngineFaces(node, node.GlobalTransform, tris);
+            Expect($"N17 stand {i}: the engine gives the same number of triangles", tris.Count / 3 == template.Counts.Indices / 3,
+                   $"{tris.Count / 3} vs {template.Counts.Indices / 3}");
+            var x = node.GetNode<Node3D>("Yaw").GlobalTransform.Basis.X;
+            var want = PropFootprint.Of(tris, new P2(x.X, x.Z), 0.25, 1.8)!;
+            var got = footprints[i].Footprint!;
+            Expect($"N17 stand {i} heights", Math.Abs(got.BottomY - want.BottomY) <= 0.002 && Math.Abs(got.TopY - want.TopY) <= 0.002,
+                   $"{got.BottomY:0.####}…{got.TopY:0.####} vs {want.BottomY:0.####}…{want.TopY:0.####}");
+            for (double px = node.GlobalPosition.X - 1; px <= node.GlobalPosition.X + 1; px += 0.04)
+                for (double pz = node.GlobalPosition.Z - 1; pz <= node.GlobalPosition.Z + 1; pz += 0.04)
+                {
+                    var at = new P2(px, pz);
+                    bool inWant = Covers(want, at, 0), inGot = Covers(got, at, 0);
+                    if (inWant) cells++;
+                    Expect($"N17 stand {i} covers the same ground to one raster cell at ({px:0.##}, {pz:0.##})",
+                           (!inWant || Covers(got, at, PropFootprint.CellM)) && (!inGot || Covers(want, at, PropFootprint.CellM)), "");
+                }
+        }
+        Expect("N17 the comparison saw furniture", cells > 0, "");
+
+        slot.Placements.Remove(recs[1]);
+        slot.Placements.Remove(recs[2]);
+        foreach (var rec in recs) { parent.RemoveChild(rec.Node!); rec.Node!.QueueFree(); }
+        parent.AddChild(box);
+        chair.Node = box;
+        builder.DeriveStands(slot);
+        return await AwaitNav(host, builder, slot, nav2.Map, "N17 restore");
+    }
+
+    /// <summary>The mesh triangles under a node as the engine holds them, in the frame <paramref name="xf"/> maps into.</summary>
+    private static void EngineFaces(Node node, Transform3D xf, List<Vec3> tris)
+    {
+        if (node is MeshInstance3D { Mesh: { } mesh })
+            foreach (var f in mesh.GetFaces()) tris.Add(V(xf * f));
+        foreach (var child in node.GetChildren())
+            if (child is Node3D c) EngineFaces(c, xf * c.Transform, tris);
+    }
+
+    /// <summary>The point lies in one of the counter-clockwise rectangles, each grown by <paramref name="grow"/>.</summary>
+    private static bool Covers(PropFootprint.Result r, P2 p, double grow) => r.Outlines.Any(o =>
+    {
+        for (int i = 0; i < o.Length; i++)
+        {
+            P2 a = o[i], b = o[(i + 1) % o.Length];
+            double len = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Z - a.Z) * (b.Z - a.Z));
+            if (((b.X - a.X) * (p.Z - a.Z) - (b.Z - a.Z) * (p.X - a.X)) / len < -grow) return false;
+        }
+        return true;
+    });
 
 // ---- A0–A7: the avatar walks on the navigation (Task 6) -------------------------------------------------------
 
