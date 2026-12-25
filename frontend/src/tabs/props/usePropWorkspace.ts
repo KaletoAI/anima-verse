@@ -324,9 +324,6 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
       baseRevision.current = prop.revision
     }
   }, [prop, serverVariants, variantRevision, buf])
-  useEffect(() => {
-    if (variantRevision === prop.revision) setBuf((b) => dropGoneWater(b, authorSnapshot(prop, serverVariants)))
-  }, [prop, serverVariants, variantRevision])
   const revisionReady = variantRevision === prop.revision && !variantLoadError
   const resolveConflict = (conflict: FieldConflict, keepLocal: boolean) => {
     if (variantRevision !== prop.revision) return
@@ -428,6 +425,22 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
       return target ? `/world/props/${enc}/variants/${target.index}/water` : null
     }, meshesChanged, shownVariant?.uid || '')
   const { setShape: cancelWaterPlacement, water: storedWater, scale: waterScale } = waterController
+  // A detection leaves the revision as it is: the variant list, which the draft is compared with, is read again for it.
+  const waterFound = storedWater?.detected_at
+  useEffect(() => { if (waterFound) void loadVariants() }, [waterFound, loadVariants])
+  const readWater = useRef(waterController.read)
+  readWater.current = waterController.read
+  useEffect(() => {
+    if (variantRevision !== prop.revision) return
+    const kept = dropGoneWater(buf, authorSnapshot(prop, serverVariants))
+    if (kept === buf) return
+    const message = t('A water area you changed is no longer found on the model. Its unsaved changes were dropped, all others stand.')
+    setBuf(kept)
+    setSaveError(message)
+    toast(message, 'error')
+    // The panel still lists the area that is gone.
+    readWater.current().then((show) => show()).catch(() => { /* the message stands */ })
+  }, [prop, serverVariants, variantRevision, buf, t, toast])
   const waterUnsaved = useMemo(() => pendingWater(buf, shownVariant?.uid || ''), [buf, shownVariant?.uid])
   const waterRegions = useMemo(() => draftRegions(storedWater, waterUnsaved, waterScale),
     [storedWater, waterUnsaved, waterScale])

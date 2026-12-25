@@ -116,10 +116,16 @@ export function useRecordDraft<T extends object, S = T>({ id, stored, save: writ
  * that is no longer there is dropped, or it would stay "unsaved" with nothing on screen to save. `stored` holds every
  * field that exists.
  */
-export function useDropGoneFields<T extends object>(draft: T, stored: T, set: (patch: Partial<T>) => void) {
+export function useDropGoneFields<T extends object>(draft: T, stored: T, set: (patch: Partial<T>) => void,
+  /** Tells the user; without it the fields go silently. */
+  onGone?: () => void) {
+  const tell = useRef(onGone)
+  tell.current = onGone
   useEffect(() => {
     const gone = (Object.keys(draft) as (keyof T)[]).filter((key) => !(key in stored) && draft[key] !== undefined)
-    if (gone.length) set(Object.fromEntries(gone.map((key) => [key, undefined])) as Partial<T>)
+    if (!gone.length) return
+    set(Object.fromEntries(gone.map((key) => [key, undefined])) as Partial<T>)
+    tell.current?.()
   }, [draft, stored, set])
 }
 

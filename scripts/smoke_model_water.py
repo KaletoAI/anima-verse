@@ -5,6 +5,10 @@ Hand calculation: box [-1,0,-1]..[1,2,1], max_m=4 gives s=2.
 Vertex (-1,-1) relative to centre (0,0), yaw +90 maps (x,z) to
 (z,-x)*2 = (-2,2); anchor (2,3) makes (0,5). Level .5 and
 bottom_y .25 give y=1.25; clarity .75 gives opacity 1-.6*.75=.55.
+Found again: the known area r1 (off, look bath, level 2) listed BEFORE a new one -> r1, r2; r1 split into two pockets
+-> r1, r2, both off with bath and level 2; a manual area stays m1 behind them. Every one of these files reads as valid.
+Areas r1 and r3 known and r1 split beside a new one -> r1, r2, r4 (r3 is not found, its id is not given out again).
+A result the reader would reject is not published: reason "failed", the stored file byte for byte as it was.
 Usage: ./.venv/bin/python scripts/smoke_model_water.py
 """
 import copy
@@ -31,6 +35,53 @@ def fixture(model):
                     outline=[[-1, -1], [1, -1], [1, 1], [-1, 1]], holes=[],
                     level=.5, bed=0, area_m2=4, depth_m=.5, level_user=False,
                     look=w.sanitize_look({'preset': 'pool'}))])
+
+
+def found_again(tmp):
+    """Ids and choices when a detection finds more areas than are stored."""
+    def square(x, z, half=.2):
+        return [[x-half, z-half], [x+half, z-half], [x+half, z+half], [x-half, z+half]]
+
+    def detect(model, outlines):
+        data = fixture(model)
+        data['regions'] = [dict(copy.deepcopy(data['regions'][0]), id=f'r{i}', outline=outline)
+                           for i, outline in enumerate(outlines, 1)]
+        with patch('app.blender.runner.is_available', return_value=True), \
+             patch('app.blender.runner.run', return_value={'ok': True, 'data': data}), \
+             patch('app.blender.refine.take_lod_slot', return_value=True), \
+             patch('app.blender.refine.free_lod_slot'):
+            return w.detect_water(model, {}, target_m=2, measure='xyz')
+
+    failed = []
+    for name, stored, outlines, ids, kept in (
+            ('known before new', {'r1': square(-.5, 0, .4)}, [square(-.5, 0), square(.6, 0)], ['r1', 'r2', 'm1'], 1),
+            ('one splits in two', {'r1': square(-.5, 0, .4)}, [square(-.7, 0, .1), square(-.3, 0, .1)], ['r1', 'r2', 'm1'], 2),
+            ('split beside a new one, r3 gone', {'r1': square(-.5, 0, .4), 'r3': square(.5, .8, .1)},
+             [square(-.7, 0, .1), square(-.3, 0, .1), square(.6, 0)], ['r1', 'r2', 'r4', 'm1'], 2)):
+        model = Path(tmp) / (name.replace(' ', '-') + '.glb')
+        model.write_bytes(b'model')
+        data = fixture(model)
+        data['regions'] = [dict(copy.deepcopy(data['regions'][0]), id=key, outline=outline) for key, outline in stored.items()]
+        w.water_path(model).write_text(json.dumps(data))
+        w.patch_water(model, {}, {'regions': [{'id': 'r1', 'enabled': False, 'level': 2, 'look': {'preset': 'bath'}}],
+                                  'add': {'shape': 'rect', 'center': [0, -.8], 'size': [.2, .2], 'level': .2}})
+        detect(model, outlines)
+        now = w.read_water(model, {})
+        got = [r['id'] for r in now['regions']] if now else None
+        choices = [(r['enabled'], r['level'], r['look']['preset']) for r in (now or {'regions': []})['regions'][:-1]]
+        want = [(False, 2, 'bath')] * kept + [(True, .5, 'pool')] * (len(outlines) - kept)
+        if got != ids or choices != want:
+            failed.append(f'{name}: ids {got}, want {ids}; choices {choices}')
+    before, real, asked = w.water_path(model).read_bytes(), w._valid, []
+
+    def last_no(*args, **kw):
+        asked.append(1)
+        return real(*args, **kw) and len(asked) < 3   # the detector's answer, the stored file, what would be published
+    with patch.object(w, '_valid', last_no):
+        answer = detect(model, [square(-.5, 0)])
+    if answer != (None, 'failed') or w.water_path(model).read_bytes() != before:
+        failed.append(f'an invalid result was published: {answer[1]}')
+    assert not failed, '\n'.join(failed)
 
 
 def main():
@@ -82,6 +133,7 @@ def main():
         assert merged['regions'][0]['depth_m'] == 2
         assert merged['regions'][0]['look']['preset'] == 'bath'
         assert merged['regions'][1] == result['regions'][1]
+        found_again(tmp)
         # Rewrites preserve choices only in the same orientation frame.
         model.write_bytes(b'rewritten model')
         assert w.water_status(model, {})['status'] == 'stale'

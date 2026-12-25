@@ -2606,6 +2606,7 @@
     "Save or discard the water changes first — a turned model needs its water detected again.": "Speichere oder verwirf zuerst die Wasseränderungen — bei einem gedrehten Modell muss das Wasser neu erkannt werden.",
     "The water rests until the new rotation is saved or discarded; then detect it again.": "Das Wasser ruht, bis die neue Drehung gespeichert oder verworfen ist; danach neu erkennen.",
     "The water rests until the new rotation is saved or discarded. After the save it is detected again in the background.": "Das Wasser ruht, bis die neue Drehung gespeichert oder verworfen ist. Nach dem Speichern wird es im Hintergrund neu erkannt.",
+    "A water area you changed is no longer found on the model. Its unsaved changes were dropped, all others stand.": "Eine Wasserfläche, die du geändert hast, wird am Modell nicht mehr gefunden. Ihre ungespeicherten Änderungen wurden verworfen, alle anderen bleiben.",
     "The last active variant cannot be deleted. Switch another one on first.": "Die letzte aktive Variante kann nicht gelöscht werden. Schalte zuerst eine andere ein.",
     "Taken over into the room’s description. Save the place to store it.": "In die Beschreibung des Raums übernommen. Speichere den Ort, um sie abzulegen.",
     "Proposed description — edit it as you like. Apply takes it over into the room’s description; the Save of the place stores it.": "Vorgeschlagene Beschreibung — bearbeite sie nach Belieben. „Übernehmen“ setzt sie in die Beschreibung des Raums; das Speichern des Ortes legt sie ab.",

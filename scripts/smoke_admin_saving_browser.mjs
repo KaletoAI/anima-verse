@@ -27,7 +27,10 @@
  *             changes at once, its water rests; pane Mirror and Active off; of variant 2 the level 70 cm and look Lake -> 0
  *             writes, 5 unsaved fields; leaving the tab asks. Save -> 1 write (/bulk with exactly these, 0.7 as level), stored.
  *             Focusing the level and leaving it is no edit. Level 60 while the water is switched off elsewhere: Save -> 409, the 60
- *             stands, the area is off; Save -> stored. Discard changes asks and puts the angle back
+ *             stands, the area is off; Save -> stored. Discard changes asks and puts the angle back.
+ *   propwater water found again in the background (its file is written here): variant 2 opened while it is stale says so, and
+ *             without a click shows it once the file is right, a name typed meanwhile stands. Level 40 of r1 while a detection
+ *             finds r7 instead: Save -> 422, the page says that the edits of the area were dropped, the name stands; Save -> stored
  *   boundary  a corner of the 20 m plot dragged -> 0 writes, Save lights up; Save -> 1 write (the place), the corner stored
  *   map       Tavern set down (it gets the 10 m square) and turned by 90, Manor set down 40 m beside it -> 0 writes, "Save (2)"; Save ->
  *             1 write (/placements with both, a boundary with its base for Tavern alone), stored. A corner of Tavern dragged ->
@@ -70,6 +73,7 @@
  * 7969d0eaf: all five fail; map and mapforms fail against it as well. Those of 187ef4583 fail late, models (gamma), lora (the scan) and frame.
  */
 import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { withAdminBrowser } from './admin_browser.mjs'
 
 const prepare = `
@@ -131,12 +135,13 @@ inventory.add_item_to_room(place, "taproom", mug)
 lora_library.add_manual_entry("old-name")
 from app.models.relationship import set_address
 set_address("Nora", "Kai", "Sir")
+pool = str(water_path(props.model_path(prop, variant=1)))
 import shutil
 from pathlib import Path
 shipped = Path(paths.__file__).resolve().parents[2] / "shared/models/clips"
 for name in ("greeting-hug__a.fbx", "greeting-hug__b.fbx", "greeting-hug.json", "idle.fbx", "idle.json"):
     shutil.copy(shipped / name, paths.get_animation_clips_dir() / name)
-ready = {"place": place, "mug": mug, "manor": manor["id"], "models": models, "prop": prop, "bun": bun, "coat": coat, "work": work, "leisure": leisure}
+ready = {"place": place, "mug": mug, "manor": manor["id"], "models": models, "prop": prop, "pool": pool, "bun": bun, "coat": coat, "work": work, "leisure": leisure}
 `
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNsaGj4DwAFhAKAjM1mJgAAAABJRU5ErkJggg==', 'base64')
 
@@ -474,6 +479,40 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await bar.getByRole('button', { name: 'Discard changes' }).click()
     await page.getByRole('button', { name: 'Discard', exact: true }).last().click()
     assert.deepEqual([await page.getByLabel('Rotation Y').inputValue(), await save.isDisabled()], ['90', true])
+  })
+
+  await run('propwater', async () => {
+    const stored = JSON.parse(readFileSync(ready.pool, 'utf8'))
+    const publish = change => writeFileSync(ready.pool, JSON.stringify({ ...stored, ...change }))
+    publish({ source: { ...stored.source, size: 1 } })
+    await open('Props')
+    await page.locator('.ga-list-row').filter({ hasText: 'Basin' }).first().click()
+    const area = id => page.locator('#prop-tab-' + id).click()
+    const bar = page.locator('.prop-workspace-save'), name = page.getByLabel('Name', { exact: true })
+    await page.locator('.prop-variant-buttons button').nth(1).click()
+    await area('overview')
+    await name.fill('Basin with water')
+    await area('appearance')
+    await page.getByText('Water is stale').waitFor()
+    publish({ detected_at: '2026-01-02T00:00:00' })
+    await page.getByText('Water detected').waitFor({ timeout: 15000 })
+    await settle()
+    assert.deepEqual([writes, await bar.getByRole('button', { name: /^Save/ }).innerText()], [[], 'Save (1)'])
+    await page.locator('input[type=number][aria-label="r1: Water level (cm)"]').fill('40')
+    await settle()
+    assert.equal(await bar.getByRole('button', { name: /^Save/ }).innerText(), 'Save (2)')
+    publish({ detected_at: '2026-01-03T00:00:00', regions: [{ ...stored.regions[0], id: 'r7' }] })
+    await bar.getByRole('button', { name: 'Save (2)' }).click()
+    await page.getByRole('alert').getByText('no longer found on the model').first().waitFor()
+    await settle()
+    await shot('propwater')
+    await page.locator('input[type=number][aria-label="r7: Water level (cm)"]').waitFor()
+    await area('overview')
+    assert.deepEqual([await name.inputValue(), await bar.getByRole('button', { name: /^Save/ }).innerText()], ['Basin with water', 'Save (1)'])
+    await bar.getByRole('button', { name: 'Save (1)' }).click()
+    await settle()
+    const now = await json('/world/props/' + ready.prop + '/variants')
+    assert.deepEqual([(await json('/world/props')).props.find(p => p.id === ready.prop).name, now.variants[1].water[0].id], ['Basin with water', 'r7'])
   })
 
   await run('boundary', async () => {

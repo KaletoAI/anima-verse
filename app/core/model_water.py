@@ -399,8 +399,9 @@ def detect_water(model_path, rotation, *, target_m, measure, wait_s=0.0, preview
         old = _load(model_path)
         if not old or not _valid(old, model_path, rotation, check_source=False):
             old = {"regions": []}
-        known = {old_region["id"] for old_region in old["regions"]}
-        unused = (f"r{n}" for n in itertools.count(1) if f"r{n}" not in known)
+        stored_ids = frozenset(old_region["id"] for old_region in old["regions"])
+        unused = (f"r{n}" for n in itertools.count(1) if f"r{n}" not in stored_ids)
+        known = set(stored_ids)
         for region in data["regions"]:
             centroid_x, centroid_z = _centroid(region["outline"])
             match = next(
@@ -432,6 +433,10 @@ def detect_water(model_path, rotation, *, target_m, measure, wait_s=0.0, preview
                 if old_region.get("kind") == "manual"
             )
         )
+        # The merged file, not only the detector's answer: a file the reader rejects would cost the admin's choices.
+        if not _valid(data, model_path, rotation):
+            logger.error("Water not stored, the merged file is not valid: %s", model_path)
+            return (None, "failed")
         try:
             _write(model_path, data)
             if preview and result.get("outputs", {}).get("preview"):

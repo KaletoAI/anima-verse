@@ -42,6 +42,19 @@ export function useModelWater(endpoint: string, revision: string | number,
     }).catch(e => { if (generation.current === gen) setError(String(e.message)) })
     return () => { generation.current = gen + 1; clearTimeout(timer.current) }
   }, [endpoint, query, revision])
+  // A turned or rewritten model has its water found again in the background, and nothing else tells this panel when.
+  useEffect(() => {
+    if (data.status !== 'stale' || detecting) return
+    const gen = generation.current
+    const deadline = Date.now() + 600000
+    const ask = setInterval(() => {
+      if (Date.now() >= deadline) { clearInterval(ask); return }
+      apiGet<WaterResponse>(endpoint + query).then(d => {
+        if (generation.current === gen && d.status !== 'stale') setData(d)
+      }).catch(() => { /* asked again */ })
+    }, 5000)
+    return () => clearInterval(ask)
+  }, [data.status, detecting, endpoint, query])
   const patch = async (body: unknown) => {
     if (busy || detecting) return
     const target = prepareEndpoint ? await prepareEndpoint() : endpoint
