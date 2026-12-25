@@ -545,6 +545,7 @@ PUBLISHERS = {
         "_reduce_worker": ("atomic_replace", "_write_meta"),
         "start_generate": ("_write_meta",), "start_reduce": ("_write_meta",),
         "_record_auto_failure": ("_write_meta",), "recover_interrupted": ("_write_meta",),
+        "_mark_image_step": ("_write_meta",),
     },
     "app/core/item_images.py": {"store_item_image": ("replace_item_image", "set_item_image_meta")},
     "app/core/motion_props.py": {"_land": ("_keep_picture", "store")},

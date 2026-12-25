@@ -20,31 +20,30 @@
  *   apply, widening the shown mesh live with the fit's own rule (`fitWiden.ts`, a port of `garment_fit.widen`);
  *   the share inside, the red faces and the gap to the body over the trunk follow it (the server's table per
  *   factor). Ruling A68: a second slider previews the depth allowance (`garment_fit.depth_shift`, ported as
- *   `easeInPlace`) with the gap front / back. Save stores the settable choices: the fit becomes due, nothing runs.
+ *   `easeInPlace`) with the gap front / back. The sliders edit the dialog's one
+ *   draft (garmentDraft.ts), whose Save stands beside them.
  * - A217: the placement correction beside it (`TransformPanel`): turn the piece about x / y / z (±30°) and shift it
  *   along x / y / z (±10 cm) in the body's frame; the shown mesh follows live (`transformInPlace`, the port of
- *   `garment_fit.piece_transform`). Save / Discard / Reset; a save makes only the fit due (CPU, 0 hub jobs).
- * Nothing here spends a job.
+ *   `garment_fit.piece_transform`). Same draft; a save makes only the fit due (CPU, 0 hub jobs).
+ * Closing the viewer keeps the draft; the piece dialog asks before it is lost. Nothing here spends a job.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { CSSProperties } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiGet, apiPost } from '../../lib/api'
+import { apiGet } from '../../lib/api'
 import { useClockSettings } from '../../lib/clockFormat'
-import { useToast } from '../../lib/Toast'
-import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
-import { useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
 import { Model3DViewer } from './Model3DViewer'
 import type { ViewerCompanion, ViewerDeform } from './Model3DViewer'
-import { ALLOWANCE_CHOICES, ALLOWANCE_HINT, DEPTH_HINT, allowanceLabel, savedDueText } from './fitSettingsModel'
+import { ALLOWANCE_CHOICES, ALLOWANCE_HINT, DEPTH_HINT, allowanceLabel } from './fitSettingsModel'
 import type { AllowanceChoice, DepthChoice, FitSettingsInfo } from './fitSettingsModel'
 import {
   autoFactor, choiceFactor, decodeMask, depthEase, depthGapsAt, depthText, easeInPlace, factorChoice, factorText,
   maskBit, mmText, stepAt, widenInPlace, NO_TRANSFORM, TRANSFORM_KEYS, transformActive, transformInPlace, transformOf,
   transformText,
 } from './fitWiden'
-import type { AllowanceView, PieceTransform, TransformKey } from './fitWiden'
+import type { AllowanceView, TransformKey } from './fitWiden'
+import type { GarmentEdit } from './garmentDraft'
 import { stampLabel } from './freshnessText'
 import { meshSnapshot } from './meshSnapshot'
 import { StepLight } from './StepRows'
@@ -298,15 +297,13 @@ export function GarmentMeshTiles({ view, builtAt, pieceName, userAccepted = fals
 
 const SWITCH_ROW = { display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' } as const
 
-/** Ruling A48c: what the viewer needs for the fit allowance beside it — the plain body's fit settings and their
- *  save (POST …/fit-settings: saves only, the fit becomes due, nothing runs). */
+/** Ruling A48c: what the viewer needs for the fit allowance beside it — the plain body's fit settings, the dialog's
+ *  draft of them and the bar with its Save. */
 export interface MeshAllowance {
-  character: string
   itemId: string
   info: FitSettingsInfo
-  busy: boolean
-  /** After a save: poll the dialog again. */
-  onSaved: () => void
+  edit: GarmentEdit
+  bar: ReactNode
 }
 
 /** The large view's viewer height: the window's 90 % less the header and the padding. */
@@ -318,26 +315,23 @@ function largeHeight(): number {
  *  settable choices and Auto's steps) previews the widening live, "Auto → ×1.0x" names what Auto took on the stored
  *  fit, the gap to the body over the trunk and the share inside follow the preview. Ruling A68: a second slider
  *  previews the depth allowance (room in front of and behind the trunk, the fit adds it after its push-out) with the
- *  gap front / back beside the trunk gap. Save stores the settable choices that changed (the fit becomes due, nothing
- *  runs). */
-function AllowancePanel({ allowance, table, factor, onFactor, choice, onChoice, depth, onDepth, shown }: {
-  allowance: MeshAllowance | null
+ *  gap front / back beside the trunk gap. A settable choice goes into the draft; a step only Auto reaches is a preview and
+ *  leaves the draft at the saved choice. */
+function AllowancePanel({ allowance, table, factor, autoStep, onAutoStep, shown }: {
+  allowance: MeshAllowance
   table: AllowanceView
   factor: number
-  onFactor: (f: number) => void
-  choice: AllowanceChoice | null
-  onChoice: (c: AllowanceChoice | null) => void
-  depth: DepthChoice
-  onDepth: (d: DepthChoice) => void
+  /** The shown factor is a step that is no setting. */
+  autoStep: boolean
+  onAutoStep: (factor: number | null) => void
   shown: Which
 }) {
   const { t } = useI18n()
-  const { toast } = useToast()
-  const [saving, setSaving] = useState(false)
-  const [savedNote, setSavedNote] = useState('')
-  const info = allowance?.info || null
-  const saved = info?.settings.allowance ?? null
-  const savedDepth: DepthChoice = info?.settings.depth ?? 0
+  const { info, edit } = allowance
+  const saved: AllowanceChoice = info.settings.allowance ?? 'auto'
+  const savedDepth: DepthChoice = info.settings.depth ?? 0
+  const choice = autoStep ? null : edit.draft.allowance ?? saved
+  const depth = edit.draft.depth ?? savedDepth
   const auto = autoFactor(info)
   const step = stepAt(table, factor)
   const index = Math.max(0, table.factors.findIndex((f) => Math.abs(f - factor) < 1e-6))
@@ -346,32 +340,6 @@ function AllowancePanel({ allowance, table, factor, onFactor, choice, onChoice, 
   const depthIndex = Math.max(0, depthChoices.indexOf(depth))
   const easeMm = table.depth?.ease_mm?.[depthIndex] ?? null
   const gaps = depthGapsAt(table, factor, depth)
-  const change: { allowance?: AllowanceChoice; depth?: DepthChoice } = {}
-  if (choice !== null && choice !== saved) change.allowance = choice
-  if (depthChoices.length && depth !== savedDepth) change.depth = depth
-  const changed = Object.keys(change).length > 0
-  // Nothing stored reads as Auto, which is what the panel opens with — that is no edit.
-  useUnsavedGuard(!!allowance && (change.depth !== undefined || (choice !== null && choice !== (saved ?? 'auto'))))
-  const canSave = !!allowance && changed && !saving && !allowance.busy
-  const saveLabel = [change.allowance != null ? allowanceLabel(change.allowance, t) : '',
-    change.depth != null ? `${t('depth')} ${depthText(change.depth)}` : ''].filter(Boolean).join(' · ')
-  const save = async () => {
-    if (!allowance || !changed) return
-    setSaving(true)
-    try {
-      const d = await apiPost<{ fit_settings: FitSettingsInfo }>(
-        `/characters/${encodeURIComponent(allowance.character)}/garments/${encodeURIComponent(allowance.itemId)}/fit-settings`,
-        change)
-      const note = d.fit_settings.due ? t('Fit due — refits on the CPU, 0 hub jobs') : t('nothing becomes due')
-      setSavedNote(note)
-      toast(`${t('Saved')} · ${note}`, 'success')
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setSaving(false)
-      allowance.onSaved()
-    }
-  }
   return (
     <div role="group" aria-label={t('Fit allowance')}
       style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '6px 8px', borderRadius: 6,
@@ -385,22 +353,25 @@ function AllowancePanel({ allowance, table, factor, onFactor, choice, onChoice, 
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} title={t(ALLOWANCE_HINT)}>
         <span className="ga-hint" style={{ width: 44 }}>{t('Width')}</span>
-        <input type="range" min={0} max={table.factors.length - 1} step={1} value={index} style={{ flex: '1 1 0', minWidth: 0 }}
+        <input type="range" min={0} max={table.factors.length - 1} step={1} value={index}
+          disabled={edit.saving} style={{ flex: '1 1 0', minWidth: 0 }}
           aria-label={t('Width allowance preview')} aria-valuetext={`${factorText(factor)} · ${choiceName}`}
           onChange={(e) => {
             const f = table.factors[Number(e.target.value)] ?? 1
-            onFactor(f)
-            onChoice(factorChoice(f, ALLOWANCE_CHOICES))
+            const settable = factorChoice(f, ALLOWANCE_CHOICES)
+            onAutoStep(settable === null ? f : null)
+            edit.set({ allowance: settable ?? saved })
           }} />
       </div>
       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
         <button type="button" className={`ga-btn ga-btn-sm${choice === 'auto' ? ' ga-btn-primary' : ''}`}
-          aria-pressed={choice === 'auto'}
+          aria-pressed={choice === 'auto'} disabled={edit.saving}
           title={t('Preview what Auto took on the stored fit')}
-          onClick={() => { onChoice('auto'); onFactor(auto ?? 1) }}>
+          onClick={() => { onAutoStep(null); edit.set({ allowance: 'auto' }) }}>
           {auto != null ? `${t('Auto')} → ${factorText(auto)}` : t('Auto')}
         </button>
-        <span className="ga-hint" style={{ minWidth: 0 }}>{choiceName}</span>
+        <span className="ga-hint" style={{ minWidth: 0 }}
+          title={choice === null ? t('Only Auto reaches this step; settable: +0, +3, +6, +10 %') : undefined}>{choiceName}</span>
       </div>
       {auto == null ? (
         <span className="ga-hint">{t('Auto: decided at the next fit')}</span>
@@ -409,11 +380,11 @@ function AllowancePanel({ allowance, table, factor, onFactor, choice, onChoice, 
         <>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} title={t(DEPTH_HINT)}>
             <span className="ga-hint" style={{ width: 44 }}>{t('Depth')}</span>
-            <input type="range" min={0} max={depthChoices.length - 1} step={1} value={depthIndex}
+            <input type="range" min={0} max={depthChoices.length - 1} step={1} value={depthIndex} disabled={edit.saving}
               style={{ flex: '1 1 0', minWidth: 0 }}
               aria-label={t('Depth allowance preview')}
               aria-valuetext={`${depthText(depth)}${easeMm != null ? ` · ${easeMm.toFixed(1)} mm` : ''}`}
-              onChange={(e) => onDepth(depthChoices[Number(e.target.value)] ?? 0)} />
+              onChange={(e) => edit.set({ depth: depthChoices[Number(e.target.value)] ?? 0 })} />
           </div>
           <span className="ga-hint" title={t(DEPTH_HINT)}>
             {`${depthText(depth)} = ${easeMm != null ? easeMm.toFixed(1) : '–'} mm ${t('more room in front and behind')} · ${
@@ -441,20 +412,11 @@ function AllowancePanel({ allowance, table, factor, onFactor, choice, onChoice, 
         {shown === 'prepared' ? t('Preview on the prepared mesh — the fit applies it on the body')
           : t('Preview on the raw mesh — the fit applies it on the body')}
       </span>
-      {allowance ? (
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button type="button" className="ga-btn ga-btn-sm" disabled={!canSave} onClick={() => { void save() }}
-            title={choice === null && !change.depth ? t('Only Auto reaches this step; settable: +0, +3, +6, +10 %')
-              : t('Saves the allowance for this piece and runs nothing; the fit becomes due (0 hub jobs)')}>
-            {changed ? `${t('Save')} · ${saveLabel}` : t('Save')}
-          </button>
-          <span className="ga-hint">{`${t('Saved')}: ${saved != null ? allowanceLabel(saved, t) : '–'}${
-            depthChoices.length ? ` · ${t('depth')} ${depthText(savedDepth)}` : ''}`}</span>
-        </div>
-      ) : null}
-      {info?.due || savedNote ? (
+      <span className="ga-hint">{`${t('Saved')}: ${allowanceLabel(saved, t)}${
+        depthChoices.length ? ` · ${t('depth')} ${depthText(savedDepth)}` : ''}`}</span>
+      {info.due ? (
         <span className="ga-hint" data-allowance-due="" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <StepLight light="yellow" />{savedNote || t('Fit due — refits on the CPU, 0 hub jobs')}
+          <StepLight light="yellow" />{t('Fit due — refits on the CPU, 0 hub jobs')}
         </span>
       ) : null}
     </div>
@@ -473,42 +435,17 @@ const TRANSFORM_ROWS: { key: TransformKey; label: string; hint: string }[] = [
 const TRANSFORM_HINT = 'Corrects where the fit places this piece before it lays it onto the body: turns about its centre '
   + 'and shifts in the body’s frame. Use it when the generated mesh sits skewed. A save makes only the fit due (CPU, 0 hub jobs).'
 
-/** A217: the placement correction beside the viewer — six sliders previewed live on the shown mesh, Save /
- *  Discard / Reset, the saved values and whether the shown fit was made with them. */
-function TransformPanel({ allowance, draft, onDraft }: {
-  allowance: MeshAllowance
-  draft: PieceTransform
-  onDraft: (tr: PieceTransform) => void
-}) {
+/** A217: the placement correction beside the viewer — six sliders of the draft previewed live on the shown mesh, Reset
+ *  (fills them with 0), the saved values and whether the shown fit was made with them. */
+function TransformPanel({ allowance }: { allowance: MeshAllowance }) {
   const { t } = useI18n()
-  const { toast } = useToast()
-  const [saving, setSaving] = useState(false)
-  const info = allowance.info
+  const { info, edit } = allowance
   const saved = transformOf(info.settings)
+  const draft = transformOf({ ...info.settings, ...edit.draft })
   const made = info.recorded ? transformOf(info.recorded) : null
   const rotLimit = info.transform?.rot_deg ?? 30
   const offLimit = info.transform?.off_cm ?? 10
   const step = info.transform?.step ?? 0.5
-  const change: Partial<PieceTransform> = {}
-  for (const k of TRANSFORM_KEYS) if (draft[k] !== saved[k]) change[k] = draft[k]
-  const changed = Object.keys(change).length > 0
-  useUnsavedGuard(changed)
-  const busy = saving || allowance.busy
-  const save = async () => {
-    if (!changed) return
-    setSaving(true)
-    try {
-      const d = await apiPost<{ fit_settings: FitSettingsInfo }>(
-        `/characters/${encodeURIComponent(allowance.character)}/garments/${encodeURIComponent(allowance.itemId)}/fit-settings`,
-        change)
-      toast(`${t('Saved')} · ${savedDueText(d.fit_settings, t)}`, 'success')
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setSaving(false)
-      allowance.onSaved()
-    }
-  }
   const none = t('none')
   return (
     <div role="group" aria-label={t('Placement')} title={t(TRANSFORM_HINT)}
@@ -522,11 +459,11 @@ function TransformPanel({ allowance, draft, onDraft }: {
         return (
           <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 6 }} title={t(hint)}>
             <span className="ga-hint" style={{ width: 58 }}>{t(label)}</span>
-            <input type="range" min={-limit} max={limit} step={step} value={draft[key]} disabled={busy}
+            <input type="range" min={-limit} max={limit} step={step} value={draft[key]} disabled={edit.saving}
               style={{ flex: '1 1 0', minWidth: 0 }} aria-label={t(label)} aria-valuetext={`${draft[key]}${unit}`}
               data-transform-key={key}
-              onChange={(e) => onDraft({ ...draft, [key]: Number(e.target.value) })}
-              onDoubleClick={() => onDraft({ ...draft, [key]: 0 })} />
+              onChange={(e) => edit.set({ [key]: Number(e.target.value) })}
+              onDoubleClick={() => edit.set({ [key]: 0 })} />
             <span style={{ width: 50, textAlign: 'right', fontVariantNumeric: 'tabular-nums',
               fontWeight: draft[key] !== saved[key] ? 600 : undefined }}>
               {`${draft[key] > 0 ? '+' : ''}${draft[key]}${unit}`}
@@ -535,21 +472,15 @@ function TransformPanel({ allowance, draft, onDraft }: {
         )
       })}
       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-        <button type="button" className={`ga-btn ga-btn-sm${changed ? ' ga-btn-primary' : ''}`} disabled={!changed || busy}
-          title={t('Saves the placement for this piece and runs nothing; the fit becomes due (0 hub jobs)')}
-          onClick={() => { void save() }}>{t('Save')}</button>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={!changed || busy}
-          title={t('Back to the saved placement')} onClick={() => onDraft(saved)}>{t('Discard')}</button>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={!transformActive(draft) || busy}
+        <button type="button" className="ga-btn ga-btn-sm" disabled={!transformActive(draft) || edit.saving}
           title={t('Sets every value to 0 (as generated); Save stores it')}
-          onClick={() => onDraft({ ...NO_TRANSFORM })}>↺ {t('Reset')}</button>
+          onClick={() => edit.set({ ...NO_TRANSFORM })}>↺ {t('Reset')}</button>
       </div>
       <span className="ga-hint" data-transform-saved="">{`${t('Saved')}: ${transformText(saved, none)}`}</span>
       {made ? (
         <span className="ga-hint">{`${t('Shown fit')}: ${transformText(made, none)}${
           TRANSFORM_KEYS.some((k) => made[k] !== saved[k]) ? ` · ${t('Re-fit applies it (no hub job)')}` : ''}`}</span>
       ) : null}
-      {changed ? <span className="ga-hint" style={{ color: 'var(--warning, #d29922)' }}>{t('Not saved yet')}</span> : null}
       <span className="ga-hint">{t('The share inside and the red faces are measured without the placement; the fit measures it after.')}</span>
     </div>
   )
@@ -582,32 +513,26 @@ export function GarmentMeshViewer({ sources, initial, pieceName, onClose, initia
   const [companionState, setCompanionState] = useState<Record<string, string>>({})
   const [large, setLarge] = useState(false)
   const [bigHeight, setBigHeight] = useState(largeHeight)
-  // The allowance preview: the factor shown and the choice it stands for (null: an Auto step, not settable).
-  const savedChoice = allowance?.info.settings.allowance ?? 'auto'
-  const [choice, setChoice] = useState<AllowanceChoice | null>(savedChoice)
-  const [factor, setFactor] = useState<number>(() => (savedChoice === 'auto'
-    ? autoFactor(allowance?.info) ?? 1 : choiceFactor(savedChoice) ?? 1))
+  // The allowance preview is the dialog's draft; `autoStep` is a factor only Auto reaches (shown, not settable).
+  const settings = allowance ? { ...allowance.info.settings, ...allowance.edit.draft } : null
+  const choice = settings?.allowance ?? 'auto'
+  const [autoStep, setAutoStep] = useState<number | null>(null)
+  const factor = autoStep ?? (choice === 'auto' ? autoFactor(allowance?.info) ?? 1 : choiceFactor(choice) ?? 1)
   // Ruling A68: the depth allowance previewed (a settable choice; Auto never adds depth).
-  const [depth, setDepth] = useState<DepthChoice>(allowance?.info.settings.depth ?? 0)
-  // A217: the placement correction previewed (the draft; Save stores it). A changed saved value resets the draft.
-  const savedTransform = transformOf(allowance?.info.settings)
-  const savedTransformKey = TRANSFORM_KEYS.map((k) => savedTransform[k]).join(',')
-  const [transform, setTransform] = useState<PieceTransform>(savedTransform)
-  useEffect(() => { setTransform(transformOf(allowance?.info.settings)) }, [savedTransformKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const depth: DepthChoice = settings?.depth ?? 0
+  // A217: the placement correction previewed.
+  const transform = transformOf(settings)
 
-  const { scope, guard, asking, dialog: leaveDialog } = useUnsavedScope()
-  const close = useCallback(() => guard(onClose), [guard, onClose])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // While the question is open, Esc answers it.
-      if (e.key !== 'Escape' || asking) return
+      if (e.key !== 'Escape') return
       e.stopPropagation(); e.preventDefault()
       if (large) setLarge(false)
-      else close()
+      else onClose()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [asking, close, large])
+  }, [onClose, large])
   useEffect(() => {
     if (!large) return
     const onResize = () => setBigHeight(largeHeight())
@@ -677,7 +602,7 @@ export function GarmentMeshViewer({ sources, initial, pieceName, onClose, initia
     : { width: 'min(1240px, 96vw)', maxWidth: 'none' }
   return createPortal(
     <div className="ga-modal-backdrop" style={{ zIndex: 1100 }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) { if (large) setLarge(false); else close() } }}>
+      onMouseDown={(e) => { if (e.target === e.currentTarget) { if (large) setLarge(false); else onClose() } }}>
       <div className="ga-modal ga-garment-dialog" role="dialog" aria-modal="true" data-large={large ? '1' : '0'}
         aria-label={`${t('Mesh')} · ${pieceName}`} style={dialogStyle}>
         <div className="ga-modal-header ga-garment-dialog-head">
@@ -691,7 +616,7 @@ export function GarmentMeshViewer({ sources, initial, pieceName, onClose, initia
                 onClick={() => setLarge(true)} title={t('Opens the same view at about 90 % of the window; Esc goes back')}>
                 {t('Larger view')}
               </button>
-              <button type="button" className="ga-btn ga-btn-sm" onClick={close}
+              <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}
                 aria-label={t('Close')}>{t('Close')}</button>
             </>
           )}
@@ -750,16 +675,14 @@ export function GarmentMeshViewer({ sources, initial, pieceName, onClose, initia
             ) : (
               <div className="ga-hint" style={{ color: 'var(--warning, #d29922)' }}>{viewError}</div>
             )}
-            {leaveDialog}
-            <UnsavedScopeProvider scope={scope}>
+            {allowance ? allowance.bar : null}
             {table && allowance ? (
-              <AllowancePanel allowance={allowance} table={table} factor={factor} onFactor={setFactor}
-                choice={choice} onChoice={setChoice} depth={depth} onDepth={setDepth} shown={shown} />
+              <AllowancePanel allowance={allowance} table={table} factor={factor} autoStep={autoStep !== null}
+                onAutoStep={setAutoStep} shown={shown} />
             ) : null}
             {allowance && view?.placement?.pivot && allowance.info.mesh_shape?.resolved !== 'shell' ? (
-              <TransformPanel allowance={allowance} draft={transform} onDraft={setTransform} />
+              <TransformPanel allowance={allowance} />
             ) : null}
-            </UnsavedScopeProvider>
             <div className="ga-hint" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <span>{`${t('Triangles')} ${file.tris?.toLocaleString() ?? '–'}`}</span>
               {built ? <span>{`${t('Built')} ${built}`}</span> : null}

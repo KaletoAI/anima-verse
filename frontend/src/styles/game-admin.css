@@ -3443,6 +3443,14 @@ select.ga-input optgroup {
   min-height: 0;
   overflow: auto;
 }
+.ga-garment-dialog-bar {
+  grid-column: 1 / -1;
+  position: sticky;
+  top: -12px;
+  z-index: 5;
+  padding: 6px 0;
+  background: var(--bg-container, #161b22);
+}
 .ga-garment-dialog-col {
   display: flex;
   flex-direction: column;
@@ -3569,7 +3577,7 @@ select.ga-input optgroup {
 }
 
 /* World tab — a refused save of a place (StalePlaceNotice). */
-.ga-stale-place { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 8px 0; color: var(--danger, #f85149); }
+.ga-stale-notice { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 8px 0; color: var(--danger, #f85149); }
 
 /* Quests tab — template editor (frontend/src/tabs/quests/). */
 .ga-quest-cond { display: flex; flex-direction: column; gap: 6px; }

@@ -27,8 +27,13 @@
  *             (/model3d/options with both), stored
  *   hairstyle text and mode edited -> 0 writes; Save -> 1 write (/hair/settings with both), stored
  *   outfit    hairstyle of the saved outfit chosen -> 0 writes, Apply rests; another outfit asks; Save -> 1 write, stored
+ *   piece     "Can be worn open" (on for an outer piece) taken off and the material of a held coat -> 0 writes; a filter asks; Save -> 1 write (/outfit-piece with
+ *             exactly both), stored, the slots as before
+ *   garment   left sleeve, trunk, depth in the coat's dialog -> 0 writes, Run all rests, closing asks; Save -> 1 write (/fit-settings
+ *             with exactly the three), stored
+ *   item      name on Details, placeable and size on Mesh -> 0 writes, one Save -> 1 write (the item with all three), nothing made
  * Run on 2026-12-25 against the bundle and pages before the rule (d2ceaea6e): every case fails, all but late and frame
- * at their first count of writes. Those of 187ef4583 fail late, models (gamma), lora (the scan) and frame.
+ * at their first count of writes; piece, garment and item against 0f2e92f09: all three fail. Those of 187ef4583 fail late, models (gamma), lora (the scan) and frame.
  */
 import assert from 'node:assert/strict'
 import { withAdminBrowser } from './admin_browser.mjs'
@@ -47,9 +52,12 @@ for name in ("Kai", "Mira"):
     save_character_profile(name, {"name": name}, create_new=True)
 save_character_profile("Nora", {"name": "Nora", "template": "human-roleplay"}, create_new=True)
 bun = garment_hair._mint_hairstyle("Nora", "head", "a bun", "body")["id"]
+from app.models import inventory
+coat = inventory.add_item("Coat", category="outfit_piece", outfit_piece={"slots": ["outer"], "mesh_mode": "own_mesh"})["id"]
+inventory.add_to_inventory("Nora", coat)
 work, leisure = (add_character_outfit("Nora", {"name": name, "pieces": []}) for name in ("Work", "Leisure"))
 lora_library.add_manual_entry("old-name")
-ready = {"place": place, "bun": bun, "work": work, "leisure": leisure}
+ready = {"place": place, "bun": bun, "coat": coat, "work": work, "leisure": leisure}
 `
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNsaGj4DwAFhAKAjM1mJgAAAABJRU5ErkJggg==', 'base64')
 
@@ -260,11 +268,73 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await outfit.selectOption(ready.leisure)
     await asksAndStay()
     assert.equal(await outfit.inputValue(), ready.work)
-    await saveButton().first().click()
+    await saveButton().and(page.locator(':enabled')).click()
     await settle()
     const path = '/inventory/characters/Nora/outfit-sets/' + ready.work
     assert.deepEqual(writes, [[path + '/hairstyle', { hairstyle: ready.bun }]])
     assert.equal((await json(path)).hairstyle, ready.bun)
+  })
+
+  await run('piece', async () => {
+    await openNora('Wardrobe')
+    const open = page.locator('label').filter({ hasText: 'Can be worn open' }).locator('input')
+    await open.uncheck()
+    await page.getByLabel('Material', { exact: true }).selectOption('leather')
+    await settle()
+    await shot('piece')
+    assert.deepEqual(writes, [])
+    await page.getByText('All slots', { exact: true }).locator('xpath=following::button[1]').click()
+    await asksAndStay()
+    assert.equal(await open.isChecked(), false)
+    await saveButton().and(page.locator(':enabled')).click()
+    await settle()
+    assert.deepEqual(writes, [['/inventory/items/' + ready.coat + '/outfit-piece', { closable: false, material: 'leather' }]])
+    const { outfit_piece: piece } = (await json('/inventory/items')).items.find(i => i.id === ready.coat)
+    assert.deepEqual([piece.material, piece.closable, piece.slots], ['leather', false, ['outer']])
+  })
+
+  await run('garment', async () => {
+    await openNora('Wardrobe')
+    await page.getByRole('button', { name: 'Mesh steps' }).click()
+    const dialog = page.locator('.ga-garment-dialog')
+    await dialog.locator('.ga-garment-dialog-bar').waitFor()
+    await dialog.locator('#fit-sleeve-left').selectOption('fitted')
+    await dialog.locator('#fit-trunk').selectOption('generated')
+    await dialog.locator('#fit-depth').selectOption('3')
+    await settle()
+    await shot('garment')
+    assert.deepEqual([writes, await dialog.getByRole('button', { name: /^Run all/ }).isDisabled()], [[], true])
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await asksAndStay()
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await settle()
+    const path = '/characters/Nora/garments/' + ready.coat
+    assert.deepEqual(writes, [[path + '/fit-settings', { sleeves_left: 'fitted', trunk: 'generated', depth: 3 }]])
+    const { settings } = (await json(path)).garment.fit_settings
+    assert.deepEqual([settings.sleeves_left, settings.sleeves_right, settings.trunk, settings.depth], ['fitted', 'auto', 'generated', 3])
+  })
+
+  await page.route(url => url.pathname === '/inventory/items/' + ready.coat + '/image', route => route.fulfill({ contentType: 'image/png', body: PNG }))
+  await run('item', async () => {
+    await open('Items')
+    await page.locator('.ga-list-row').filter({ hasText: 'Coat' }).first().click()
+    await settle()
+    writes = []
+    await page.locator('input.ga-input').and(page.locator('input:not([type=search])')).evaluateAll(all => all.find(i => i.value === 'Coat').setAttribute('data-probe', ''))
+    await page.locator('[data-probe]').fill('Long coat')
+    await page.getByRole('button', { name: 'Mesh', exact: true }).or(page.getByRole('tab', { name: 'Mesh', exact: true })).first().click()
+    await page.locator('label').filter({ hasText: /placeable/i }).locator('input[type=checkbox]').first().check()
+    await page.getByPlaceholder('0.25').fill('0.6')
+    await settle()
+    await shot('item')
+    assert.deepEqual(writes, [])
+    await saveButton().first().click()
+    await settle()
+    assert.deepEqual(writes.map(([path, body]) => [path, body.name, body.world_placeable, body.world_size_m]),
+      [['/inventory/items/' + ready.coat, 'Long coat', true, 0.6]])
+    const item = (await json('/inventory/items')).items.find(i => i.id === ready.coat)
+    assert.deepEqual([item.name, item.world_placeable, item.world_size_m, item.image || ''], ['Long coat', true, 0.6, ''])
+    assert.equal(await page.getByRole('button', { name: 'Make image and mesh' }).isEnabled(), true)
   })
 
   await run('engine', async () => {

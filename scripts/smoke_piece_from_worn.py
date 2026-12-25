@@ -39,7 +39,7 @@ G = 120 + (y - 100) // 100, B = 90. The worn view = the base with a BAND x 120..
     -> worn, "refused", detail = the newest attempt's first reason; with an accepted GENERATED final whose
     current gate record says ``added_refused`` (reach 0.0428) -> worn, "added", detail "0.0428". A set
     choice wins: "worn" on the loose piece -> worn "set_worn"; "generated" on the added one -> generated
-    "set_generated". ``set_choice`` stores ``outfit_piece.piece_views`` = {"back": "worn"}; an update
+    "set_generated". ``inventory.patch_outfit_piece`` stores ``outfit_piece.piece_views`` = {"back": "worn"}; an update
     that does not name it keeps it; Auto drops the key.
 [4] Gate: a thin added strap is refused. Region = the band; the ghost = the band plus a STRAP x 196..199
     (4 px), y 500..599 up from the band's top. The margin (8 iterations of the cross: L1 distance 8) leaves
@@ -351,19 +351,19 @@ def world_parts():
         "ok": False, "added_refused": True, "added_reach": 0.0428, "gate_version": 7}}})
     check("accepted generated, added part", brief(fw.resolve("Demo", close, fsig, "front")),
           ("worn", "added", "0.0428", True))
-    fw.set_choice("Demo", loose, "front", "worn")
+    inventory.patch_outfit_piece(loose, {"piece_views": {"front": "worn"}})
     check("set worn on the loose piece", brief(fw.resolve("Demo", loose, gs.garment_fsig("Demo", loose), "front")),
           ("worn", "set_worn", "", False))
-    fw.set_choice("Demo", close, "front", "generated")
+    inventory.patch_outfit_piece(close, {"piece_views": {"front": "generated"}})
     check("set generated on the added one", brief(fw.resolve("Demo", close, fsig, "front")),
           ("generated", "set_generated", "", False))
-    fw.set_choice("Demo", close, "front", "auto")
-    fw.set_choice("Demo", close, "back", "worn")
+    inventory.patch_outfit_piece(close, {"piece_views": {"front": "auto"}})
+    inventory.patch_outfit_piece(close, {"piece_views": {"back": "worn"}})
     check("stored", (inventory.get_item(close)["outfit_piece"].get("piece_views")), {"back": "worn"})
     inventory.update_item(close, {"outfit_piece": {"slots": ["underwear_top"], "mesh_mode": "own_mesh"}})
     check("an update that does not name it keeps it", inventory.get_item(close)["outfit_piece"].get("piece_views"),
           {"back": "worn"})
-    fw.set_choice("Demo", close, "back", "auto")
+    inventory.patch_outfit_piece(close, {"piece_views": {"back": "auto"}})
     check("Auto drops the key", "piece_views" in inventory.get_item(close)["outfit_piece"], False)
     for path in final.parent.glob(f"{close}_*"):
         path.unlink()
@@ -390,7 +390,7 @@ def world_parts():
         return (r["steps"], r["hub_jobs"], r["note"])
 
     check("everything done but the fit", est(), (["fit"], 0, "no hub job"))
-    fw.set_choice("Demo", did, "back", "worn")
+    inventory.patch_outfit_piece(did, {"piece_views": {"back": "worn"}})
     check("back from the worn view", est(), (["ghost", "cutout", "mesh", "fit"], 2, "cutout 1 + mesh 1"))
     info = garments.piece_views_info("Demo", did, dsig)
     back, front = info["back"], info["front"]
@@ -402,9 +402,9 @@ def world_parts():
                                               front["options"]["generated"]["due"]),
           ([], [{"step": "ghost", "view": "front", "jobs": 0}, {"step": "cutout", "view": "front", "jobs": 1},
                 {"step": "mesh", "jobs": 1}, {"step": "fit", "jobs": 0}], []))
-    fw.set_choice("Demo", did, "back", "generated")
+    inventory.patch_outfit_piece(did, {"piece_views": {"back": "generated"}})
     check("back generated: nothing due", est(), (["fit"], 0, "no hub job"))
-    fw.set_choice("Demo", did, "back", "auto")
+    inventory.patch_outfit_piece(did, {"piece_views": {"back": "auto"}})
     check("back Auto: nothing due", est(), (["fit"], 0, "no hub job"))
 
 

@@ -135,6 +135,7 @@ def main() -> int:
         from app.core.users import create_user, get_user_by_id
         from fastapi.testclient import TestClient
 
+        from app.models.inventory import item_revision
         player_id = create_user("player_smoke", "smoke-password", allowed_characters=[])
 
         def session_user(request):
@@ -157,7 +158,7 @@ def main() -> int:
 
             r_admin = client.put(
                 f"/inventory/items/{item_id}",
-                json={"world_placeable": True, "world_size_m": "0.65"},
+                json={"base_revision": item_revision(get_item(item_id)), "world_placeable": True, "world_size_m": "0.65"},
                 headers={"x-test-user": "admin"},
             )
             check("[d] admin PUT 200", r_admin.status_code, 200)

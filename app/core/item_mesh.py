@@ -583,7 +583,7 @@ def start_generate(
         prior = {
             k: v
             for k, v in before.items()
-            if k not in ("status", "error", "auto_error", "auto_failed_at")
+            if k not in ("status", "error", "auto_error", "auto_failed_at", "step")
         }
         _write_meta(meta_path, {**prior, "status": "running", "started_at": utc_now_iso()})
 
@@ -803,7 +803,7 @@ _AUTO_IN_FLIGHT: set[str] = set()
 
 
 def _record_auto_failure(item_id: str, error_msg: str) -> None:
-    """Persist ``auto_error`` and ``auto_failed_at`` in ``model.json`` so automatic retries stop."""
+    """Persist ``auto_error`` and ``auto_failed_at`` in ``model.json``: why "Make image and mesh" made none."""
     err = (str(error_msg) or "automatic asset generation failed")[:300]
     try:
         with keyed_lock("item_mesh", item_id), write_gate.writing():
@@ -824,7 +824,7 @@ def _record_auto_failure(item_id: str, error_msg: str) -> None:
             _write_meta(
                 meta_path,
                 {
-                    **prior,
+                    **{k: v for k, v in prior.items() if k != "step"},
                     "status": status,
                     "auto_error": err,
                     "auto_failed_at": utc_now_iso(),
@@ -832,6 +832,19 @@ def _record_auto_failure(item_id: str, error_msg: str) -> None:
             )
     except Exception as exc:  # noqa: BLE001
         logger.debug("Item mesh %s: failed to record auto_error: %s", item_id, exc)
+
+
+def _mark_image_step(item_id: str, running: bool) -> None:
+    """The mesh record while its missing item image is rendered: "running" with ``step`` "image" — the tab says so and a
+    restart takes it up again. Off: a mark nobody replaced goes."""
+    glb_path, meta_path = mesh_paths(item_id)
+    with write_gate.writing(), _START_LOCK:
+        before = _read_meta(meta_path)
+        record = {k: v for k, v in before.items() if k not in ("error", "auto_error", "auto_failed_at", "step")}
+        if running:
+            _write_meta(meta_path, {**record, "status": "running", "step": "image", "started_at": utc_now_iso()})
+        elif before.get("step") == "image" and get_item(item_id):
+            _write_meta(meta_path, {**record, "status": "done" if glb_path.is_file() else "none"})
 
 
 def _auto_assets_worker(item_id: str) -> None:
@@ -860,7 +873,8 @@ def _auto_assets_worker(item_id: str) -> None:
         if not fresh or not fresh.get("world_placeable"):
             return
         glb_path, meta_path = mesh_paths(item_id)
-        if glb_path.is_file() or _read_meta(meta_path).get("status") == "running":
+        meta = _read_meta(meta_path)
+        if glb_path.is_file() or (meta.get("status") == "running" and meta.get("step") != "image"):
             return
 
         try:
@@ -870,14 +884,20 @@ def _auto_assets_worker(item_id: str) -> None:
             logger.warning("Automatic item mesh generation for %s failed to queue: %s", item_id, err)
             _record_auto_failure(item_id, err)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Automatic world assets worker for %s crashed: %s", item_id, exc)
+        logger.warning("World assets worker for %s crashed: %s", item_id, exc)
     finally:
+        try:
+            _mark_image_step(item_id, False)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Item mesh %s: the image mark stayed: %s", item_id, exc)
         with _AUTO_LOCK:
             _AUTO_IN_FLIGHT.discard(item_id)
 
 
 def ensure_world_assets(item_id: str) -> str:
-    """Ensure a ``world_placeable`` item has an image and 3D mesh queued.
+    """Start what a ``world_placeable`` item lacks: its image, then its 3D mesh with the defaults. Asked for by the
+    button of the Mesh tab (an earlier failure does not stop it), for a job a restart interrupted and for an item a package
+    makes (``inventory.add_item``) — never by the save of an editor.
 
     Returns one of ``"skipped"``, ``"present"``, ``"running"``, or ``"queued"``.
     Never raises.
@@ -908,8 +928,6 @@ def ensure_world_assets(item_id: str) -> str:
             meta = _read_meta(meta_path)
             if meta.get("status") == "running":
                 return "running"
-            if meta.get("auto_error") or meta.get("status") in ("failed", "error"):
-                return "skipped"
             if not media_generation_enabled():
                 return "skipped"
             _AUTO_IN_FLIGHT.add(iid)
@@ -921,6 +939,7 @@ def ensure_world_assets(item_id: str) -> str:
             name=f"item-assets-{iid[:8]}",
         )
         try:
+            _mark_image_step(iid, True)
             worker.start()
         except BaseException:
             with _AUTO_LOCK:
@@ -940,11 +959,11 @@ def recover_interrupted() -> Dict[str, int]:
     the Mesh tab and make ``ensure_world_assets`` treat the item as in flight
     forever. Such a record becomes ``done`` when a published ``model.glb``
     exists (an interrupted reduce keeps the old mesh) and ``none`` otherwise,
-    marked with ``interrupted_at`` — an interruption is not an automatic
-    failure, so no ``auto_error`` is written. Afterwards every
-    world-placeable item without a mesh, an ``auto_error`` or a failed
-    record gets its automatic generation started again. Not an item a
-    variant has unchanged from its base: the base's mesh comes with a sync.
+    marked with ``interrupted_at`` — an interruption is no failure, so no
+    ``auto_error`` is written — and the job of a world-placeable item without
+    a mesh starts again. An item that only lacks a mesh is left alone: nobody
+    asked for one. So is an item a variant has unchanged from its base: the
+    base's mesh comes with a sync.
     """
     from app.models.inventory import list_items
 
@@ -962,21 +981,20 @@ def recover_interrupted() -> Dict[str, int]:
             glb_path, meta_path = mesh_paths(item_id)
             with keyed_lock("item_mesh", item_id), write_gate.writing():
                 meta = _read_meta(meta_path)
-                if meta.get("status") == "running":
-                    record = {k: v for k, v in meta.items() if k != "started_at"}
+                interrupted = meta.get("status") == "running"
+                if interrupted:
+                    record = {k: v for k, v in meta.items() if k not in ("started_at", "step")}
                     record["status"] = "done" if glb_path.is_file() else "none"
                     record["interrupted_at"] = utc_now_iso()
                     _write_meta(meta_path, record)
                     counts["reset"] += 1
-                    meta = record
-            if (item.get("world_placeable") and ("item", item_id) not in carried and not glb_path.is_file()
-                    and not meta.get("auto_error")
-                    and meta.get("status") not in ("failed", "error")):
+            if (interrupted and item.get("world_placeable") and ("item", item_id) not in carried
+                    and not glb_path.is_file()):
                 if ensure_world_assets(item_id) == "queued":
                     counts["requeued"] += 1
         except Exception as exc:  # noqa: BLE001 — one broken item never stops the sweep
             logger.warning("Item mesh recovery for %s failed: %s", item_id, exc)
     if counts["reset"] or counts["requeued"]:
-        logger.info("Item mesh recovery: %d interrupted record(s) reset, %d automatic generation(s) started",
+        logger.info("Item mesh recovery: %d interrupted record(s) reset, %d generation(s) started again",
                     counts["reset"], counts["requeued"])
     return counts

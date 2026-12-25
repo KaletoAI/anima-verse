@@ -1,7 +1,7 @@
 """Inventory routes: manage items, room items and character inventories."""
 import io
 import time
-from fastapi import APIRouter, Request, HTTPException, Query, UploadFile, File, Depends
+from fastapi import APIRouter, Body, Request, HTTPException, Query, UploadFile, File, Depends
 from fastapi.responses import FileResponse, StreamingResponse
 from typing import Dict, Any, List
 from app.core.auth_dependency import get_current_user, get_current_user_optional, require_admin
@@ -38,7 +38,13 @@ def list_items_route(include_shared: int = Query(0, description="Include shared 
                 items.append({**s, "_shared": True})
     # design G: a part item (buckle / pendant / charm) is marked, so pickers that put items in an inventory or on a
     # slot can leave it out
-    return {"items": [{**i, "part": True} if is_part(i) else i for i in items]}
+    return {"items": [_as_editor(i, part=True) if is_part(i) else _as_editor(i) for i in items]}
+
+
+def _as_editor(item: Dict[str, Any], **marks: Any) -> Dict[str, Any]:
+    """An item as the item routes answer it: with the ``revision`` its next save names."""
+    from app.models.inventory import item_revision
+    return {**item, **marks, "revision": item_revision(item)}
 
 
 @router.get("/items-shared")
@@ -236,7 +242,7 @@ def get_item_route(
     item = get_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
-    return {"item": item}
+    return {"item": _as_editor(item)}
 
 
 @router.post("/items")
@@ -278,7 +284,8 @@ def _create_item_route_sync(body: Any, lang: str = "en") -> Dict[str, Any]:
             portable=body.get("portable", True),
             extra_fields=body,
             world_placeable=body.get("world_placeable", False),
-            world_size_m=body.get("world_size_m"))
+            world_size_m=body.get("world_size_m"),
+            make_assets=False)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     # Apply magic fields immediately: add_item does not accept them directly,
@@ -292,7 +299,7 @@ def _create_item_route_sync(body: Any, lang: str = "en") -> Dict[str, Any]:
     ) if k in body}
     if _extras:
         item = update_item(item["id"], _extras) or item
-    return {"ok": True, "item": item}
+    return {"ok": True, "item": _as_editor(get_item(item["id"]) or item)}
 
 
 @router.post("/items/suggest-back-text")
@@ -318,7 +325,9 @@ def suggest_back_text_route(body: Dict[str, Any], _admin=Depends(require_admin))
 
 @router.put("/items/{item_id}")
 async def update_item_route(item_id: str, request: Request, lang: str = "en") -> Dict[str, Any]:
-    """Update an item. 409 for a hairstyle, and for a change that would make the item one."""
+    """The save of the Items tab. ``base_revision`` is the ``revision`` the item was loaded with: 428 without it, 409
+    ``stale`` when the item changed since; the answered item carries the next one. Starts no job. 409 for a hairstyle, and
+    for a change that would make the item one."""
     import asyncio
     body = await request.json()
     return await asyncio.to_thread(_update_item_route_sync, item_id, body, lang)
@@ -326,17 +335,28 @@ async def update_item_route(item_id: str, request: Request, lang: str = "en") ->
 
 def _update_item_route_sync(item_id: str, body: Any, lang: str = "en") -> Dict[str, Any]:
     """The blocking body of ``update_item_route`` — runs in the threadpool."""
-    user_id = body.get("user_id", "")
-
+    from app.core.i18n import t
+    from app.models.inventory import StaleItem
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Body must be a JSON object")
     # Keep the old prompt_fragment: invalidate variants only when this value
     # changes. Their cache depends on the prompt, not the name or image.
     updates = {k: v for k, v in body.items() if k != "user_id"}
     prev = get_item(item_id) or {}
     _refuse_hairstyle(prev, lang)
     _refuse_hairstyle({**prev, **updates}, lang)
+    base = body.get("base_revision")
+    if prev and base is None:
+        raise HTTPException(status_code=428, detail={
+            "code": "revision_required", "message": t("Reload the item before saving.", lang)})
+    if base is not None and not isinstance(base, str):
+        raise HTTPException(status_code=400, detail="base_revision must be a string")
     prev_fragment = (prev.get("prompt_fragment") or "").strip()
     try:
-        updated = update_item(item_id, updates)
+        updated = update_item(item_id, updates, base_revision=base, make_assets=False)
+    except StaleItem:
+        raise HTTPException(status_code=409, detail={"code": "stale", "message": t(
+            "This item was changed elsewhere since you opened it. Reload it to continue; your edits here are lost.", lang)})
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if not updated:
@@ -349,7 +369,23 @@ def _update_item_route_sync(item_id: str, body: Any, lang: str = "en") -> Dict[s
             invalidate_variants_for_item(item_id)
         except Exception as e:
             logger.debug("Variant invalidation failed: %s", e)
-    return {"ok": True, "item": updated}
+    return {"ok": True, "item": _as_editor(get_item(item_id) or updated)}
+
+
+@router.patch("/items/{item_id}/outfit-piece")
+def patch_outfit_piece_route(item_id: str, body: Any = Body(...), lang: str = "en",
+                             _admin=Depends(require_admin)) -> Dict[str, Any]:
+    """The item settings of a garment (Wardrobe row, piece dialog, template dialog): changes only the keys sent inside
+    ``outfit_piece`` (``inventory.patch_outfit_piece``), for every wearer, and runs nothing. 400 for a key or value it does
+    not know, with nothing stored."""
+    from app.models.inventory import NoSuchItem, patch_outfit_piece
+    _refuse_hairstyle(get_item(item_id), lang)
+    try:
+        return {"ok": True, "item": _as_editor(patch_outfit_piece(item_id, body))}
+    except NoSuchItem:
+        raise HTTPException(status_code=404, detail="Item not found")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.delete("/items/{item_id}")
@@ -467,6 +503,27 @@ async def generate_item_mesh_route(item_id: str, request: Request) -> Dict[str, 
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/items/{item_id}/make-assets")
+def make_item_assets_route(item_id: str, lang: str = "en", _admin=Depends(require_admin)) -> Dict[str, Any]:
+    """"Make image and mesh" of a placeable item: renders the item image when there is none, then the mesh with the
+    defaults. ``{status}``: queued / running / present. 409 for an item that is not placeable and with media generation
+    switched off."""
+    from app.core import item_mesh
+    from app.core.i18n import t
+    from app.imagegen.base import MediaGenerationDisabled, media_generation_enabled
+    item = get_item(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    if not item.get("world_placeable"):
+        raise HTTPException(status_code=409, detail=t("Only an item that is placeable in the world needs a mesh.", lang))
+    if not media_generation_enabled():
+        raise MediaGenerationDisabled("Media generation is disabled for this world")
+    status = item_mesh.ensure_world_assets(item_id)
+    if status == "skipped":
+        raise HTTPException(status_code=500, detail=t("Nothing was started — see the server log.", lang))
+    return {"status": status}
 
 
 @router.post("/items/{item_id}/mesh/reduce")

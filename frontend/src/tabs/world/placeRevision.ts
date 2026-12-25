@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { ApiError } from '../../lib/api'
+import { isStale } from '../../lib/stale'
 import { useToast } from '../../lib/Toast'
 import type { Location, Room } from './worldTypes'
 
@@ -30,13 +30,6 @@ export interface PlaceRevision {
   stale: boolean
 }
 
-/** Refused because the place changed since it was loaded (or was loaded before the server knew revisions). */
-function isStalePlace(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return false
-  const code = (error.detail as { code?: unknown } | null)?.code
-  return code === 'stale' || code === 'revision_required'
-}
-
 export function usePlaceRevision(location: Location): PlaceRevision {
   const { t } = useI18n()
   const { toast } = useToast()
@@ -50,7 +43,7 @@ export function usePlaceRevision(location: Location): PlaceRevision {
     if (answer?.revision && answer.revision_before === base.current) base.current = answer.revision
   }, [])
   const failed = useCallback((error: unknown) => {
-    if (isStalePlace(error)) setStale(true)
+    if (isStale(error)) setStale(true)
     else toast(t('Error') + ': ' + (error as Error).message, 'error')
   }, [t, toast])
   return useMemo(() => ({ base: () => base.current, written, failed, stale }), [written, failed, stale])

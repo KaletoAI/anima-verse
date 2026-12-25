@@ -30,9 +30,10 @@
  *     "Das eigene Mesh dieses Teils und seine Anpassungen (7 Dateien, 978 KB) werden beim nächsten Aufräumen
  *     gelöscht. Später zurück auf Eigenes Mesh kostet bis zu 14 Hub-Jobs (Mesh) plus die Anpassung auf der CPU.
  *     Gespeichert für Bea, Demo."; every English string of the helper and the select has a de.json key.
- * [5] Sources: MeshModeSelect asks `/own-mesh-files` only when leaving Own mesh, shows the in-app ConfirmDialog
- *     (confirmLabel "Switch anyway", Cancel = onClose → setAsk(null), nothing saved), saves (`save(next)`, the one
- *     PUT of mesh_mode) from onConfirm or when there is nothing to confirm; no window.confirm; the route
+ * [5] Sources: the Save of the Wardrobe row (PieceItemSettings) asks `/own-mesh-files` only when it leaves Own mesh, shows
+ *     the in-app ConfirmDialog (confirmLabel "Switch anyway", Cancel = onClose → setAsk(null), nothing saved), stores
+ *     (`store()`, the one PATCH) from onConfirm or when there is nothing to confirm; choosing a mode only edits the draft
+ *     (MeshModeSelect calls no route); no window.confirm; the route
  *     `/items/{item_id}/own-mesh-files` exists, admin-only, and calls `artefact_graph.own_mesh_files`.
  */
 import { readFileSync } from 'node:fs'
@@ -131,15 +132,16 @@ check('[4] every string has a de.json key', missing, [])
 
 // [5]
 const wg = readFileSync(join(ROOT, 'frontend/src/tabs/characters/WardrobeGarment.tsx'), 'utf8')
-const sel = wg.slice(wg.indexOf('export function MeshModeSelect'), wg.indexOf('const MATERIAL_LABELS'))
+const sel = wg.slice(wg.indexOf('export function PieceItemSettings'), wg.indexOf('const MATERIAL_LABELS'))
+const select = sel.slice(sel.indexOf('function MeshModeSelect'))
 check('[5] asks the count only when leaving Own mesh',
-  /if \(leavesOwnMesh\(mode, next\)\) \{[\s\S]*?apiGet<OwnMeshFiles>\(`\$\{url\}\/own-mesh-files`\)/.test(sel), true)
-check('[5] a confirmation waits instead of saving', /if \(warning\) \{\s*setAsk\(\{ next, \.\.\.warning \}\)\s*return\s*\}/.test(sel), true)
+  /if \(leavesOwnMesh\(mode, draft\.mesh_mode\)\) \{[\s\S]*?apiGet<OwnMeshFiles>\(`[^`]*\/own-mesh-files`\)/.test(sel), true)
+check('[5] a confirmation waits instead of saving', /if \(warning\) \{\s*setAsk\(warning\)\s*return\s*\}/.test(sel), true)
 check('[5] in-app ConfirmDialog, "Switch anyway"', /<ConfirmDialog[\s\S]*?confirmLabel=\{t\('Switch anyway'\)\}/.test(sel), true)
 check('[5] Cancel saves nothing', /onClose=\{\(\) => setAsk\(null\)\}/.test(sel), true)
-check('[5] confirm saves the mode', /onConfirm=\{\(\) => \{ const next = ask\?\.next; setAsk\(null\); if \(next\) void save\(next\) \}\}/.test(sel), true)
-check('[5] one PUT of mesh_mode, in save()', (sel.match(/mesh_mode: next/g) || []).length === 1
-  && /const save = async[\s\S]*?mesh_mode: next/.test(sel), true)
+check('[5] confirm saves the mode', /onConfirm=\{\(\) => \{ setAsk\(null\); void store\(\) \}\}/.test(sel), true)
+check('[5] one PATCH, in the draft\'s save', [(sel.match(/patchPiece\(/g) || []).length, /save: async \(changed\) => \{\s*await patchPiece\(itemId, changed\)/.test(sel)], [1, true])
+check('[5] choosing a mode calls no route', /\bapi(Get|Post|Put|Patch)\b|patchPiece/.test(select), false)
 check('[5] no native dialog', /window\.(confirm|alert|prompt)|\bconfirm\(/.test(sel), false)
 const inv = readFileSync(join(ROOT, 'app/routes/inventory.py'), 'utf8')
 check('[5] the route', /@router\.get\("\/items\/\{item_id\}\/own-mesh-files"\)\ndef \w+\(item_id: str, _admin=Depends\(require_admin\)\)[\s\S]*?artefact_graph\.own_mesh_files\(item_id\)/.test(inv), true)

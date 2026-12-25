@@ -72,7 +72,7 @@ THE SCENE (a blazer with a V-neck, as Kira's ``item_5bfe0cbc``, in rectangles):
     final 1678); the front's record ``opening`` found + applied (Auto), the back's not found ("the worn view shows
     no body inside the piece"); the front's alpha is 0 in the middle of the V (row 450, column 767 -> cut-out frame
     ((767 - 768 + 419) x 2, (450 - 535 + 419) x 2) = (836, 668)) and 255 in the band behind the neck (row 230 ->
-    (836, 228)). Off on the front (``set_choice``): stored ``{"front": "off"}``; an update that does not name it
+    (836, 228)). Off on the front (``inventory.patch_outfit_piece``): stored ``{"front": "off"}``; an update that does not name it
     keeps it; the fingerprint is unchanged; ``cutout_openings_info`` front due [cutout front 0, mesh 1, fit 0]
     (reusable: same piece-only image, upscale applied), its options auto [] / off the same; the back's options both
     [] (no opening found: Off changes nothing). ``run_estimate`` with a prepared mesh accepted and the fit missing:
@@ -447,7 +447,7 @@ def part_chain():
           ("auto", [], True, [{"step": "cutout", "view": "front", "jobs": 0}, {"step": "mesh", "jobs": 1},
                               {"step": "fit", "jobs": 0}], []))
 
-    go.set_choice("Demo", iid, "front", "off")
+    inventory.patch_outfit_piece(iid, {"cutout_openings": {"front": "off"}})
     check("stored", inventory.get_item(iid)["outfit_piece"].get("cutout_openings"), {"front": "off"})
     inventory.update_item(iid, {"outfit_piece": {"slots": ["outer"], "mesh_mode": "own_mesh"}})
     check("an update that does not name it keeps it", inventory.get_item(iid)["outfit_piece"].get("cutout_openings"),
@@ -467,7 +467,7 @@ def part_chain():
           (0, "reused", True, False))
     check("alpha at the V now 255", alpha_at("front", (836, 668)), 255)
     check("nothing due", garments.cutout_openings_info("Demo", iid, fsig)["front"]["due"], [])
-    go.set_choice("Demo", iid, "front", "auto")
+    inventory.patch_outfit_piece(iid, {"cutout_openings": {"front": "auto"}})
     check("Auto drops the key", "cutout_openings" in inventory.get_item(iid)["outfit_piece"], False)
     check("Auto: due again", garment_images.cutout_due("Demo", iid, fsig, "front"), True)
     garment_images.cut_out("Demo", iid, fsig, "front")

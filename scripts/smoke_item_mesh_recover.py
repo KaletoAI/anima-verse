@@ -16,8 +16,8 @@ Hand-derived expectations for item_mesh.recover_interrupted():
 [c] non-placeable item, running, no glb -> status "none"; no ensure call.
 [d] placeable item without glb whose record carries auto_error -> untouched, no ensure call.
 [e] placeable item with a "done" record and a glb -> model.json byte-identical, no ensure call.
-[f] placeable item with no record at all and no glb -> ensure called (a mesh is missing).
-    Returned counts: reset == 3 ([a], [b], [c]); requeued == 2 ([a], [f]; the recorder
+[f] placeable item with no record at all and no glb -> nothing: nobody asked for a mesh.
+    Returned counts: reset == 3 ([a], [b], [c]); requeued == 1 ([a]; the recorder
     answers "queued").
 """
 import json
@@ -54,17 +54,14 @@ def main() -> int:
         logging.disable(logging.INFO)
 
         from app.core import item_mesh
-        from app.imagegen import base as imagegen_base
         from app.models.inventory import add_item
 
-        # No automatic run may start while the fixtures are created.
-        with patch.object(imagegen_base, "media_generation_enabled", return_value=False):
-            a = add_item(name="Recover A", world_placeable=True)["id"]
-            b = add_item(name="Recover B", world_placeable=True)["id"]
-            c = add_item(name="Recover C", world_placeable=False)["id"]
-            d = add_item(name="Recover D", world_placeable=True)["id"]
-            e = add_item(name="Recover E", world_placeable=True)["id"]
-            f = add_item(name="Recover F", world_placeable=True)["id"]
+        a = add_item(name="Recover A", world_placeable=True, make_assets=False)["id"]
+        b = add_item(name="Recover B", world_placeable=True, make_assets=False)["id"]
+        c = add_item(name="Recover C", world_placeable=False)["id"]
+        d = add_item(name="Recover D", world_placeable=True, make_assets=False)["id"]
+        e = add_item(name="Recover E", world_placeable=True, make_assets=False)["id"]
+        add_item(name="Recover F", world_placeable=True, make_assets=False)
 
         def write(item_id, meta, glb=None):
             glb_path, meta_path = item_mesh.mesh_paths(item_id)
@@ -113,8 +110,8 @@ def main() -> int:
         print("[e] done record untouched")
         check("[e] byte-identical", e_meta.read_bytes(), e_before)
         print("[f] calls and counts")
-        check("ensure calls", sorted(calls), sorted([a, f]))
-        check("counts", counts, {"reset": 3, "requeued": 2})
+        check("ensure calls", calls, [a])
+        check("counts", counts, {"reset": 3, "requeued": 1})
 
     if FAILURES:
         print(f"FAIL: {len(FAILURES)} check(s) failed: {FAILURES}")

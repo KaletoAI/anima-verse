@@ -103,7 +103,8 @@ def main():
             for adapter in (
                 lambda: _create_item_route_sync({'name': 'invalid', 'category': 'outfit_piece',
                     'outfit_piece': {'slots': ['top'], 'motion_damping': bad}}),
-                lambda: _update_item_route_sync(a['id'], {'outfit_piece': {
+                lambda: _update_item_route_sync(a['id'], {
+                    'base_revision': inventory.item_revision(inventory.get_item(a['id'])), 'outfit_piece': {
                     **a['outfit_piece'], 'motion_damping': bad}}),
             ):
                 try:

@@ -13,6 +13,7 @@ Storage:
 """
 from contextlib import contextmanager
 import copy
+import hashlib
 import json
 import math
 import random
@@ -753,6 +754,14 @@ def _validate_passive_bonuses(properties):
         raise ValueError("bonus_when must be equipped or carried")
 
 
+def _start_world_assets(item_id: str) -> None:
+    try:
+        from app.core.item_mesh import ensure_world_assets
+        ensure_world_assets(item_id)
+    except Exception:
+        logger.exception("Failed to ensure world assets for item %s", item_id)
+
+
 def add_item(name: str,
     description: str = "",
     category: str = "tool",
@@ -775,7 +784,8 @@ def add_item(name: str,
     garment: Optional[Dict[str, Any]] = None,
     world_placeable: bool = False,
     world_size_m: Any = None,
-    origin: str = "") -> Dict[str, Any]:
+    origin: str = "",
+    make_assets: bool = True) -> Dict[str, Any]:
     """Create an item with an optional explicit ID and localized extra fields.
 
     Empty IDs are derived from the name with a unique numeric suffix.
@@ -785,6 +795,8 @@ def add_item(name: str,
     item only, like ``outfit_piece`` on an outfit piece.
     ``origin="play"`` marks an item that play itself creates (a quest, the
     outfit skill; ``core.play_origin``); it is not part of the returned item.
+    A placeable item made by a package gets its image and mesh in the background;
+    ``make_assets=False`` (the save of an editor) starts nothing.
     """
     if category not in VALID_ITEM_CATEGORIES:
         category = "tool"
@@ -898,12 +910,8 @@ def add_item(name: str,
     _save_items([item], origin=origin)
     logger.info("Item erstellt: %s '%s' (category=%s, rarity=%s)",
                 item["id"], name, category, rarity)
-    if item.get("world_placeable"):
-        try:
-            from app.core.item_mesh import ensure_world_assets
-            ensure_world_assets(item["id"])
-        except Exception:
-            logger.exception("Failed to ensure world assets for new item %s", item["id"])
+    if make_assets and item.get("world_placeable"):
+        _start_world_assets(item["id"])
     return item
 
 
@@ -1035,9 +1043,91 @@ def _clean_back_text(item: Dict[str, Any]) -> None:
         item.pop(FIELD, None)
 
 
+#: What an item revision leaves out: the picture (a finished render is no edit of the form), the marks the readers add and
+#: the old slot column, which only the list reader fills in.
+_REVISION_SKIPS = ("image", "image_meta", "_shared", "slots")
+
+
+def item_revision(item: Dict[str, Any]) -> str:
+    """Hash of a stored item as an editor sees it; another one after every change but a new picture."""
+    seen = {key: value for key, value in item.items() if key not in _REVISION_SKIPS}
+    return hashlib.sha256(json.dumps(seen, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
+
+
+class StaleItem(Exception):
+    """The item changed since the caller loaded it."""
+
+
+class NoSuchItem(LookupError):
+    """There is no item with this id."""
+
+
+def _choices_by_view(key: str, value: Any, views, choices) -> Dict[str, str]:
+    if (not isinstance(value, dict) or not value
+            or any(view not in views or choice not in choices for view, choice in value.items())):
+        raise ValueError(f"{key} must map {' / '.join(views)} to {' / '.join(choices)}")
+    return value
+
+
+def _piece_patch(piece: Dict[str, Any], changes: Dict[str, Any]) -> Dict[str, Any]:
+    """``piece`` with ``changes`` in it; ValueError for a key the patch does not know or a value the piece cannot have."""
+    from app.core import garment_from_worn, garment_openings, piece_material
+    from app.core.garment_clothing import GHOST_TEXT_AUTO, GHOST_TEXTS
+    from app.core.garment_set import FOOTWEAR_SLOT, MESH_MODES
+    from app.core.garment_store import GARMENT_VIEWS, IMAGE_VIEWS
+    out = dict(piece)
+    single = {"mesh_mode": (None, *MESH_MODES), "material": piece_material.MATERIALS, "closable": (True, False),
+              "ghost_text": (GHOST_TEXT_AUTO, *GHOST_TEXTS)}
+    by_view = {"piece_views": (IMAGE_VIEWS, garment_from_worn.CHOICES),
+               "cutout_openings": (GARMENT_VIEWS, garment_openings.CHOICES)}
+    for key, value in changes.items():
+        if key in by_view:
+            named = _choices_by_view(key, value, *by_view[key])
+            stored = piece.get(key) if isinstance(piece.get(key), dict) else {}
+            out[key] = {**stored, **named}  # the cleaner drops "auto"
+        elif key not in single:
+            raise ValueError(f"{str(key)[:40]!r} cannot be changed here")
+        elif key == "closable":
+            if not isinstance(value, bool):
+                raise ValueError("closable must be true or false")
+            if value and set(piece.get("slots") or ()) == {FOOTWEAR_SLOT}:
+                raise ValueError("Footwear cannot be worn open")
+            out[key] = value
+        else:
+            if value is not None and not isinstance(value, str) or value not in single[key]:
+                raise ValueError(f"{key} must be one of {', '.join(str(c) for c in single[key] if c)}")
+            out[key] = value  # the cleaner drops "auto" and None
+    return out
+
+
+def patch_outfit_piece(item_id: str, changes: Dict[str, Any]) -> Dict[str, Any]:
+    """Change exactly the keys of ``changes`` inside the item's ``outfit_piece``, in one step under its lock (the piece is
+    shared by every wearer); everything else stays as stored. Runs nothing. Keys: ``mesh_mode`` (None = the default),
+    ``material``, ``closable``, ``ghost_text``, and per view ``piece_views`` / ``cutout_openings``, where a view that is not
+    named stays; "auto" drops a choice. The stored item. NoSuchItem, or ValueError with nothing stored."""
+    if not isinstance(changes, dict) or not changes:
+        raise ValueError("Name at least one setting of the outfit piece")
+    with outfit_piece_lock(item_id):
+        item = get_item(item_id)
+        if not item:
+            raise NoSuchItem(item_id)
+        if item.get("category") != "outfit_piece":
+            raise ValueError(f"{str(item_id)[:80]!r} is no outfit piece")
+        piece = item.get("outfit_piece") if isinstance(item.get("outfit_piece"), dict) else {}
+        saved = update_item(item_id, {"outfit_piece": _piece_patch(piece, changes)})
+        if saved is None:
+            raise NoSuchItem(item_id)
+    logger.info("Outfit piece %s: %s", item_id, changes)
+    return saved
+
+
 def update_item(item_id: str,
-    updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    updates: Dict[str, Any], *, base_revision: Optional[str] = None,
+    make_assets: bool = True) -> Optional[Dict[str, Any]]:
     """Update a world or shared item; callers must be admin-only.
+
+    ``base_revision`` (an editor that was open for a while): StaleItem when the stored item has another one by now;
+    looked at under the lock of the write. ``make_assets``: as in ``add_item``, when the item becomes placeable.
 
     Changing a field that reaches the image prompt invalidates the cached
     renders of every combination this item is part of (see
@@ -1187,6 +1277,10 @@ def update_item(item_id: str,
     # its read and this write one step (RLock). Only around the read+write —
     # the follow-ups below run after both locks are released.
     with _item_locks(item_id):
+        if base_revision is not None:
+            stored = get_item(item_id)
+            if stored and item_revision(stored) != base_revision:
+                raise StaleItem(item_id)
         # Write shared items to shared/items/items.json.
         if is_shared_item(item_id):
             shared = _load_shared_items()
@@ -1231,11 +1325,8 @@ def update_item(item_id: str,
     if not _placeable_before and bool(found.get("world_placeable", False)):
         from app.core.item_placement import backfill_anchors
         backfill_anchors(item_id)
-        try:
-            from app.core.item_mesh import ensure_world_assets
-            ensure_world_assets(item_id)
-        except Exception:
-            logger.exception("Failed to ensure world assets for updated item %s", item_id)
+        if make_assets:
+            _start_world_assets(item_id)
     return found
 
 

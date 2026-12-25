@@ -59,6 +59,8 @@ import { SHELL_REBUILD_VIEWS, fitRowGate } from './garmentStyle'
 const WARN_HINT: CSSProperties = { color: 'var(--warning, #d29922)' }
 import { GarmentMeshTiles } from './GarmentMeshView'
 import type { MeshAllowance } from './GarmentMeshView'
+import { openingKey, viewKey } from './garmentDraft'
+import type { GarmentEdit } from './garmentDraft'
 import { MeshShapeControl } from './MeshShapeControl'
 import { MeshJobFetch } from './MeshJobFetch'
 import { MeshRegenerateDialog } from './MeshRegenerateDialog'
@@ -285,9 +287,11 @@ function dueJobs(due: PieceViewDue[]): number {
 }
 
 /** "Piece-only views from" of one piece-only view (Ruling A46): the picker (each option with what it makes due), the plain
- *  reason under it and what is due now. Saving runs nothing. */
-function PieceViewSourcePicker({ info, label, disabled, onSet }: {
+ *  reason under it and what is due — now, or once the edit is saved. */
+function PieceViewSourcePicker({ info, value, label, disabled, onSet }: {
   info: PieceViewInfo
+  /** The choice as edited (the dialog's draft). */
+  value: PieceViewChoice
   label: string
   disabled: boolean
   onSet: (choice: PieceViewChoice) => void
@@ -306,7 +310,7 @@ function PieceViewSourcePicker({ info, label, disabled, onSet }: {
     return `${name} · ${t('then {n}').replace('{n}', upToText(dueJobs(o.due), t))} + ${t('fit')}`
   }
   const reason = info.why ? pieceViewReason(info as PieceViewOption, t) : ''
-  const due = info.due || []
+  const due = (value === info.choice ? info.due : options[value].due) || []
   const title = [
     `${t('Piece-only views from')} · ${label}`,
     checking ? t(CHECKING_TEXT) : reason,
@@ -322,7 +326,7 @@ function PieceViewSourcePicker({ info, label, disabled, onSet }: {
         title={title}>
         <span>{t('Piece-only views from')}</span>
         <select className="ga-input" style={{ fontSize: '0.95em', padding: '0 2px', maxWidth: '100%' }}
-          value={info.choice} disabled={disabled} aria-label={`${t('Piece-only views from')} · ${label}`}
+          value={value} disabled={disabled} aria-label={`${t('Piece-only views from')} · ${label}`}
           onChange={(e) => onSet(e.target.value as PieceViewChoice)}>
           {(['auto', 'generated', 'worn'] as PieceViewChoice[]).map((c) => (
             <option key={c} value={c}>{text(c)}</option>
@@ -333,7 +337,7 @@ function PieceViewSourcePicker({ info, label, disabled, onSet }: {
         <div className="ga-hint" style={{ fontSize: '0.7em' }}>{t(CHECKING_TEXT)}</div>
       ) : due.length ? (
         <div className="ga-hint" style={{ fontSize: '0.7em', color: 'var(--warning, #d29922)' }} title={reason}>
-          {t('Now due')}: {pieceViewDueText(due, t)}
+          {value === info.choice ? t('Now due') : t('Due once saved')}: {pieceViewDueText(due, t)}
         </div>
       ) : null}
     </div>
@@ -347,9 +351,11 @@ const GHOST_TEXT_NAME: Record<GhostTextClass, string> = {
 }
 
 /** A183, "Piece-only text": which text the piece's piece-only renders say — Auto (by the slots), the collar text, the
- *  waistband text or the person removed only (a bra, gloves, a belt). Saving runs nothing and makes nothing due. */
-function GhostTextPicker({ info, disabled, onSet }: {
+ *  waistband text or the person removed only (a bra, gloves, a belt). It makes nothing due. */
+function GhostTextPicker({ info, value, disabled, onSet }: {
   info: GhostTextInfo
+  /** The choice as edited (the dialog's draft). */
+  value: GhostTextChoice
   disabled: boolean
   onSet: (choice: GhostTextChoice) => void
 }) {
@@ -366,7 +372,7 @@ function GhostTextPicker({ info, disabled, onSet }: {
     <label style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', fontSize: '0.75em' }} title={title}>
       <span>{t('Piece-only text')}</span>
       <select className="ga-input" style={{ fontSize: '0.95em', padding: '0 2px', maxWidth: '100%' }}
-        value={info.choice} disabled={disabled} aria-label={t('Piece-only text')}
+        value={value} disabled={disabled} aria-label={t('Piece-only text')}
         onChange={(e) => onSet(e.target.value as GhostTextChoice)}>
         {choices.map((c) => <option key={c} value={c}>{name(c)}</option>)}
       </select>
@@ -403,9 +409,11 @@ function UploadViewButton({ label, disabled, onUpload }: {
 const OPENING_CHOICE: Record<CutoutOpeningChoice, string> = { auto: 'Auto', off: 'Off' }
 
 /** "Openings from the worn view" of one cut-out view (Ruling A60): the picker (each option with what it makes due)
- *  and what is due now. Saving runs nothing. */
-function CutoutOpeningsPicker({ info, label, disabled, onSet }: {
+ *  and what is due — now, or once the edit is saved. */
+function CutoutOpeningsPicker({ info, value, label, disabled, onSet }: {
   info: CutoutOpeningInfo
+  /** The choice as edited (the dialog's draft). */
+  value: CutoutOpeningChoice
   label: string
   disabled: boolean
   onSet: (choice: CutoutOpeningChoice) => void
@@ -419,7 +427,7 @@ function CutoutOpeningsPicker({ info, label, disabled, onSet }: {
     if (choice === info.choice || !o.due.length) return name
     return `${name} · ${t('then {n}').replace('{n}', upToText(dueJobs(o.due), t))} + ${t('fit')}`
   }
-  const due = info.due || []
+  const due = (value === info.choice ? info.due : options[value].due) || []
   const title = [
     `${t('Openings from the worn view')} · ${label}`,
     t('Auto: the cut-out is transparent where the worn view shows the body through an enclosed opening of the piece (a neckline, an open front), so the mesh gets a real hole. Off: the cut-out stays as the piece-only view shows it.'),
@@ -435,7 +443,7 @@ function CutoutOpeningsPicker({ info, label, disabled, onSet }: {
         title={title}>
         <span>{t('Openings from the worn view')}</span>
         <select className="ga-input" style={{ fontSize: '0.95em', padding: '0 2px', maxWidth: '100%' }}
-          value={info.choice} disabled={disabled} aria-label={`${t('Openings from the worn view')} · ${label}`}
+          value={value} disabled={disabled} aria-label={`${t('Openings from the worn view')} · ${label}`}
           onChange={(e) => onSet(e.target.value as CutoutOpeningChoice)}>
           {(['auto', 'off'] as CutoutOpeningChoice[]).map((c) => (
             <option key={c} value={c}>{text(c)}</option>
@@ -444,7 +452,7 @@ function CutoutOpeningsPicker({ info, label, disabled, onSet }: {
       </label>
       {due.length ? (
         <div className="ga-hint" style={{ fontSize: '0.7em', color: 'var(--warning, #d29922)' }}>
-          {t('Now due')}: {pieceViewDueText(due, t)}
+          {value === info.choice ? t('Now due') : t('Due once saved')}: {pieceViewDueText(due, t)}
         </div>
       ) : null}
     </div>
@@ -499,7 +507,7 @@ function upToText(n: number, t: (s: string) => string): string {
 }
 
 export function GarmentStepGrid({ garment, imageSteps, stepLabels, limits, fitChips, busy, onRun, feedback,
-  viewRuns = null, useRuns = null, onUse, onPieceView, onCutoutOpening, onUploadView, onGhostText, meshFetchUrl = null, meshBackendsUrl = null, onMeshFetched, pieceName = '',
+  viewRuns = null, useRuns = null, onUse, edit, onUploadView, meshFetchUrl = null, meshBackendsUrl = null, onMeshFetched, pieceName = '',
   meshAllowance = null, refitOn = '', refitBlock = '', shownFit = null, onMeshUse, imageUseBusy, onMeshDelete,
   onMeshDeleteAll, meshDeleteBlock = '' }: {
   garment: GarmentInfo | null
@@ -516,16 +524,11 @@ export function GarmentStepGrid({ garment, imageSteps, stepLabels, limits, fitCh
   useRuns?: AttemptUsePlans | null
   /** "Use this" clicked on `attempt` of `view` of `step` (0 jobs; the caller posts it and reloads). */
   onUse?: (step: string, view: GarmentView, attempt: number) => void
-  /** Ruling A46: "Piece-only views from" of a view changed (saves only; the caller posts it and reloads). Absent =
-   *  no picker. */
-  onPieceView?: (view: GarmentView, choice: PieceViewChoice) => void
-  /** Ruling A60: "Openings from the worn view" of a cut-out view changed (saves only; the caller posts it and
-   *  reloads). Absent = no picker. */
-  onCutoutOpening?: (view: GarmentView, choice: CutoutOpeningChoice) => void
+  /** The dialog's draft (garmentDraft.ts), for "Piece-only views from" (Ruling A46), "Piece-only text" (A183) and
+   *  "Openings from the worn view" (Ruling A60). Absent = no pickers. */
+  edit?: GarmentEdit
   /** A183: "Upload piece-only view…" of a view (the caller posts the file and reloads). Absent = no button. */
   onUploadView?: (view: GarmentView, file: File) => void
-  /** A183: "Piece-only text" changed (saves only; the caller posts it and reloads). Absent = no picker. */
-  onGhostText?: (choice: GhostTextChoice) => void
   /** "Fetch finished job…" on the mesh row (MeshJobFetch): its POST url, null hides it. */
   meshFetchUrl?: string | null
   /** A187: the mesh Regenerate dialog's backend choices (`GET …/mesh-backends`). */
@@ -534,7 +537,7 @@ export function GarmentStepGrid({ garment, imageSteps, stepLabels, limits, fitCh
   onMeshFetched?: () => void
   /** The piece's name (the mesh viewer's title). */
   pieceName?: string
-  /** Ruling A48c: the plain body's fit allowance, previewed and saved beside the mesh viewer; null = none. */
+  /** Ruling A48c: the plain body's fit allowance, edited and previewed beside the mesh viewer; null = none. */
   meshAllowance?: MeshAllowance | null
   /** Ruling A50: the body shape selected in the dialog's body switch ("" = the plain body) — Re-fit fits on it and
    *  says so. */
@@ -740,21 +743,21 @@ export function GarmentStepGrid({ garment, imageSteps, stepLabels, limits, fitCh
             />
             {cost ? <span className="ga-hint" title={costTitle}>{cost}</span> : null}
           </div>
-          {pieceView?.options && onPieceView ? (
-            <PieceViewSourcePicker info={pieceView} label={label} disabled={busy || !garment}
-              onSet={(choice) => onPieceView(view, choice)} />
+          {pieceView?.options && edit ? (
+            <PieceViewSourcePicker info={pieceView} value={edit.draft[viewKey(view)] ?? pieceView.choice} label={label}
+              disabled={edit.saving} onSet={(choice) => edit.set({ [viewKey(view)]: choice })} />
           ) : null}
           {step === 'ghost' && !img?.skipped && onUploadView ? (
             <UploadViewButton label={label} disabled={busy || !garment || !!imageUseBusy}
               onUpload={(file) => onUploadView(view, file)} />
           ) : null}
-          {step === 'ghost' && view === 'front' && garment?.ghost_text && onGhostText ? (
-            <GhostTextPicker info={garment.ghost_text} disabled={busy || !garment}
-              onSet={(choice) => onGhostText(choice)} />
+          {step === 'ghost' && view === 'front' && garment?.ghost_text && edit ? (
+            <GhostTextPicker info={garment.ghost_text} value={edit.draft.ghost_text ?? garment.ghost_text.choice}
+              disabled={edit.saving} onSet={(ghost_text) => edit.set({ ghost_text })} />
           ) : null}
-          {openingInfo?.options && onCutoutOpening ? (
-            <CutoutOpeningsPicker info={openingInfo} label={label} disabled={busy || !garment}
-              onSet={(choice) => onCutoutOpening(view, choice)} />
+          {openingInfo?.options && edit ? (
+            <CutoutOpeningsPicker info={openingInfo} value={edit.draft[openingKey(view)] ?? openingInfo.choice} label={label}
+              disabled={edit.saving} onSet={(choice) => edit.set({ [openingKey(view)]: choice })} />
           ) : null}
           {needs ? (
             <>
@@ -881,9 +884,8 @@ export function GarmentStepGrid({ garment, imageSteps, stepLabels, limits, fitCh
         <MeshJobFetch url={garment ? meshFetchUrl : null} disabled={busy || !!meshJob}
           disabledReason={meshJob ? t('Waits for the running mesh job of this piece') : ''} onDone={() => onMeshFetched?.()} />
         </>)}
-        {meshAllowance?.info.mesh_shape ? (
-          <MeshShapeControl character={meshAllowance.character} itemId={meshAllowance.itemId}
-            info={meshAllowance.info} busy={busy || meshAllowance.busy} onSaved={meshAllowance.onSaved} />
+        {meshAllowance && meshAllowance.info.mesh_shape ? (
+          <MeshShapeControl itemId={meshAllowance.itemId} info={meshAllowance.info} edit={meshAllowance.edit} />
         ) : null}
         <GarmentMeshTiles view={mesh?.view} builtAt={mesh?.created_at ?? null} pieceName={pieceName}
           userAccepted={!!mesh?.user_accepted} onUse={onMeshUse} useDisabled={busy || !garment}

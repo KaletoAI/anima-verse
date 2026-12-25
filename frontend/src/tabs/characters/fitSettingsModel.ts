@@ -149,7 +149,7 @@ export function shellChoiceLabel(v: number, fallback: number, unit: string, t: (
 
 export const RESET_FIT = 'Reset to the automatic fit'
 export const RESET_FIT_HINT = 'Sets sleeves, trunk, shaft, width and depth allowance back to Auto — the mesh shape stays. '
-  + 'Saves at once; the fit becomes due and the next Build re-fits it on the CPU (0 hub jobs).'
+  + 'Fills the fields; after Save the fit is due and the next Build re-fits it on the CPU (0 hub jobs).'
 
 /** Ruling A122: a boot past the knee — the shaft above the shoe kept as a leg part, or cut off
  *  (`garment_shaft.SHAFT_CHOICES`). */

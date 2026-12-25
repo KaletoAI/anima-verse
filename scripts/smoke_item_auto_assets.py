@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke: automatic item image + 3D mesh asset generation for world-placeable items.
+"""Smoke: "Make image and mesh" of a world-placeable item (``item_mesh.ensure_world_assets``); a save starts nothing.
 
 Usage:
     ./.venv/bin/python scripts/smoke_item_auto_assets.py
@@ -8,35 +8,31 @@ Runs without the server: STORAGE_DIR and INSTANCE_DIR are pointed at a temp dire
 before importing any app module. Never touches worlds/, instance/, or shared/.
 
 Hand-derived expectations:
-[a] add_item(world_placeable=True) on an item without an image queues one daemon thread
-    named "item-assets-<id[:8]>" which calls generate_item_image_sync(id) once (1 call)
-    and then start_generate(id) once with defaults (face_num=None, texture_px=None; 1 call),
-    in exact order [("image", id), ("mesh", id, None, None)].
-[b] When an item already has an image on disk (image == "image.png"), switching
-    world_placeable on (or calling ensure_world_assets) calls generate_item_image_sync
-    0 times and start_generate(id) 1 time -> [("mesh", id, None, None)].
-[c] add_item(world_placeable=False) triggers 0 calls; ensure_world_assets on a
-    non-placeable item or unknown item ID returns "skipped" with 0 calls; without an
-    initialised world (StorageNotInitialised, e.g. shared item without world) returns
-    "skipped" and never raises.
-[d] update_item flipping world_placeable False -> True triggers 1 automatic run
-    ([("image", id), ("mesh", id, None, None)]); subsequent True -> True updates
-    (explicit world_placeable=True or omitted) trigger 0 new calls.
+Every item here is saved as the editor does it (make_assets=False).
+[a] add_item(world_placeable=True) makes 0 calls. ensure_world_assets on it (no image) starts one daemon thread
+    named "item-assets-<id[:8]>" which calls generate_item_image_sync(id) once and then start_generate(id) once with
+    the defaults, in this order: [("image", id), ("mesh", id, None, None)].
+[b] When the item already has an image on disk, ensure_world_assets renders none -> [("mesh", id, None, None)].
+[c] A non-placeable item, an unknown or invalid id and a process without a world return "skipped" with 0 calls and
+    never raise.
+[d] update_item flipping world_placeable False -> True, and every later update -> 0 calls.
 [e] When model.glb already exists on disk, ensure_world_assets returns "present" and
     makes 0 image / mesh calls (including when update_item flips False -> True).
-[f] When media_generation_enabled() returns False, add_item(world_placeable=True) and
-    ensure_world_assets return "skipped" with 0 image / mesh calls and write no auto_error.
+[f] When media_generation_enabled() returns False, ensure_world_assets returns "skipped" with 0 image / mesh calls
+    and writes no auto_error.
 [g] When generate_item_image_sync returns False (or raises), start_generate is called
     0 times, model.json records non-empty auto_error and auto_failed_at (with status "none"),
-    and a second ensure_world_assets returns "skipped" with 0 calls. Mesh status "error"
-    or "failed" in model.json without model.glb also returns "skipped" with 0 calls.
+    and a second ensure_world_assets tries again ("queued", image and mesh), as it does after a mesh of status "error"
+    or "failed": it is asked for by hand.
     A manual start_generate drops auto_error and auto_failed_at when writing running meta.
 [h] Two concurrent ensure_world_assets(id) calls synchronized at a barrier produce
     sorted results ["queued", "running"], spawn 1 worker thread, call
-    generate_item_image_sync 1 time, and call start_generate 1 time.
+    generate_item_image_sync 1 time, and call start_generate 1 time. While the image renders the mesh record reads
+    "running" (step "image"); afterwards the mark is gone (the fake mesh job writes none of its own -> "none").
 """
 import json
 import logging
+from functools import partial
 import os
 import struct
 import sys
@@ -137,7 +133,11 @@ def main() -> int:
 
         from app.core import item_images, item_mesh
         from app.imagegen import base as imagegen_base, service as imagegen_service
-        from app.models.inventory import _get_item_dir, add_item, update_item
+        from app.models.inventory import _get_item_dir
+        from app.models import inventory
+        # the save of the editor; what a package makes: smoke_item_patch_revision.py [9]
+        add_item = partial(inventory.add_item, make_assets=False)
+        update_item = partial(inventory.update_item, make_assets=False)
 
         glb_fixture = build_triangle_glb()
         events = []
@@ -176,11 +176,14 @@ def main() -> int:
             patch.object(item_images, "generate_item_image_sync", side_effect=fake_generate_image),
             patch.object(item_mesh, "start_generate", side_effect=fake_start_generate),
         ):
-            # [a] add_item(world_placeable=True) without image -> image fake once, then start_generate once
-            print("[a] add_item(world_placeable=True) without image")
+            # [a] add_item(world_placeable=True) without image -> image fake once, then start_generate once, both only when asked
+            print("[a] placeable item without image")
             events.clear()
             worker_names.clear()
             it_a = add_item(name="Clay Amphora", description="Tall clay vessel", world_placeable=True)
+            join_threads("item-assets-")
+            check("[a] the save starts nothing", events, [])
+            item_mesh.ensure_world_assets(it_a["id"])
             join_threads("item-assets-")
             check("[a] image then start_generate called once", events, [("image", it_a["id"]), ("mesh", it_a["id"], None, None)])
             check("[a] daemon thread name", worker_names[0] if worker_names else "", f"item-assets-{it_a['id'][:8]}")
@@ -193,6 +196,7 @@ def main() -> int:
             update_item(it_b["id"], {"image": "image.png"})
             events.clear()
             update_item(it_b["id"], {"world_placeable": True})
+            item_mesh.ensure_world_assets(it_b["id"])
             join_threads("item-assets-")
             check("[b] only start_generate called", events, [("mesh", it_b["id"], None, None)])
 
@@ -209,14 +213,14 @@ def main() -> int:
                 check("[c] shared/any item without world -> skipped", item_mesh.ensure_world_assets(it_a["id"]), "skipped")
             check("[c] still 0 calls", events, [])
 
-            # [d] update_item flips false->true -> triggers; true->true -> no new trigger
-            print("[d] update_item False->True triggers once; True->True does not retrigger")
+            # [d] no update starts anything
+            print("[d] update_item starts nothing")
             events.clear()
             it_d = add_item(name="Stone Sundial", description="Garden sundial", world_placeable=False)
             check("[d] initial false -> 0 calls", events, [])
             update_item(it_d["id"], {"world_placeable": True})
             join_threads("item-assets-")
-            check("[d] False->True triggered image+mesh", events, [("image", it_d["id"]), ("mesh", it_d["id"], None, None)])
+            check("[d] False->True -> 0 calls", events, [])
 
             events.clear()
             update_item(it_d["id"], {"description": "Weathered garden sundial", "world_placeable": True})
@@ -248,11 +252,12 @@ def main() -> int:
             check("[f] no model.json written while disabled", item_mesh.mesh_meta(it_f["id"]), None)
             state["media_enabled"] = True
 
-            # [g] image fake returns False -> auto_error recorded; second ensure_world_assets -> "skipped", no calls
-            print("[g] Failed automatic attempt records auto_error and stops automatic retries")
+            # [g] image fake returns False -> auto_error recorded; the next click tries again
+            print("[g] A failed attempt records auto_error; the next click tries again")
             events.clear()
             state["image_ok"] = False
             it_g = add_item(name="Cracked Astrolabe", description="Ancient astrolabe", world_placeable=True)
+            item_mesh.ensure_world_assets(it_g["id"])
             join_threads("item-assets-")
             check("[g] image attempted once, start_generate not called", events, [("image", it_g["id"])])
             meta_g = item_mesh.mesh_meta(it_g["id"]) or {}
@@ -262,29 +267,26 @@ def main() -> int:
 
             events.clear()
             state["image_ok"] = True
-            check("[g] second ensure_world_assets -> 'skipped'", item_mesh.ensure_world_assets(it_g["id"]), "skipped")
+            check("[g] second ensure_world_assets -> 'queued'", item_mesh.ensure_world_assets(it_g["id"]), "queued")
             join_threads("item-assets-")
-            check("[g] second ensure_world_assets -> 0 calls", events, [])
+            both = lambda it: [("image", it["id"]), ("mesh", it["id"], None, None)]  # noqa: E731
+            check("[g] second ensure_world_assets -> image and mesh", events, both(it_g))
 
-            # Mesh generation's own error/failed status in model.json also prevents automatic retry
-            it_g_err = add_item(name="Glass Prism", description="Optical prism", world_placeable=False)
-            update_item(it_g_err["id"], {"world_placeable": False})
-            state["media_enabled"] = False
-            update_item(it_g_err["id"], {"world_placeable": True})
-            state["media_enabled"] = True
+            # nor does the mesh's own error / failed status stop it
+            it_g_err = add_item(name="Glass Prism", description="Optical prism", world_placeable=True)
             _, meta_g_err_path = item_mesh.mesh_paths(it_g_err["id"])
             item_mesh._write_meta(meta_g_err_path, {"status": "error", "error": "gateway rejected"})
             events.clear()
-            check("[g] mesh status 'error' -> 'skipped'", item_mesh.ensure_world_assets(it_g_err["id"]), "skipped")
+            check("[g] mesh status 'error' -> 'queued'", item_mesh.ensure_world_assets(it_g_err["id"]), "queued")
+            join_threads("item-assets-")
             item_mesh._write_meta(meta_g_err_path, {"status": "failed", "error": "gateway failed"})
-            check("[g] mesh status 'failed' -> 'skipped'", item_mesh.ensure_world_assets(it_g_err["id"]), "skipped")
-            check("[g] mesh error/failed -> 0 calls", events, [])
+            check("[g] mesh status 'failed' -> 'queued'", item_mesh.ensure_world_assets(it_g_err["id"]), "queued")
+            join_threads("item-assets-")
+            check("[g] mesh error/failed -> both twice", events, both(it_g_err) * 2)
 
             # [h] two concurrent ensure_world_assets calls -> one thread / one start_generate
             print("[h] Two concurrent ensure_world_assets calls deduplicate in flight")
-            state["media_enabled"] = False
             it_h = add_item(name="Carved Hourglass", description="Wooden hourglass", world_placeable=True)
-            state["media_enabled"] = True
 
             entered_ev = threading.Event()
             release_ev = threading.Event()
@@ -308,6 +310,8 @@ def main() -> int:
             t2.join(timeout=5.0)
 
             check("[h] worker entered image step", entered_ev.wait(timeout=5.0), True)
+            rec = item_mesh.mesh_meta(it_h["id"]) or {}
+            check("[h] the record while the image renders", (rec.get("status"), rec.get("step")), ("running", "image"))
             check("[h] concurrent return values", sorted(results), ["queued", "running"])
             check("[h] third call while in flight -> 'running'", item_mesh.ensure_world_assets(it_h["id"]), "running")
 
@@ -321,6 +325,8 @@ def main() -> int:
                 events,
                 [("image", it_h["id"]), ("mesh", it_h["id"], None, None)],
             )
+            rec = item_mesh.mesh_meta(it_h["id"]) or {}
+            check("[h] the mark is gone", (rec.get("status"), "step" in rec), ("none", False))
             check("[h] single worker thread ran", len(set(worker_names)), 1)
 
         # Manual start_generate clears auto_error and auto_failed_at from model.json

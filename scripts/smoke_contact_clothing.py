@@ -512,12 +512,16 @@ def _item_api():
                                                "outfit_piece": {"slots": ["bottom"], "open_below": True}})
     check("create", r.status_code == 200, r.text[:300])
     check("created open_below true", inventory.get_item("wrap")["outfit_piece"].get("open_below") is True)
-    r = client.put("/inventory/items/wrap", json={"outfit_piece": {"slots": ["bottom"]}})
+
+    def put(piece):
+        base = client.get("/inventory/items/wrap").json()["item"]["revision"]
+        return client.put("/inventory/items/wrap", json={"base_revision": base, "outfit_piece": {"slots": ["bottom"], **piece}})
+    r = put({})
     check("update without the key", r.status_code == 200, r.text[:300])
     check("kept true", inventory.get_item("wrap")["outfit_piece"].get("open_below") is True)
-    client.put("/inventory/items/wrap", json={"outfit_piece": {"slots": ["bottom"], "open_below": False}})
+    put({"open_below": False})
     check("update false clears", inventory.get_item("wrap")["outfit_piece"].get("open_below") is False)
-    client.put("/inventory/items/wrap", json={"outfit_piece": {"slots": ["bottom"], "open_below": "yes"}})
+    put({"open_below": "yes"})
     check("a non-bool is stored false", inventory.get_item("wrap")["outfit_piece"].get("open_below") is False)
     r = client.get("/inventory/items/wrap")
     check("GET returns the flag", r.json()["item"]["outfit_piece"].get("open_below") is False, r.text[:300])

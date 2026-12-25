@@ -2140,23 +2140,6 @@ class GarmentFitSettingsRequest(BaseModel):
     off_z: Any = None
 
 
-class PieceViewSourceRequest(BaseModel):
-    # Ruling A46: "front" / "back" and "auto" / "generated" / "worn" — validated by garment_from_worn.set_choice.
-    view: str
-    choice: str
-
-
-class GhostTextRequest(BaseModel):
-    # A183: "auto" / "collar" / "waistband" / "plain" — validated by garment_clothing.set_ghost_text.
-    choice: str
-
-
-class CutoutOpeningsRequest(BaseModel):
-    # Ruling A60: "front" / "back" and "auto" / "off" — validated by garment_openings.set_choice.
-    view: str
-    choice: str
-
-
 class GarmentRunRequest(BaseModel):
     # Plain strings, validated by garments.start_garment: an unknown step or
     # view is a 400 with its message, not a schema 422.
@@ -2924,79 +2907,6 @@ def run_character_garment(character_name: str, item_id: str, body: GarmentRunReq
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/{character_name}/garments/{item_id}/piece-views")
-def set_character_garment_piece_view(character_name: str, item_id: str, body: PieceViewSourceRequest,
-                                     _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Ruling A46, "Piece-only views from": store where the piece-only image of ``view`` of an own-mesh
-    clothing piece comes from — ``auto``, ``generated`` (the image edit) or ``worn`` (the worn view minus the
-    base view, no hub job) — on the ITEM (``garment_from_worn.set_choice``). Runs nothing: a view whose
-    accepted image came from another source reads due, with its cut-out, the mesh and the fit after it.
-    ``{piece_views}`` — ``garments.piece_views_info`` now (each view's source, reason and what is due).
-    Admin-only. 404 for an item that is no clothing garment of the character, 400 for a bad view or choice."""
-    from app.core import garment_from_worn, garments
-    from app.core import garment_store as gs
-    _require_character(character_name)
-    try:
-        _item_, kind = garments._item(character_name, item_id)
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    if kind != "clothing":
-        raise HTTPException(status_code=404, detail="Only an own-mesh clothing piece has piece-only views")
-    try:
-        garment_from_worn.set_choice(character_name, item_id, body.view, body.choice)
-        fsig = gs.garment_fsig(character_name, item_id)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    return {"piece_views": garments.piece_views_info(character_name, item_id, fsig)}
-
-
-@router.post("/{character_name}/garments/{item_id}/ghost-text")
-def set_character_garment_ghost_text(character_name: str, item_id: str, body: GhostTextRequest,
-                                     _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """A183, "Piece-only text": which text the piece-only (ghost) render of an own-mesh clothing piece says —
-    ``auto`` (by the slots), ``collar`` (the inside of collar, sleeves and hem reconstructed), ``waistband`` or
-    ``plain`` (the person removed, nothing more) — on the ITEM (``garment_clothing.set_ghost_text``). Runs nothing
-    and makes nothing due: the next ghost render says it. ``{ghost_text}`` — ``garment_clothing.ghost_text_info``.
-    Admin-only. 404 for an item that is no clothing garment of the character, 400 for a bad choice."""
-    from app.core import garment_clothing, garments
-    _require_character(character_name)
-    try:
-        _item_, kind = garments._item(character_name, item_id)
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    if kind != "clothing":
-        raise HTTPException(status_code=404, detail="Only an own-mesh clothing piece has a piece-only text")
-    try:
-        return {"ghost_text": garment_clothing.set_ghost_text(character_name, item_id, body.choice)}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@router.post("/{character_name}/garments/{item_id}/cutout-openings")
-def set_character_garment_cutout_openings(character_name: str, item_id: str, body: CutoutOpeningsRequest,
-                                          _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Ruling A60, "Openings from the worn view": whether the cut-out of ``view`` of an own-mesh clothing piece is
-    made transparent where the worn view shows the body through an enclosed opening of the piece — ``auto`` or
-    ``off`` — on the ITEM (``garment_openings.set_choice``). Runs nothing: a cut-out that carries another opening
-    reads due, with the mesh and the fit after it. ``{cutout_openings}`` — ``garments.cutout_openings_info`` now.
-    Admin-only. 404 for an item that is no clothing garment of the character, 400 for a bad view or choice."""
-    from app.core import garment_openings, garments
-    from app.core import garment_store as gs
-    _require_character(character_name)
-    try:
-        _item_, kind = garments._item(character_name, item_id)
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    if kind != "clothing":
-        raise HTTPException(status_code=404, detail="Only an own-mesh clothing piece has cut-out openings")
-    try:
-        garment_openings.set_choice(character_name, item_id, body.view, body.choice)
-        fsig = gs.garment_fsig(character_name, item_id)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    return {"cutout_openings": garments.cutout_openings_info(character_name, item_id, fsig)}
-
-
 @router.post("/{character_name}/garments/{item_id}/fit-settings")
 def set_character_garment_fit_settings(character_name: str, item_id: str, body: GarmentFitSettingsRequest,
                                        _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
@@ -3006,8 +2916,9 @@ def set_character_garment_fit_settings(character_name: str, item_id: str, body: 
     (Ruling A83: auto / generated / fitted — the trunk laid onto the body) and ``shaft`` (Ruling A122: split / cut, a piece
     on the feet and the legs) and the placement correction (A217: ``rot_x`` / ``rot_y`` / ``rot_z`` degrees,
     ``off_x`` / ``off_y`` / ``off_z`` cm in the body's frame), stored on the character
-    (``garment_fit_settings.set_fit_settings``). Runs nothing: a fit made with other settings reads due and the next
-    run refits it on the CPU (no hub job). ``{fit_settings}`` — ``garments.fit_settings_info`` now.
+    (``garment_fit_settings.set_fit_settings``), all of them in one step. Runs nothing itself: a fit made with other
+    settings reads due and the next run refits it on the CPU (no hub job); with automatic Builds on, one Build is
+    requested per call. ``{fit_settings, build_requested}`` — ``garments.fit_settings_info`` now.
     Admin-only. 404 for an item that is no clothing garment of the character, 400 for a bad value."""
     from app.core import base_body, garment_fit_settings, garments
     from app.core import garment_store as gs
@@ -3029,14 +2940,15 @@ def set_character_garment_fit_settings(character_name: str, item_id: str, body: 
     # A166: the fit is due now — an automatic Build re-fits it (kept as the follow-up when one runs), so "Fit due"
     # is followed by a fit without another click.
     from app.core import figure_build
-    figure_build.request(character_name, "fit_settings")
+    requested = bool(figure_build.request(character_name, "fit_settings"))
     profile = get_character_profile(character_name) or {}
     try:
         fsig = gs.garment_fsig(character_name, item_id, profile=profile)
     except ValueError:
         fsig = ""
     base = base_body.current_base(character_name, profile=profile) or ("", "")
-    return {"fit_settings": garments.fit_settings_info(character_name, item_id, fsig, base[1], profile)}
+    return {"fit_settings": garments.fit_settings_info(character_name, item_id, fsig, base[1], profile),
+            "build_requested": requested}
 
 
 def _fetch_garment_mesh_job(character_name: str, item_id: str, raw_job: str, *, footwear: bool) -> Dict[str, Any]:

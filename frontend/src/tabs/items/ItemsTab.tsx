@@ -6,6 +6,7 @@ import { useToast } from '../../lib/Toast'
 import { loadCharacters, type CharacterRef } from '../../lib/refs'
 import { STYLE_HINT_OPTIONS } from '../../lib/styleHints'
 import { DetailToolbar } from '../../components/DetailToolbar'
+import { StaleNotice } from '../../components/StaleNotice'
 import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { ExportButton, ImportButton, PublishButton } from '../../components/ImportExport'
@@ -16,6 +17,7 @@ import { ImageGenDialog, type ImageGenSubmit } from '../../components/ImageGenDi
 import { useEnlarge } from '../../components/ZoomButton'
 import { ItemForm } from './ItemForm'
 import { ItemMeshTab } from './ItemMeshTab'
+import { MAX_WORLD_SIZE_M, parseItemSize } from './itemSize'
 import { takeItemsSelection } from './itemsModel'
 import {
   CATEGORIES,
@@ -34,6 +36,7 @@ import {
 } from './itemsModel'
 import { useDiscardGuard, useDraft } from '../../lib/useDraft'
 import { useConfirm } from '../../lib/useConfirm'
+import { isStale } from '../../lib/stale'
 import { debounced } from '../../lib/guardedPoll'
 import { trackResult } from '../../lib/trackResult'
 
@@ -78,12 +81,13 @@ export function ItemsTab() {
   const { toast } = useToast()
   const { ask, dialog: confirmDialog } = useConfirm()
   const [items, setItems] = useState<Item[] | null>(null)
-  const { draft, setDraft, load: loadDraft, dirty } = useDraft<DraftItem>()
-  // The mesh tab keeps the world placement as its own draft.
-  const [meshDirty, setMeshDirty] = useState(false)
-  const { guard, dialog: discardDialog } = useDiscardGuard(dirty || meshDirty)
-  /** For what leaves only the mesh tab: the Details draft stays, so it raises no question. */
-  const leaveMesh = useCallback((go: () => void) => { if (meshDirty) guard(go); else go() }, [guard, meshDirty])
+  // One draft for both tabs of the item (Details, Mesh), with the one Save of the bar.
+  const { draft, setDraft, load, dirty } = useDraft<DraftItem>()
+  const { guard, dialog: discardDialog } = useDiscardGuard(dirty)
+  const [saving, setSaving] = useState(false)
+  /** The last save was refused: the item changed since this form was loaded. */
+  const [stale, setStale] = useState(false)
+  const loadDraft = useCallback((next: DraftItem | null) => { load(next); setStale(false) }, [load])
   const [search, setSearch] = useState('')
   const [filterCategory, setFilterCategory] = useState<Category | ''>('')
   const [filterRarity, setFilterRarity] = useState<Rarity | ''>('')
@@ -217,13 +221,14 @@ export function ItemsTab() {
     [guard, loadDraft, loadOwners],
   )
 
-  const copyItem = useCallback(() => leaveMesh(() => {
+  const copyItem = useCallback(() => {
     setDraft((prev) =>
       prev ? { ...prev, id: '', name: `${prev.name} (copy)`.trim(), isNew: true } : prev,
     )
+    setStale(false)
     setOwners([])
     setEditorTab('details')
-  }), [leaveMesh, setDraft])
+  }, [setDraft])
 
   const update = useCallback(<K extends keyof DraftItem>(key: K, value: DraftItem[K]) => {
     setDraft((prev) => (prev ? { ...prev, [key]: value } : prev))
@@ -279,12 +284,27 @@ export function ItemsTab() {
     })
   }, [setDraft])
 
+  /** What a save says: an item that just became placeable and has no mesh shows nothing in the world yet. */
+  const savedText = useCallback(async (saved: DraftItem, before: Item | undefined): Promise<string> => {
+    if (saved.world_placeable && !before?.world_placeable) {
+      const mesh = await apiGet<{ version?: string }>(`/inventory/items/${encodeURIComponent(saved.id)}/mesh/status`)
+        .catch(() => null)
+      if (mesh && !mesh.version) return t('Item saved · it has no 3D mesh yet: “Make image and mesh” on the Mesh tab')
+    }
+    return t('Item saved')
+  }, [t])
+
   const save = useCallback(async () => {
     if (!draft) return
     if (!draft.name.trim()) {
       toast(t('Name required'), 'error')
       return
     }
+    if (!parseItemSize(draft.world_size_text).ok) {
+      toast(t('The size must be a number above 0 and at most {max} m.').replace('{max}', String(MAX_WORLD_SIZE_M)), 'error')
+      return
+    }
+    setSaving(true)
     try {
       const body = draftToBody(draft)
       let saved: Item | undefined
@@ -295,7 +315,7 @@ export function ItemsTab() {
       } else {
         const r = await apiPut<{ item?: Item }>(`/inventory/items/${encodeURIComponent(draft.id)}`, body)
         saved = r.item
-        toast(t('Item saved'))
+        toast(await savedText(draft, items?.find((it) => it.id === draft.id)))
       }
       await reload()
       // Keep the detail panel open on the just-saved item. The server
@@ -308,9 +328,12 @@ export function ItemsTab() {
         loadDraft({ ...draft, isNew: false })
       }
     } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
+      if (isStale(e)) setStale(true)
+      else toast(t('Error') + ': ' + (e as Error).message, 'error')
+    } finally {
+      setSaving(false)
     }
-  }, [draft, loadDraft, loadOwners, reload, t, toast])
+  }, [draft, items, loadDraft, loadOwners, reload, savedText, t, toast])
 
   // The question is an in-app dialog: `remove` only arms it, `confirmRemove`
   // below deletes.
@@ -615,6 +638,12 @@ export function ItemsTab() {
           <DetailToolbar
             title={draft.name || draft.id || t('New item')}
             onSave={save}
+            saving={saving}
+            saveKind={draft.isNew ? 'create' : undefined}
+            onDiscard={draft.isNew ? undefined : () => {
+              const it = items.find((x) => x.id === draft.id)
+              if (it) loadDraft(itemToDraft(it))
+            }}
             onCancel={() => {
               loadDraft(null)
               setOwners([])
@@ -645,6 +674,10 @@ export function ItemsTab() {
       <section className="ga-items-form-col">
         {draft ? (
           <>
+            {stale ? (
+              <StaleNotice onReload={() => { void reloadOpen() }}
+                message={t('This item was changed elsewhere since you opened it. Reload it to continue; your edits here are lost.')} />
+            ) : null}
             {!draft.isNew ? (
               <nav className="ga-subtabs" role="tablist" aria-label={t('Item editor')} style={{ margin: '0 0 10px' }}>
                 <button
@@ -652,7 +685,7 @@ export function ItemsTab() {
                   role="tab"
                   aria-selected={editorTab === 'details'}
                   className={`ga-btn ga-btn-sm${editorTab === 'details' ? ' ga-btn-primary' : ''}`}
-                  onClick={() => leaveMesh(() => setEditorTab('details'))}
+                  onClick={() => setEditorTab('details')}
                 >
                   {t('Details')}
                 </button>
@@ -670,8 +703,10 @@ export function ItemsTab() {
             {!draft.isNew && editorTab === 'mesh' && items.find((it) => it.id === draft.id) ? (
               <ItemMeshTab
                 item={items.find((it) => it.id === draft.id)!}
-                onSaved={() => { void reload() }}
-                onDirty={setMeshDirty}
+                placeable={draft.world_placeable}
+                sizeText={draft.world_size_text}
+                onUpdate={update}
+                onImageMade={() => { void reload() }}
               />
             ) : (
               <ItemForm

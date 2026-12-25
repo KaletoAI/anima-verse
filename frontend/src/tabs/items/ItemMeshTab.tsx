@@ -1,20 +1,21 @@
 import { FIGURE_HEIGHT_M } from '@anima/scene-render'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Field } from '@anima/player-ui'
 import {
   MeshBackendDialog, type MeshBackend, type MeshGenerateOpts,
 } from '../../components/MeshBackendDialog'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
+import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { useRecordDraft } from '../../lib/useDraft'
 import { Model3DViewer } from '../characters/Model3DViewer'
-import { MAX_WORLD_SIZE_M, parseItemSize } from './itemSize'
-import type { Item } from './itemsModel'
+import { parseItemSize } from './itemSize'
+import type { DraftItem, Item } from './itemsModel'
 import { useConfirm } from '../../lib/useConfirm'
 
 interface MeshStatus {
   status: 'none' | 'running' | 'done' | 'failed'
+  /** While running: 'image' = the item image is rendered first. */
+  step?: string
   error?: string
   version?: string
   bbox?: number[]
@@ -63,44 +64,17 @@ function bboxDimensions(bbox?: number[]): [number, number, number] | null {
   return [dx, dy, dz]
 }
 
-interface PlacementDraft {
+/** `item` is the stored one; the world placement (`placeable`, `sizeText`) belongs to the item's draft and is stored by
+ *  its Save, which makes nothing. `onImageMade`: "Make image and mesh" may have given the item its picture. */
+export function ItemMeshTab({ item, placeable, sizeText, onUpdate, onImageMade }: {
+  item: Item
   placeable: boolean
   sizeText: string
-}
-
-const placementDraft = (item: Item): PlacementDraft => ({
-  placeable: Boolean(item.world_placeable),
-  sizeText: item.world_size_m != null && item.world_size_m > 0 ? String(item.world_size_m) : '',
-})
-
-/** `onDirty` reports an unsaved world placement; the Details draft of the item is not touched by this tab. */
-export function ItemMeshTab({ item, onSaved, onDirty }: {
-  item: Item
-  onSaved: () => void
-  onDirty?: (dirty: boolean) => void
+  onUpdate: <K extends keyof DraftItem>(key: K, value: DraftItem[K]) => void
+  onImageMade: () => void
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
-
-  const stored = useMemo(() => placementDraft(item), [item])
-  const { draft, set, dirty, saving, save } = useRecordDraft({
-    id: item.id, stored,
-    save: async (_, next) => {
-      const size = parseItemSize(next.sizeText)
-      if (!size.ok) {
-        return { failed: ['placeable', 'sizeText'],
-          message: t('The size must be a number above 0 and at most {max} m.').replace('{max}', String(MAX_WORLD_SIZE_M)) }
-      }
-      await apiPut(`/inventory/items/${encodeURIComponent(item.id)}`, {
-        world_placeable: next.placeable,
-        world_size_m: size.value,
-      })
-      return {}
-    },
-  })
-  const { placeable, sizeText } = draft
-  useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
-  useEffect(() => () => { onDirty?.(false) }, [onDirty])
 
   const [meshStatus, setMeshStatus] = useState<MeshStatus | null>(null)
   const [faceCountText, setFaceCountText] = useState(String(DEFAULT_FACE_NUM))
@@ -152,6 +126,12 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
     }, POLL_INTERVAL_MS)
     return () => window.clearInterval(timer)
   }, [isRunning, loadStatus])
+
+  // The image step of "Make image and mesh" is over: the list has the picture.
+  const makingImage = isRunning && meshStatus?.step === 'image'
+  const onImageMadeRef = useRef(onImageMade)
+  onImageMadeRef.current = onImageMade
+  useEffect(() => (makingImage ? () => onImageMadeRef.current() : undefined), [makingImage])
 
   const parsedFaceCount = Number(faceCountText.trim())
   const faceNum =
@@ -208,6 +188,19 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
       if (mountedRef.current) setBusy(false)
     }
   }, [faceNum, item.id, loadStatus, t, texturePx, toast])
+
+  const makeAssets = useCallback(async () => {
+    setBusy(true)
+    try {
+      const res = await apiPost<{ status: string }>(`/inventory/items/${encodeURIComponent(item.id)}/make-assets`, {})
+      toast(res.status === 'present' ? t('The item has its mesh already') : t('Started'))
+      await loadStatus()
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      if (mountedRef.current) setBusy(false)
+    }
+  }, [item.id, loadStatus, t, toast])
 
   const startReduce = useCallback(async () => {
     setBusy(true)
@@ -325,9 +318,10 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
 
   const statusText = (() => {
     if (meshStatus?.auto_error && meshStatus.status === 'none') {
-      return t('No mesh yet — automatic generation failed: {error}').replace('{error}', meshStatus.auto_error)
+      return t('No mesh yet — making image and mesh failed: {error}').replace('{error}', meshStatus.auto_error)
     }
     if (!meshStatus || meshStatus.status === 'none') return t('No mesh yet')
+    if (makingImage) return t('Rendering the item image, the mesh follows…')
     if (meshStatus.status === 'running') return t('Generating mesh…')
     if (meshStatus.status === 'failed') {
       return meshStatus.error
@@ -371,7 +365,7 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
               <input
                 type="checkbox"
                 checked={placeable}
-                onChange={(e) => { set({ placeable: e.target.checked }) }}
+                onChange={(e) => onUpdate('world_placeable', e.target.checked)}
               />
               {t('Placeable in the world')}
             </label>
@@ -388,19 +382,9 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
               placeholder="0.25"
               style={{ maxWidth: 140 }}
               value={sizeText}
-              onChange={(e) => { set({ sizeText: e.target.value }) }}
+              onChange={(e) => onUpdate('world_size_text', e.target.value)}
             />
           </Field>
-        </div>
-        <div style={{ marginTop: 10 }}>
-          <button
-            type="button"
-            className="ga-btn ga-btn-sm ga-btn-primary"
-            disabled={saving || !dirty}
-            onClick={() => { void save().then((ok) => { if (ok) onSaved() }) }}
-          >
-            {saving ? t('Saving…') : t('Save')}
-          </button>
         </div>
       </div>
 
@@ -440,9 +424,22 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
               onBlur={() => setTextureSizeText(String(texturePx))}
             />
           </label>
+          {hasMesh ? null : (
+            <button
+              type="button"
+              className="ga-btn ga-btn-sm ga-btn-primary"
+              disabled={!item.world_placeable || isRunning || busy}
+              title={item.world_placeable
+                ? t('Renders the item image if there is none, then makes the mesh with the default settings')
+                : t('First save the item as placeable in the world')}
+              onClick={() => { void makeAssets() }}
+            >
+              {t('Make image and mesh')}
+            </button>
+          )}
           <button
             type="button"
-            className="ga-btn ga-btn-sm ga-btn-primary"
+            className={`ga-btn ga-btn-sm${hasMesh ? ' ga-btn-primary' : ''}`}
             disabled={!hasImage || isRunning || busy}
             onClick={openGenerateDialog}
           >

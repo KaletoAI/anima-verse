@@ -6,9 +6,10 @@
  * Every outfit piece has ONE mode on its ITEM (`outfit_piece.mesh_mode`), the
  * same for every wearer: Own mesh (a finished mesh fitted on top), Shell, Template,
  * Accessory or In the body (meshed as part of the body). Per row:
- * the mode select (MeshModeSelect — saved at once, spends nothing; disabled
- * for a non-humanoid, the only character off the figure pipeline; leaving Own mesh while its mesh and fits are
- * stored asks first in an in-app confirmation — Ruling A63: the next cleanup removes them, and the confirmation
+ * the item settings (PieceItemSettings — mode, material, "Can be worn open": one draft with one Save, which spends
+ * nothing), with the mode select (MeshModeSelect; disabled
+ * for a non-humanoid, the only character off the figure pipeline; saving another mode than Own mesh while its mesh and
+ * fits are stored asks first in an in-app confirmation — Ruling A63: the next cleanup removes them, and the confirmation
  * names the files and the hub jobs switching back costs, GET /inventory/items/{item}/own-mesh-files), after a
  * change the wearers line (WearersLine —
  * "worn by K characters now" and one "Build for them (cost)"), and for an
@@ -20,8 +21,7 @@
  * its fit numbers and the step overview (ModelSteps).
  *
  * Open / closed (Task 11b, spec Addendum A): next to the mode the item flag
- * "Can be worn open" (ClosableCheckbox — the whole outfit_piece PUT like the
- * mode, spends nothing; disabled for footwear with the reason under it) and,
+ * "Can be worn open" (ClosableCheckbox; disabled for footwear with the reason under it) and,
  * on a WORN closable row, the toggle Closed / Open (PieceStateToggle — the
  * one piece-state route, saved at once; "then Build runs automatically" under
  * it when that is on). An own-mesh piece has one mesh per state; the worn
@@ -33,9 +33,9 @@
  * over each other), GET /characters/{n}/garments/{item} (the dialog, polled
  * while a step runs — useGarment), POST /characters/{n}/garments/{item}/run
  * {step?, view?, force?} (a run behind the character's other garment runs is
- * queued; the click answers on its button and tile — useGarmentRun), GET + PUT
- * /inventory/items/{item} (the mode; the PUT replaces the whole outfit_piece,
- * so it is read first), GET /inventory/items/{item}/wearers + POST
+ * queued; the click answers on its button and tile — useGarmentRun), PATCH
+ * /inventory/items/{item}/outfit-piece (the item settings and the image choices;
+ * only what was changed is sent), GET /inventory/items/{item}/wearers + POST
  * …/build-wearers (the wearers line).
  *
  * A footwear piece (a shoe or a boot) shows the shoe source steps and the fit
@@ -45,9 +45,12 @@
  * height groups ground / ground / seat); the width cap, the allowance
  * and the position of the shoe are one draft with one Save (footwearDraft.ts, POST …/footwear/settings).
  *
- * Ruling A36: the material select of an own-mesh piece (MaterialSelect — "Auto (→ Leather)" or a preset, saved at
- * once on the ITEM like the mode; it spends no hub job and makes no new fit: the figures that wear the piece are
- * re-assembled on the CPU, which the line under it names after a change).
+ * Ruling A36: the material select of an own-mesh piece (MaterialSelect — "Auto (→ Leather)" or a preset, on the
+ * ITEM like the mode; it spends no hub job and makes no new fit: the figures that wear the piece are re-assembled on
+ * the CPU, which the save names).
+ *
+ * The piece dialog has one draft per piece: footwear footwearDraft.ts, clothing garmentDraft.ts (the fit settings and
+ * the image choices of the grid, also shown beside the Mesh view). Every run rests while something is unsaved.
  *
  * Ruling A37: "Use this" under every stored attempt of the clothing grid — POST
  * …/garments/{item}/images/{step}/{view}/attempts/{n}/use (0 jobs; a refused attempt becomes "Accepted by you").
@@ -67,7 +70,7 @@ import { createPortal } from 'react-dom'
 import { ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
-import { ApiError, apiGet, apiPost, apiPut, apiUpload, setPieceState } from '../../lib/api'
+import { ApiError, apiGet, apiPost, apiUpload, setPieceState } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
 import { useRecordDraft, useUnsavedScope } from '../../lib/useDraft'
@@ -78,7 +81,7 @@ import { BaseVariantRefusals, GarmentRefusedAttempts } from './GarmentRefusedAtt
 import type { ImageStepSpec } from './GarmentSteps'
 import { NEXT_NOTHING, NEXT_RUNS_IT, OLD_FIT_HIDDEN, OLD_FIT_LABEL, OLD_FIT_TOGGLE, nextStepLine, previewChoice } from './garmentStyle'
 import { useFigure } from './useFigure'
-import { FOOTWEAR_STEP_LABELS, ROW, WARN_STYLE, footwearRunPlan, meshNotReadyText, pieceViewDueText, REFIT_REASON } from './garmentStyle'
+import { FOOTWEAR_STEP_LABELS, ROW, WARN_STYLE, footwearRunPlan, meshNotReadyText, REFIT_REASON } from './garmentStyle'
 import type { ChipSpec, GarmentRunBody } from './garmentStyle'
 import { FootwearSteps } from './FootwearSteps'
 import { Model3DViewer } from './Model3DViewer'
@@ -90,12 +93,15 @@ import { MANUAL_NONE, applyInPlace, bindMap, isShown, previewMap, resolved, shoe
 import type { ShoeFrame } from './footwearAllowanceModel'
 import { footwearBody, footwearDraftOf, refitsAfterSave } from './footwearDraft'
 import { FitSettings } from './FitSettings'
+import { garmentDraftOf, saveGarmentDraft } from './garmentDraft'
+import type { FitSaved } from './garmentDraft'
+import { materialDueText, patchPiece } from './pieceItem'
+import type { PieceItemDraft } from './pieceItem'
 import { ModelSteps } from './ModelSteps'
 import type { ModelStep } from './ModelSteps'
 import { footwearOf, garmentRunning, runSlot, useGarment, useGarmentRun } from './useGarment'
 import type {
-  CutoutOpeningChoice, CutoutOpeningInfo, GarmentItemInfo, GhostTextChoice, GarmentView, ItemWearers, PieceMaterial,
-  PieceMaterialInfo, PieceStatus, PieceViewChoice, PieceViewInfo,
+  GarmentItemInfo, GarmentView, ItemWearers, PieceMaterial, PieceMaterialInfo, PieceStatus,
 } from './useGarment'
 import {
   ACCEPTED_BY_YOU, AUTO_BUILD_NOTE, BUILD_STATUS, MESH_MODES, MESH_MODE_HINTS, MESH_MODE_LABELS, PIECE_STATES,
@@ -257,73 +263,107 @@ export function PieceStatusChip({ status, name }: { status: PieceStatus; name: s
   )
 }
 
-/** The mode select of one outfit piece (ruling 3): Own mesh · Shell · Template · Accessory · In the
- *  body, saved at once on the ITEM (every wearer) and spending nothing — the
- *  PUT replaces the whole outfit_piece, so the stored one is read first and
- *  only `mesh_mode` changes. Leaving Own mesh with stored own-mesh files waits for the confirmation (Ruling A63,
- *  `switchOffWarning`): Cancel keeps the mode, "Switch anyway" saves it. For a non-humanoid (off the figure pipeline —
- *  every humanoid is on it) it is disabled with the reason under it. `onChanged` gets the saved mode (the row then shows its
- *  wearers line). */
-export function MeshModeSelect({ itemId, mode, pipeline, disabled, feet = false, onChanged }: {
+/** The item settings of one Wardrobe row (every wearer): mode, material and "Can be worn open" as one draft with one
+ *  Save (PATCH …/outfit-piece with the changed keys; spends nothing). Saving a mode other than Own mesh while own-mesh
+ *  files are stored waits for the confirmation (Ruling A63, `switchOffWarning`): Cancel keeps the draft, "Switch anyway"
+ *  saves it. `onSaved` says whether the mode was among it (the row then shows its wearers line). */
+export function PieceItemSettings({ itemId, mode, material = null, closable, slots, namesState = false, pipeline, disabled,
+  onSaved }: {
   itemId: string
   mode: MeshMode
+  /** null: no own mesh, or the character is off the figure pipeline — no material select. */
+  material?: PieceMaterialInfo | null
+  closable: boolean
+  slots: readonly string[]
+  namesState?: boolean
   /** The character is on the figure pipeline (`GET …/garments` pipeline) — every humanoid is. */
+  pipeline: boolean
+  disabled?: boolean
+  onSaved: (modeSaved: boolean) => void
+}) {
+  const { t } = useI18n()
+  const choice = material?.choice
+  const { draft, set, dirty, saving, save, discard } = useRecordDraft<PieceItemDraft>({
+    id: itemId,
+    stored: useMemo(() => ({ mesh_mode: mode, closable, ...(choice ? { material: choice } : {}) }), [mode, closable, choice]),
+    save: async (changed) => {
+      await patchPiece(itemId, changed)
+      const due = changed.material && material ? await materialDueText(itemId, material, changed.material, t) : ''
+      return { message: [t('Saved for every wearer'), due].filter(Boolean).join(' · ') }
+    },
+  })
+  const [checking, setChecking] = useState(false)
+  /** The open confirmation (Ruling A63): what the switch hands to the cleanup. */
+  const [ask, setAsk] = useState<{ title: string; message: string } | null>(null)
+  const store = async () => {
+    const modeSaved = draft.mesh_mode !== mode
+    if (await save()) onSaved(modeSaved)
+  }
+  const onSave = async () => {
+    if (leavesOwnMesh(mode, draft.mesh_mode)) {
+      // Leaving Own mesh hands its stored mesh and fits to the next cleanup: the server counts them first, and
+      // the save waits for "Switch anyway" when there are any.
+      setChecking(true)
+      let info: OwnMeshFiles | null = null
+      let error = ''
+      try {
+        info = await apiGet<OwnMeshFiles>(`/inventory/items/${encodeURIComponent(itemId)}/own-mesh-files`)
+      } catch (e) {
+        error = (e as Error).message || String(e)
+      } finally {
+        setChecking(false)
+      }
+      const warning = switchOffWarning(mode, draft.mesh_mode, info, error, t)
+      if (warning) {
+        setAsk(warning)
+        return
+      }
+    }
+    await store()
+  }
+  const off = disabled || saving || checking
+  return (
+    <>
+      <MeshModeSelect value={draft.mesh_mode} pipeline={pipeline} disabled={off} feet={slots.length > 0 && slots.every((s) => s === 'feet')}
+        onChange={(mesh_mode) => set({ mesh_mode })} />
+      {material ? (
+        <MaterialSelect material={material} value={draft.material ?? material.choice} disabled={off}
+          onChange={(next) => set({ material: next })} />
+      ) : null}
+      <ClosableCheckbox closable={draft.closable} slots={slots} namesState={namesState} disabled={off}
+        onChange={(next) => set({ closable: next })} />
+      {/* Many rows: the bar is two icons until its row is edited. */}
+      <DetailToolbar inline iconOnly={!dirty} dirty={dirty} saving={saving || checking} disabled={disabled}
+        onSave={() => { void onSave() }} onDiscard={discard} />
+      <ConfirmDialog open={ask !== null} title={ask?.title || ''} message={ask?.message || ''}
+        confirmLabel={t('Switch anyway')} danger
+        onConfirm={() => { setAsk(null); void store() }}
+        onClose={() => setAsk(null)} />
+    </>
+  )
+}
+
+/** The mode select of one outfit piece (ruling 3): Own mesh · Shell · Template · Accessory · In the body, a field of the
+ *  row's draft (PieceItemSettings). For a non-humanoid (off the figure pipeline — every humanoid is on it) it is
+ *  disabled with the reason under it. */
+function MeshModeSelect({ value, pipeline, disabled, feet = false, onChange }: {
+  value: MeshMode
   pipeline: boolean
   disabled?: boolean
   /** A piece worn in slot feet alone: a rigid shoe (its own-mesh hint). */
   feet?: boolean
-  onChanged: (mode: MeshMode) => void
+  onChange: (mode: MeshMode) => void
 }) {
   const { t } = useI18n()
-  const { toast } = useToast()
-  const [busy, setBusy] = useState(false)
-  /** The open confirmation (Ruling A63): the mode asked for and what the switch hands to the cleanup. */
-  const [ask, setAsk] = useState<{ next: MeshMode; title: string; message: string } | null>(null)
-  const url = `/inventory/items/${encodeURIComponent(itemId)}`
-  const save = async (next: MeshMode) => {
-    setBusy(true)
-    try {
-      const { item } = await apiGet<{ item: { outfit_piece?: Record<string, unknown> } }>(url)
-      await apiPut(url, { outfit_piece: { ...(item.outfit_piece || {}), mesh_mode: next } })
-      onChanged(next)
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
-  const choose = async (next: MeshMode) => {
-    if (busy || next === mode) return
-    if (leavesOwnMesh(mode, next)) {
-      // Leaving Own mesh hands its stored mesh and fits to the next cleanup: the server counts them first, and
-      // the switch waits for "Switch anyway" when there are any (the select keeps the mode until then).
-      setBusy(true)
-      let info: OwnMeshFiles | null = null
-      let error = ''
-      try {
-        info = await apiGet<OwnMeshFiles>(`${url}/own-mesh-files`)
-      } catch (e) {
-        error = (e as Error).message || String(e)
-      } finally {
-        setBusy(false)
-      }
-      const warning = switchOffWarning(mode, next, info, error, t)
-      if (warning) {
-        setAsk({ next, ...warning })
-        return
-      }
-    }
-    await save(next)
-  }
-  const hint = [t(MESH_MODE_HINTS[mode]), mode === 'own_mesh' && feet ? t(OWN_MESH_SHOE_HINT) : '',
+  const hint = [t(MESH_MODE_HINTS[value]), value === 'own_mesh' && feet ? t(OWN_MESH_SHOE_HINT) : '',
     t('Applies to every wearer; 2D images stay unchanged. Changing it spends nothing.')].filter(Boolean).join(' ')
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
       <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.75em' }} title={hint}>
         <span style={{ opacity: 0.7 }}>{t('Mode')}</span>
         <select className="ga-input" style={{ width: 'auto', padding: '1px 4px', fontSize: '1em' }}
-          value={mode} disabled={!pipeline || disabled || busy} aria-label={t('Mode')}
-          onChange={(e) => { void choose(e.target.value as MeshMode) }}>
+          value={value} disabled={!pipeline || disabled} aria-label={t('Mode')}
+          onChange={(e) => onChange(e.target.value as MeshMode)}>
           {MESH_MODES.map((m) => <option key={m} value={m}>{t(MESH_MODE_LABELS[m])}</option>)}
         </select>
       </label>
@@ -332,10 +372,6 @@ export function MeshModeSelect({ itemId, mode, pipeline, disabled, feet = false,
           {t('Only humanoid characters use modes')}
         </span>
       ) : null}
-      <ConfirmDialog open={ask !== null} title={ask?.title || ''} message={ask?.message || ''}
-        confirmLabel={t('Switch anyway')} danger
-        onConfirm={() => { const next = ask?.next; setAsk(null); if (next) void save(next) }}
-        onClose={() => setAsk(null)} />
     </span>
   )
 }
@@ -346,12 +382,6 @@ const MATERIAL_LABELS: Record<PieceMaterial, string> = {
 const MATERIAL_HINT = 'How the own mesh shines: Auto guesses it from the name and description; a preset sets fixed roughness and shine. A change re-assembles the figure on the CPU — no hub job, no new fit.'
 const MATERIAL_ORDER: PieceMaterial[] = ['auto', 'leather', 'denim', 'cotton', 'knit', 'rubber', 'metal']
 
-/** The material select of an own-mesh piece (Ruling A36): "Auto (→ Leather)" — the preset the item's words
- *  guess, or "Auto (generated)" when none matches and the generator's roughness map stays — or a fixed preset.
- *  Saved at once on the ITEM (every wearer; the PUT replaces the whole outfit_piece, so the stored one is read
- *  first and only `material` changes). It runs nothing: no hub job, no new fit — a change of the preset it takes
- *  effect as re-assembles the wearers' figures on the CPU when they are next shown; the line under it says so
- *  before the change and names the wearers after it. */
 /** Ruling A118 J6: "Switch to Accessory (0 jobs)" / "Switch to In body (0 jobs)" on a piece refused as too thin for
  *  its own mesh — one locked write of the item's mode (every wearer; POST …/figure/accessory/{item}/switch), spends
  *  nothing; the next Build makes the piece that way. Accessory carries the buildable `kind` it is stored with
@@ -383,59 +413,36 @@ export function ModeSwitchButton({ character, itemId, mode, kind = '', onChanged
   )
 }
 
-export function MaterialSelect({ itemId, material, disabled, onChanged }: {
-  itemId: string
+/** The material select of an own-mesh piece (Ruling A36): "Auto (→ Leather)" — the preset the item's words
+ *  guess, or "Auto (generated)" when none matches and the generator's roughness map stays — or a fixed preset.
+ *  A field of its editor's draft. It runs nothing: no hub job, no new fit — a change of the preset it takes
+ *  effect as re-assembles the wearers' figures on the CPU when they are next shown; the line under it says so
+ *  before the change, the save names the wearers (`materialDueText`). */
+export function MaterialSelect({ material, value, disabled, onChange }: {
   material: PieceMaterialInfo
+  value: PieceMaterial
   disabled?: boolean
-  onChanged: () => void
+  onChange: (next: PieceMaterial) => void
 }) {
   const { t } = useI18n()
-  const { toast } = useToast()
-  const [busy, setBusy] = useState(false)
-  const [due, setDue] = useState<string | null>(null)
-  const effective = (c: PieceMaterial) => (c === 'auto' ? material.guess : c)
   const autoLabel = material.guess
     ? t('Auto (→ {material})').replace('{material}', t(MATERIAL_LABELS[material.guess]))
     : t('Auto (generated)')
-  const choose = async (next: PieceMaterial) => {
-    if (busy || next === material.choice) return
-    setBusy(true)
-    try {
-      const url = `/inventory/items/${encodeURIComponent(itemId)}`
-      const { item } = await apiGet<{ item: { outfit_piece?: Record<string, unknown> } }>(url)
-      await apiPut(url, { outfit_piece: { ...(item.outfit_piece || {}), material: next } })
-      if (effective(next) === effective(material.choice)) {
-        setDue(t('Same look as before — nothing to re-assemble'))
-      } else {
-        const wearers = await apiGet<ItemWearers>(`${url}/wearers`).catch(() => null)
-        const names = (wearers?.wearers || []).map((w) => w.name)
-        setDue(names.length
-          ? t('Now due: re-assembly on the CPU for {names} — 0 hub jobs, runs when the figure is next shown')
-            .replace('{names}', names.join(', '))
-          : t('Nobody wears it now — applies when it is worn'))
-      }
-      onChanged()
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
   const hint = t(MATERIAL_HINT)
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
       <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.75em' }} title={hint}>
         <span style={{ opacity: 0.7 }}>{t('Material')}</span>
         <select className="ga-input" style={{ width: 'auto', padding: '1px 4px', fontSize: '1em' }}
-          value={material.choice} disabled={disabled || busy} aria-label={t('Material')}
-          onChange={(e) => { void choose(e.target.value as PieceMaterial) }}>
+          value={value} disabled={disabled} aria-label={t('Material')}
+          onChange={(e) => onChange(e.target.value as PieceMaterial)}>
           {MATERIAL_ORDER.map((m) => (
             <option key={m} value={m}>{m === 'auto' ? autoLabel : t(MATERIAL_LABELS[m])}</option>
           ))}
         </select>
       </label>
       <span className="ga-hint" style={{ fontSize: '0.7em' }}>
-        {due ?? t('Change: CPU re-assembly · 0 hub jobs')}
+        {t('Change: CPU re-assembly · 0 hub jobs')}
       </span>
     </span>
   )
@@ -485,42 +492,24 @@ export function PieceStateToggle({ character, itemId, state, autoBuild, disabled
   )
 }
 
-/** The item flag "Can be worn open" (spec Addendum A), next to the mode: saved at once on the ITEM — the PUT
- *  replaces the whole outfit_piece, so the stored one is read first and only `closable` changes; spends
- *  nothing. Footwear has no open/closed state: disabled with the reason under it. `namesState`: the piece's
+/** The item flag "Can be worn open" (spec Addendum A), next to the mode: a field of the row's draft
+ *  (PieceItemSettings); spends nothing. Footwear has no open/closed state: disabled with the reason under it. `namesState`: the piece's
  *  description already says open or closed (ruling A6) — a hint, no automatic edit. */
-export function ClosableCheckbox({ itemId, closable, slots, namesState = false, disabled, onChanged }: {
-  itemId: string
+function ClosableCheckbox({ closable, slots, namesState = false, disabled, onChange }: {
   closable: boolean
   slots: readonly string[]
   namesState?: boolean
   disabled?: boolean
-  onChanged: (closable: boolean) => void
+  onChange: (closable: boolean) => void
 }) {
   const { t } = useI18n()
-  const { toast } = useToast()
-  const [busy, setBusy] = useState(false)
   const reason = closableDisabled(slots)
-  const save = async (next: boolean) => {
-    if (busy || next === closable) return
-    setBusy(true)
-    try {
-      const url = `/inventory/items/${encodeURIComponent(itemId)}`
-      const { item } = await apiGet<{ item: { outfit_piece?: Record<string, unknown> } }>(url)
-      await apiPut(url, { outfit_piece: { ...(item.outfit_piece || {}), closable: next } })
-      onChanged(next)
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
       <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.75em', cursor: 'pointer' }}
         title={t('A jacket, coat or shirt that can be worn open: its wearers get a Closed / Open toggle. Applies to every wearer; changing it spends nothing.')}>
-        <input type="checkbox" checked={closable && !reason} disabled={!!reason || disabled || busy}
-          onChange={(e) => { void save(e.target.checked) }} />
+        <input type="checkbox" checked={closable && !reason} disabled={!!reason || disabled}
+          onChange={(e) => onChange(e.target.checked)} />
         <span>{t('Can be worn open')}</span>
       </label>
       {reason ? <span className="ga-hint" style={{ fontSize: '0.7em' }}>{t(reason)}</span> : null}
@@ -727,7 +716,19 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
         : d.due ? t('Fit due — Re-fit applies it, 0 hub jobs') : t('nothing becomes due')}` }
     },
   })
-  const { scope, guard, dialog: leaveDialog } = useUnsavedScope(shoe.dirty)
+  // Clothing: the fit settings and the image choices are one draft too (garmentDraft.ts), shown in both columns and beside
+  // the Mesh view.
+  const garment = info?.garment ?? null
+  const piece = useRecordDraft({
+    id: garment ? itemId : '',
+    stored: useMemo(() => garmentDraftOf(garment), [garment]),
+    save: (changed) => saveGarmentDraft(changed, garment, {
+      piece: (sent) => patchPiece(itemId, sent),
+      fit: (sent) => apiPost<FitSaved>(`/characters/${enc}/garments/${encodeURIComponent(itemId)}/fit-settings`, sent),
+    }, t),
+  })
+  const unsaved = shoe.dirty || piece.dirty
+  const { scope, guard, dialog: leaveDialog } = useUnsavedScope(unsaved)
   const close = useCallback(() => guard(onClose), [guard, onClose])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
@@ -735,7 +736,6 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
     return () => window.removeEventListener('keydown', onKey)
   }, [close])
 
-  const garment = info?.garment ?? null
   // The shod preview's pose and the library clips it plays (one fetch per footwear dialog).
   const [pose, setPose] = useState('stand')
   const [clips, setClips] = useState<Record<string, string>>({})
@@ -751,8 +751,7 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
   const runState = footwear ?? garment
   const stepLabels = footwear ? FOOTWEAR_STEP_LABELS : STEP_LABELS
   // What a default run of the shoe would run and what it costs (server step list).
-  // A run fits with the saved settings: it rests until the edited ones are saved.
-  const shoeRests = shoe.dirty ? t('Save or discard your edits first') : ''
+  const rests = unsaved ? t('Save or discard your edits first') : ''
   const footwearPlan = footwear ? footwearRunPlan(footwear, t) : ''
   // Rule R1 (Task UI1): the label carries what Run all runs now; nothing due → "Everything is current".
   const runAll = chainRunAll(info?.run, t)
@@ -880,24 +879,6 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
     }
     startPoll(0)
   }
-  /** Ruling A46, "Piece-only views from": SAVED on its own — nothing runs; the toast names what is due now (the
-   *  view, its cut-out, the mesh and the fit; Run all or the Build makes them). */
-  const onPieceView = async (view: GarmentView, choice: PieceViewChoice) => {
-    if (using) return
-    setUsing(true)
-    try {
-      const d = await apiPost<{ piece_views: Partial<Record<GarmentView, PieceViewInfo>> | null }>(
-        `/characters/${enc}/garments/${encodeURIComponent(itemId)}/piece-views`, { view, choice })
-      const due = d.piece_views?.[view]?.due || []
-      toast(`${t('Saved')} · ${due.length ? `${t('Now due')}: ${pieceViewDueText(due, t)}` : t('nothing becomes due')}`,
-        'success')
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setUsing(false)
-    }
-    startPoll(0)
-  }
   /** A183, "Upload piece-only view…": the file becomes the view — gated like a render, a refused one accepted by
    *  you; no hub job. The toast says the verdict and what is due now; Undo takes it back. */
   const onUploadView = async (view: GarmentView, file: File) => {
@@ -915,38 +896,6 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
     } catch (e) {
       toast(e instanceof ApiError && e.status === 409 ? t('Not uploaded') + ': ' + (e as Error).message
         : t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setUsing(false)
-    }
-    startPoll(0)
-  }
-  /** A183, "Piece-only text": SAVED on its own — nothing runs and nothing becomes due. */
-  const onGhostText = async (choice: GhostTextChoice) => {
-    if (using) return
-    setUsing(true)
-    try {
-      await apiPost(`/characters/${enc}/garments/${encodeURIComponent(itemId)}/ghost-text`, { choice })
-      toast(`${t('Saved')} · ${t('nothing becomes due')}`, 'success')
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setUsing(false)
-    }
-    startPoll(0)
-  }
-  /** Ruling A60, "Openings from the worn view": SAVED on its own — nothing runs; the toast names what is due now
-   *  (the cut-out, the mesh and the fit; Run all or the Build makes them). */
-  const onCutoutOpening = async (view: GarmentView, choice: CutoutOpeningChoice) => {
-    if (using) return
-    setUsing(true)
-    try {
-      const d = await apiPost<{ cutout_openings: Partial<Record<GarmentView, CutoutOpeningInfo>> | null }>(
-        `/characters/${enc}/garments/${encodeURIComponent(itemId)}/cutout-openings`, { view, choice })
-      const due = d.cutout_openings?.[view]?.due || []
-      toast(`${t('Saved')} · ${due.length ? `${t('Now due')}: ${pieceViewDueText(due, t)}` : t('nothing becomes due')}`,
-        'success')
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
     } finally {
       setUsing(false)
     }
@@ -986,7 +935,7 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
     onRun(refitBody && run.step === 'fit' ? { ...run, body: refitBody } : run, slot)
   const bodySwitch = switchOn ? (
     <FitBodySwitch character={character} itemId={itemId} bodies={bodies} selected={shownBody?.key || 'plain'}
-      onSelect={setBodyKey} onChanged={() => startPoll(0)} feedback={feedback} refitDisabled={busy || shoe.dirty}
+      onSelect={setBodyKey} onChanged={() => startPoll(0)} feedback={feedback} refitDisabled={busy || unsaved}
       onRefit={noRunAll ? undefined : (b) => onRun({ step: 'fit', force: true, body: b }, refitSlot(b))} />
   ) : null
   /** The model the viewer shows: the selected body's (the plain body's accepted fit = the piece's own preview).
@@ -1034,6 +983,16 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
     && garment?.preview_freshness?.state === 'stale'
   const shown = previewChoice(pieceView.url, staleFit, showOld, figureNow?.served_url)
 
+  // A run takes the stored settings: every run rests while edits are not saved.
+  const holds = busy || unsaved
+  const edit = { draft: piece.draft, set: piece.set, saving: piece.saving }
+  const bar = (
+    <DetailToolbar inline dirty={piece.dirty} saving={piece.saving} saveDisabled={busy} onDiscard={piece.discard}
+      onSave={() => { void piece.save().then(() => startPoll(0)) }}
+      extra={<span className="ga-hint">{piece.dirty ? t('Runs wait until the edits are saved or discarded')
+        : t('Fit settings and image choices of this piece')}</span>} />
+  )
+
   let body: ReactNode
   if (!info) {
     body = <div className="ga-hint">{t('Loading…')}</div>
@@ -1049,7 +1008,7 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
                 {footwear.stale_reasons.map((r) => t(STALE_LABELS[r] || r)).join(' · ')}
               </span>
               <RunButton feedback={feedback} slot="stale" disabled={busy || shoe.dirty} onClick={() => onRun({}, 'stale')}
-                title={[shoeRests, footwearPlan, t('The shown shoe stays in use until the new one is made.')].filter(Boolean).join('\n')}
+                title={[rests, footwearPlan, t('The shown shoe stays in use until the new one is made.')].filter(Boolean).join('\n')}
                 label={t('Regenerate')} />
               {footwearPlan ? <span className="ga-hint" style={{ flexBasis: '100%' }}>{footwearPlan}</span> : null}
             </div>
@@ -1116,6 +1075,7 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
   } else {
     body = (
       <div className="ga-garment-dialog-body">
+        {garment ? <div className="ga-garment-dialog-bar">{bar}</div> : null}
         <div className="ga-garment-dialog-col">
           {/* A fit-settings change alone is shown (with its CPU-only Re-fit) in the fit settings beside the viewer. */}
           {garment && garment.base_ready === false ? (
@@ -1126,7 +1086,7 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
             </div>
           ) : garment?.refit_stopped ? (
             <RefitStoppedOffer character={character} itemId={itemId} stopped={garment.refit_stopped}
-              regenerate={garment.regenerate} feedback={feedback} busy={busy} onRun={onRun}
+              regenerate={garment.regenerate} feedback={feedback} busy={holds} onRun={onRun}
               onChanged={() => startPoll(0)} />
           ) : garment && garment.stale_reasons.some((r) => r !== 'fit_settings_changed') && garment.cpu_refit ? (
             // Ruling A134: the kept mesh is fitted on this body on the CPU — Regenerate is an offer, never a must.
@@ -1134,10 +1094,10 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
               <span title={t(REFIT_OFFER_TITLE)}>
                 {garment.stale_reasons.map((r) => t(STALE_LABELS[r] || r)).join(' · ')} — {t(REFIT_OFFER_TEXT)}
               </span>
-              <RunButton feedback={feedback} slot="stale" disabled={busy} onClick={() => onRun({}, 'stale')}
+              <RunButton feedback={feedback} slot="stale" disabled={holds} onClick={() => onRun({}, 'stale')}
                 title={t(REFIT_OFFER_TITLE)} label={t('Re-fit now (CPU, 0 hub jobs)')} />
               {garment.regenerate ? (
-                <RunButton feedback={feedback} slot="regenerate" disabled={busy}
+                <RunButton feedback={feedback} slot="regenerate" disabled={holds}
                   onClick={() => onRun({ step: garment.regenerate!.step, force: true, chain: true }, 'regenerate')}
                   title={t(REGENERATE_OPTIONAL_TITLE)}
                   label={t('Regenerate (optional, {n} hub jobs)').replace('{n}',
@@ -1149,12 +1109,12 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
               <span style={WARN_STYLE} title={t('The previous mesh stays in use until the new one is fitted.')}>
                 {garment.stale_reasons.map((r) => t(STALE_LABELS[r] || r)).join(' · ')}
               </span>
-              <RunButton feedback={feedback} slot="stale" disabled={busy} onClick={() => onRun({}, 'stale')}
+              <RunButton feedback={feedback} slot="stale" disabled={holds} onClick={() => onRun({}, 'stale')}
                 title={t('The previous mesh stays in use until the new one is fitted.')}
                 label={t('Regenerate')} />
             </div>
           ) : null}
-          <RefitNotice garment={garment} feedback={feedback} busy={busy} onRun={onRun} />
+          <RefitNotice garment={garment} feedback={feedback} busy={holds} onRun={onRun} />
           {delError ? (
             <div role="alert" style={{ ...ROW, gap: 8, padding: '4px 8px', borderRadius: 6,
               border: '1px solid var(--warning, #d29922)' }}>
@@ -1187,7 +1147,7 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
             stepLabels={STEP_LABELS}
             limits={{ ...(info.limits || {}), fit: fitLimits }}
             fitChips={FIT_CHIPS}
-            busy={busy || using}
+            busy={holds || using}
             imageUseBusy={busy || using || running}
             onMeshUse={(slot) => { void onMeshUse(slot) }}
             onMeshDelete={(slot, label) => askDelete(slot, label)}
@@ -1201,15 +1161,12 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
             viewRuns={info.view_runs}
             useRuns={info.use_runs}
             onUse={(step, view, attempt) => { void onUse(step, view, attempt) }}
-            onPieceView={(view, choice) => { void onPieceView(view, choice) }}
-            onCutoutOpening={(view, choice) => { void onCutoutOpening(view, choice) }}
+            edit={edit}
             onUploadView={(view, file) => { void onUploadView(view, file) }}
-            onGhostText={(choice) => { void onGhostText(choice) }}
             meshFetchUrl={meshFetchUrl} meshBackendsUrl={meshBackendsUrl}
             onMeshFetched={onMeshFetched}
             pieceName={info.name || name}
-            meshAllowance={garment?.fit_settings ? { character, itemId, info: garment.fit_settings, busy,
-              onSaved: () => startPoll(0) } : null}
+            meshAllowance={garment?.fit_settings ? { itemId, info: garment.fit_settings, edit, bar } : null}
           />
         </div>
         <div className="ga-garment-dialog-col">
@@ -1246,15 +1203,15 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
             </>
           )}
           {settingsInfo ? (
-            <FitSettings character={character} itemId={itemId} info={settingsInfo} busy={busy}
-              feedback={feedback} onRun={onRunFit} onSaved={() => startPoll(0)} noRunAll={noRunAll}
+            <FitSettings info={settingsInfo} edit={edit} busy={holds}
+              feedback={feedback} onRun={onRunFit} noRunAll={noRunAll}
               numbersOf={numbersOf} refitOn={refitOn} />
           ) : shapeFit && garment?.fit_settings ? (
             <div style={{ ...ROW, gap: 8, padding: '6px 8px', border: '1px solid var(--border, #30363d)', borderRadius: 6 }}>
               <span>{refitOn}: {t('Not fitted yet on this body')}</span>
               {refitBlock ? <span className="ga-hint">{refitBlock}</span>
                 : noRunAll ? <span className="ga-hint">{t('The next Build refits it.')}</span> : (
-                <RunButton feedback={feedback} slot="fitsettings" disabled={busy}
+                <RunButton feedback={feedback} slot="fitsettings" disabled={holds}
                   title={t('Fits the piece on the selected body shape again on the CPU — 0 hub jobs. The plain body is fitted first when its fit is due.')}
                   label={`${t('Re-fit (0 hub jobs)')} · ${refitOn}`}
                   onClick={() => onRunFit({ step: 'fit', force: true }, 'fitsettings')} />
@@ -1312,8 +1269,8 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
               feedback={feedback}
               slot="all"
               primary
-              disabled={busy || shoe.dirty || !garment || runAll.disabled}
-              title={[shoeRests, t('Runs every step that is missing or out of date'), info.run?.note || '', footwearPlan,
+              disabled={busy || unsaved || !garment || runAll.disabled}
+              title={[rests, t('Runs every step that is missing or out of date'), info.run?.note || '', footwearPlan,
                 meshJob ? t('queues behind the running job') : ''].filter(Boolean).join('\n')}
               onClick={() => onRun({}, 'all')}
               label={runAll.label}

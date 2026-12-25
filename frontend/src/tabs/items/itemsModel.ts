@@ -1,3 +1,5 @@
+import { parseItemSize } from './itemSize'
+
 export type Category =
   | 'outfit_piece'
   | 'key'
@@ -94,6 +96,8 @@ export interface Item {
   image_meta?: { backend?: string; backend_type?: string; model?: string }
   world_placeable?: boolean
   world_size_m?: number | null
+  /** The version the item was read in; a save names it. */
+  revision?: string
   _shared?: boolean
   // Spell / magic / tracker / evidence fields. The spell-section editor
   // (rendered for category=spell) reads/writes them via `extras`; for
@@ -168,6 +172,11 @@ export interface DraftItem {
   // don't show editors for them yet but preserve whatever the server
   // returns so saving doesn't strip them.
   extras: Record<string, unknown>
+  /** World placement, on the Mesh tab; the size as typed (`parseItemSize`). */
+  world_placeable: boolean
+  world_size_text: string
+  /** The version this form was loaded in: the save names it and is refused when the item changed since. */
+  revision: string
   isNew: boolean
   // Where this item currently lives — drives the Move-button label.
   // Carried on the draft (not looked up against the list) so it stays
@@ -311,6 +320,9 @@ export const EMPTY_DRAFT: DraftItem = {
   apply_condition: '',
   condition_duration: 2,
   extras: {},
+  world_placeable: false,
+  world_size_text: '',
+  revision: '',
   isNew: true,
   shared: false,
 }
@@ -357,13 +369,20 @@ export function itemToDraft(it: Item): DraftItem {
     effects: effectsToText(it.effects),
     ...extractConditionFromEffects(it.effects),
     extras,
+    world_placeable: it.world_placeable === true,
+    world_size_text: it.world_size_m != null && it.world_size_m > 0 ? String(it.world_size_m) : '',
+    revision: it.revision || '',
     isNew: false,
     shared: !!it._shared,
   }
 }
 
+/** The whole form as the one Save sends it. A size that is none must be refused before (`parseItemSize`). */
 export function draftToBody(d: DraftItem): Record<string, unknown> {
+  const size = parseItemSize(d.world_size_text)
   const body: Record<string, unknown> = {
+    world_placeable: d.world_placeable,
+    world_size_m: size.ok ? size.value : null,
     properties: {
       ...d.properties,
       stat_bonuses: Object.fromEntries(d.bonus_rows.filter(row => row.stat).map(row => [row.stat, row.amount])),
@@ -386,6 +405,7 @@ export function draftToBody(d: DraftItem): Record<string, unknown> {
   if (d.isNew && d.id.trim()) {
     body.id = d.id.trim()
   }
+  if (!d.isNew) body.base_revision = d.revision
   if (d.category === 'outfit_piece') {
     // '' clears it (the server drops an empty back text).
     body.prompt_fragment_back = d.prompt_fragment_back.trim()

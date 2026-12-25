@@ -5,27 +5,26 @@
  * the feet and the legs only) "Shaft: Keep (shoe + leg part) | Cut off at the shoe top" with what the shown fit made, (Ruling A83) "Trunk: Auto |
  * As generated | Fitted to the body" with what Auto chose and why, "Width allowance: Auto |
  * +0 | +3 | +6 | +10 %" with the numbers it acts on and (Ruling A68) "Depth allowance: +0 | +3 | +6 | +10 %" — room
- * in front of and behind the trunk, no Auto. Each select SAVES on its own (POST
- * …/garments/{item}/fit-settings) and runs nothing; a fit made with other settings reads "Fit due — refits on the
- * CPU, 0 hub jobs" with its Re-fit beside it (the Figure tab: the next Build refits it). A217: the placement
+ * in front of and behind the trunk, no Auto. The selects edit the dialog's one draft (garmentDraft.ts); its Save stores
+ * them and runs nothing here; a fit made with other settings reads "Fit due — refits on the CPU, 0 hub jobs" with its
+ * Re-fit beside it (the Figure tab: the next Build refits it), which rests while something is unsaved. A217: the placement
  * correction (turn / shift) is shown as one line; it is set beside the Mesh view, where it previews live.
  */
-import { Fragment, useState } from 'react'
+import { Fragment } from 'react'
 import type { CSSProperties } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiPost } from '../../lib/api'
-import { useToast } from '../../lib/Toast'
 import { useClockSettings } from '../../lib/clockFormat'
 import { RunButton } from './GarmentSteps'
 import { TRANSFORM_KEYS, transformOf, transformText } from './fitWiden'
 import type { RunFeedback } from './useGarment'
 import type { GarmentRunBody } from './garmentStyle'
+import type { GarmentEdit } from './garmentDraft'
 import { StepLight } from './StepRows'
 import { stampLabel } from './freshnessText'
 import {
   ALLOWANCE_CHOICES, ALLOWANCE_HINT, DEPTH_CHOICES, DEPTH_HINT, SLEEVE_CHOICES, SLEEVE_HINTS, SLEEVE_LABELS,
   SHAFT_LABELS, OVERLAP_HINT, overlapChoices, BODY_OVERLAP_HINT, bodyOverlapChoices, TRUNK_CHOICES, TRUNK_HINTS, TRUNK_LABELS, allowanceLabel, shaftHint, shaftReason, allowanceNumbers, allowanceReason, armLightColour,
-  armLightText, depthLabel, savedDueText, SHELL_FILL_HINT, SHELL_MARGIN_HINT, SHELL_SIDES_HINT, shellChoiceLabel, depthReason, sleeveReason, trunkReason, manualFitChanges, RESET_FIT, RESET_FIT_HINT,
+  armLightText, depthLabel, SHELL_FILL_HINT, SHELL_MARGIN_HINT, SHELL_SIDES_HINT, shellChoiceLabel, depthReason, sleeveReason, trunkReason, manualFitChanges, RESET_FIT, RESET_FIT_HINT,
 } from './fitSettingsModel'
 import type {
   AllowanceChoice, DepthChoice, FitSettingsInfo, FitSettingsValues, ShaftChoice, SleeveChoice, SleeveSideKey,
@@ -40,16 +39,14 @@ const SPAN: CSSProperties = { gridColumn: '1 / -1', display: 'flex', gap: 8, ali
 const REASON: CSSProperties = { minWidth: 0, overflowWrap: 'anywhere' }
 const SELECT: CSSProperties = { width: '100%', padding: '1px 4px', fontSize: '1em' }
 
-export function FitSettings({ character, itemId, info, busy, feedback, onRun, onSaved, noRunAll = false,
+export function FitSettings({ info, edit, busy, feedback, onRun, noRunAll = false,
   numbersOf = '', refitOn = '' }: {
-  character: string
-  itemId: string
   info: FitSettingsInfo
+  edit: GarmentEdit
+  /** The run buttons rest (a run, or something unsaved). */
   busy: boolean
   feedback?: RunFeedback
   onRun: (body: GarmentRunBody, slot?: string) => void
-  /** After a save: poll the dialog again. */
-  onSaved: () => void
   /** Opened from the Figure tab: no run buttons there (its Build refits). */
   noRunAll?: boolean
   /** Ruling A50: the body the shown numbers belong to ("Base body" while a body switch is shown; "" = unnamed). */
@@ -58,28 +55,11 @@ export function FitSettings({ character, itemId, info, busy, feedback, onRun, on
   refitOn?: string
 }) {
   const { t } = useI18n()
-  const { toast } = useToast()
   useClockSettings()
-  const [saving, setSaving] = useState<Partial<FitSettingsValues> | null>(null)
-  const values: FitSettingsValues = { ...info.settings, ...(saving || {}) }
+  const { set, saving } = edit
+  const values: FitSettingsValues = { ...info.settings, ...edit.draft }
   // A166: what differs from the automatic fit — the reset puts exactly those back.
   const manual = manualFitChanges(values)
-
-  const save = async (change: Partial<FitSettingsValues>) => {
-    setSaving(change)
-    try {
-      const d = await apiPost<{ fit_settings: FitSettingsInfo }>(
-        `/characters/${encodeURIComponent(character)}/garments/${encodeURIComponent(itemId)}/fit-settings`, change)
-      // A185: side views turned on are new images (hub jobs) before the shell — the Fit row's button names their count
-      toast(`${t('Saved')} · ${change.shell_sides === true ? t('Side views and the shell due — Rebuild shell makes the views first')
-        : savedDueText(d.fit_settings, t)}`, 'success')
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setSaving(null)
-      onSaved()
-    }
-  }
 
   const sleeveRow = (side: SleeveSideKey) => {
     const key = side === 'left' ? 'sleeves_left' : 'sleeves_right'
@@ -89,9 +69,9 @@ export function FitSettings({ character, itemId, info, busy, feedback, onRun, on
     return (
       <>
         <label htmlFor={`fit-sleeve-${side}`}>{t(side === 'left' ? 'Left sleeve' : 'Right sleeve')}</label>
-        <select id={`fit-sleeve-${side}`} className="ga-input" style={SELECT} value={value} disabled={busy || saving !== null}
+        <select id={`fit-sleeve-${side}`} className="ga-input" style={SELECT} value={value} disabled={saving}
           title={t(SLEEVE_HINTS[value])}
-          onChange={(e) => { void save({ [key]: e.target.value as SleeveChoice }) }}>
+          onChange={(e) => { set({ [key]: e.target.value as SleeveChoice }) }}>
           {SLEEVE_CHOICES.map((c) => (
             <option key={c} value={c} title={t(SLEEVE_HINTS[c])}>
               {t(SLEEVE_LABELS[c])}{c === value ? autoTo : ''}
@@ -131,8 +111,8 @@ export function FitSettings({ character, itemId, info, busy, feedback, onRun, on
         <Fragment key={key}>
           <label htmlFor={id} title={t(hint)}>{t(label)}</label>
           <select id={id} className="ga-input" style={SELECT} value={String(values[key] ?? choice.setting)}
-            disabled={busy || saving !== null} title={t(hint)}
-            onChange={(e) => { void save({ [key]: Number(e.target.value) }) }}>
+            disabled={saving} title={t(hint)}
+            onChange={(e) => { set({ [key]: Number(e.target.value) }) }}>
             {choice.choices.map((v) => (
               <option key={v} value={String(v)}>{shellChoiceLabel(v, choice.default, unit, t)}</option>
             ))}
@@ -152,8 +132,8 @@ export function FitSettings({ character, itemId, info, busy, feedback, onRun, on
           <>
             <label htmlFor="fit-shell-sides" title={t(SHELL_SIDES_HINT)}>{t('Side views for the shell')}</label>
             <select id="fit-shell-sides" className="ga-input" style={SELECT} value={on ? 'on' : 'off'}
-              disabled={busy || saving !== null} title={t(SHELL_SIDES_HINT)}
-              onChange={(e) => { void save({ shell_sides: e.target.value === 'on' }) }}>
+              disabled={saving} title={t(SHELL_SIDES_HINT)}
+              onChange={(e) => { set({ shell_sides: e.target.value === 'on' }) }}>
               <option value="off">{t('Off (default)')}</option>
               <option value="on">{t('On — left and right piece-only views')}</option>
             </select>
@@ -169,8 +149,8 @@ export function FitSettings({ character, itemId, info, busy, feedback, onRun, on
       {sleeveRow('right')}
       <label htmlFor="fit-trunk">{t('Trunk')}</label>
       <select id="fit-trunk" className="ga-input" style={SELECT} value={values.trunk ?? 'auto'}
-        disabled={busy || saving !== null} title={t(TRUNK_HINTS[values.trunk ?? 'auto'])}
-        onChange={(e) => { void save({ trunk: e.target.value as TrunkChoice }) }}>
+        disabled={saving} title={t(TRUNK_HINTS[values.trunk ?? 'auto'])}
+        onChange={(e) => { set({ trunk: e.target.value as TrunkChoice }) }}>
         {TRUNK_CHOICES.map((c) => (
           <option key={c} value={c} title={t(TRUNK_HINTS[c])}>
             {t(TRUNK_LABELS[c])}{c === (values.trunk ?? 'auto') && c === 'auto' && info.trunk?.applied
@@ -190,8 +170,8 @@ export function FitSettings({ character, itemId, info, busy, feedback, onRun, on
           <>
             <label htmlFor="fit-shaft">{t('Shaft')}</label>
             <select id="fit-shaft" className="ga-input" style={SELECT} value={value}
-              disabled={busy || saving !== null} title={shaftHint(value, shaft, t)}
-              onChange={(e) => { void save({ shaft: e.target.value as ShaftChoice }) }}>
+              disabled={saving} title={shaftHint(value, shaft, t)}
+              onChange={(e) => { set({ shaft: e.target.value as ShaftChoice }) }}>
               {shaft.choices.map((c) => (
                 <option key={c} value={c} title={shaftHint(c, shaft, t)}>{t(SHAFT_LABELS[c])}</option>
               ))}
@@ -207,8 +187,8 @@ export function FitSettings({ character, itemId, info, busy, feedback, onRun, on
                 <>
                   <label htmlFor="fit-shaft-overlap">{t('Overlap with the shoe')}</label>
                   <select id="fit-shaft-overlap" className="ga-input" style={SELECT} value={String(overlap)}
-                    disabled={busy || saving !== null} title={t(OVERLAP_HINT)}
-                    onChange={(e) => { void save({ shaft_overlap: Number(e.target.value) }) }}>
+                    disabled={saving} title={t(OVERLAP_HINT)}
+                    onChange={(e) => { set({ shaft_overlap: Number(e.target.value) }) }}>
                     {overlapChoices(shaft, overlap).map((c) => (
                       <option key={c} value={String(c)}>{c} cm{c === 10 ? ` (${t('default')})` : ''}</option>
                     ))}
@@ -228,8 +208,8 @@ export function FitSettings({ character, itemId, info, busy, feedback, onRun, on
                 <>
                   <label htmlFor="fit-body-overlap">{t('Overlap inside the boot')}</label>
                   <select id="fit-body-overlap" className="ga-input" style={SELECT} value={String(overlap)}
-                    disabled={busy || saving !== null} title={t(BODY_OVERLAP_HINT)}
-                    onChange={(e) => { void save({ body_overlap: Number(e.target.value) }) }}>
+                    disabled={saving} title={t(BODY_OVERLAP_HINT)}
+                    onChange={(e) => { set({ body_overlap: Number(e.target.value) }) }}>
                     {bodyOverlapChoices(shaft, overlap).map((c) => (
                       <option key={c} value={String(c)}>{c} cm{c === 20 ? ` (${t('default')})` : ''}</option>
                     ))}
@@ -247,10 +227,10 @@ export function FitSettings({ character, itemId, info, busy, feedback, onRun, on
       })() : null}
       <label htmlFor="fit-allowance">{t('Width allowance')}</label>
       <select id="fit-allowance" className="ga-input" style={SELECT} value={String(values.allowance)}
-        disabled={busy || saving !== null} title={t(ALLOWANCE_HINT)}
+        disabled={saving} title={t(ALLOWANCE_HINT)}
         onChange={(e) => {
           const raw = e.target.value
-          void save({ allowance: (raw === 'auto' ? 'auto' : Number(raw)) as AllowanceChoice })
+          set({ allowance: (raw === 'auto' ? 'auto' : Number(raw)) as AllowanceChoice })
         }}>
         {ALLOWANCE_CHOICES.map((c) => (
           <option key={String(c)} value={String(c)}>{allowanceLabel(c, t)}</option>
@@ -261,8 +241,8 @@ export function FitSettings({ character, itemId, info, busy, feedback, onRun, on
       </span>
       <label htmlFor="fit-depth">{t('Depth allowance')}</label>
       <select id="fit-depth" className="ga-input" style={SELECT} value={String(values.depth ?? 0)}
-        disabled={busy || saving !== null} title={t(DEPTH_HINT)}
-        onChange={(e) => { void save({ depth: Number(e.target.value) as DepthChoice }) }}>
+        disabled={saving} title={t(DEPTH_HINT)}
+        onChange={(e) => { set({ depth: Number(e.target.value) as DepthChoice }) }}>
         {DEPTH_CHOICES.map((c) => (
           <option key={c} value={String(c)}>{depthLabel(c, info.depth?.half_depth_mm)}</option>
         ))}
@@ -288,8 +268,8 @@ export function FitSettings({ character, itemId, info, busy, feedback, onRun, on
       })() : null}
       {Object.keys(manual).length ? (
         <div style={SPAN}>
-          <button type="button" className="ga-btn ga-btn-sm" disabled={busy || saving !== null}
-            title={t(RESET_FIT_HINT)} onClick={() => { void save(manual) }}>↺ {t(RESET_FIT)}</button>
+          <button type="button" className="ga-btn ga-btn-sm" disabled={saving}
+            title={t(RESET_FIT_HINT)} onClick={() => { set(manual) }}>↺ {t(RESET_FIT)}</button>
           <span className="ga-hint">{t('Manual settings: {n}').replace('{n}', String(Object.keys(manual).length))}</span>
         </div>
       ) : null}
@@ -309,17 +289,14 @@ export function FitSettings({ character, itemId, info, busy, feedback, onRun, on
               onClick={() => onRun({ step: 'fit', force: true }, 'fitsettings')} />
           )}
         </div>
-      ) : (
+      ) : noRunAll || !info.recorded ? null : (
         <div style={SPAN}>
-          <span className="ga-hint">{t('Each setting saves on its own and runs nothing.')}</span>
           {/* A191: a fit made with these settings can still be fitted again on demand (it was hidden while nothing
               was due, so a changed setting already applied looked like it could not be re-fitted) */}
-          {noRunAll || !info.recorded ? null : (
-            <RunButton feedback={feedback} slot="fitsettings" disabled={busy}
-              title={t('Fits the piece again with the same settings on the CPU — 0 hub jobs; the figure is assembled again from it')}
-              label={refitOn ? `${t('Re-fit (0 hub jobs)')} · ${refitOn}` : t('Re-fit (0 hub jobs)')}
-              onClick={() => onRun({ step: 'fit', force: true }, 'fitsettings')} />
-          )}
+          <RunButton feedback={feedback} slot="fitsettings" disabled={busy}
+            title={t('Fits the piece again with the same settings on the CPU — 0 hub jobs; the figure is assembled again from it')}
+            label={refitOn ? `${t('Re-fit (0 hub jobs)')} · ${refitOn}` : t('Re-fit (0 hub jobs)')}
+            onClick={() => onRun({ step: 'fit', force: true }, 'fitsettings')} />
         </div>
       )}
     </div>

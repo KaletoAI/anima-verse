@@ -65,7 +65,7 @@ into the source a view is made from and the reason in plain words:
   another choice or the image group changes; a run whose generated attempts are refused under Auto makes
   the view from the worn view in the same run (``garment_images.run_edit_step``).
 
-Saving a choice runs nothing (``set_choice``). A view whose accepted image was made from another source
+Saving a choice runs nothing (``inventory.patch_outfit_piece``). A view whose accepted image was made from another source
 than ``resolve`` names now is DUE (``source_due``): the chain makes it again (0 jobs from the worn view), its
 cut-out, the mesh and the fit after it — the Wardrobe's step grid states it beside the select.
 """
@@ -337,38 +337,6 @@ def is_loose(item: Optional[Dict[str, Any]]) -> bool:
     piece = (item or {}).get("outfit_piece") if isinstance((item or {}).get("outfit_piece"), dict) else {}
     slots = piece.get("slots") if isinstance(piece.get("slots"), (list, tuple)) else []
     return bool(LOOSE_SLOTS & {str(s) for s in slots})
-
-
-def set_choice(character_name: str, item_id: str, view: str, choice: str) -> Dict[str, str]:
-    """Store the choice of ``view`` (``auto`` drops the key) on the item in ONE read-modify-write under
-    ``keyed_lock("garment_item", character_name)`` and
-    ``inventory.outfit_piece_lock(item_id)`` (the piece is shared by every wearer, review 05#12); runs nothing. The stored setting. ValueError for a bad
-    view or choice or an item that is no outfit piece."""
-    from app.core.garment_store import IMAGE_VIEWS
-    from app.core.keyed_lock import keyed_lock
-    from app.models import inventory
-    if view not in IMAGE_VIEWS:
-        # A185: left / right are the side views of a shell piece with "Side views for the shell"
-        raise ValueError(f"view must be one of {', '.join(IMAGE_VIEWS)}")
-    if choice not in CHOICES:
-        raise ValueError(f"choice must be one of {', '.join(CHOICES)}")
-    with keyed_lock("garment_item", character_name), inventory.outfit_piece_lock(item_id):
-        item = inventory.get_item(item_id)
-        if not isinstance(item, dict) or item.get("category") != "outfit_piece":
-            raise ValueError(f"{str(item_id)[:80]!r} is no outfit piece")
-        piece = dict(item.get("outfit_piece") or {})
-        setting = clean_setting(piece.get(SETTING_KEY))
-        if choice == AUTO:
-            setting.pop(view, None)
-        else:
-            setting[view] = choice
-        if setting == clean_setting((item.get("outfit_piece") or {}).get(SETTING_KEY)):
-            return setting
-        piece[SETTING_KEY] = setting
-        if inventory.update_item(item_id, {"outfit_piece": piece}) is None:
-            raise ValueError(f"{str(item_id)[:80]!r} could not be saved")
-    logger.info("Piece-only %s view of %s (%s): %s", view, item_id, character_name, choice)
-    return setting
 
 
 # --- Which source a view is made from --------------------------------------------------------------------------

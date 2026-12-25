@@ -167,7 +167,9 @@ def payloads():
         "prop library": props.list_props(full=True),
         "prop": [props.get_prop(p["id"]) for p in props.list_props()],
         "world props": world_routes.get_world_props_route(),
-        "items": inventory_routes.list_items_route(include_shared=0),
+        # "revision" came later: the base of an item save (smoke_item_patch_revision.py)
+        "items": [{k: v for k, v in one.items() if k != "revision"}
+                  for one in inventory_routes.list_items_route(include_shared=0)["items"]],
     }
 
 

@@ -46,7 +46,7 @@
  *       (2, 7)    → text "2 changes", button "Build (7 hub jobs)", reason null
  *       (1, null) → text "1 change", button "Build (cost unknown)"
  *       (1, 0)    → button "Build (0 hub jobs)" (CPU-only work is still a Build)
- * [7] Source greps: `WardrobeGarment.tsx` exports no `OwnMeshToggle` (MeshModeSelect replaces it);
+ * [7] Source greps: `WardrobeGarment.tsx` exports no `OwnMeshToggle` (PieceItemSettings with MeshModeSelect replaces it);
  *     `ItemForm.tsx` has no mode checkbox (`mesh_mode === 'own_mesh'` gone — the mode is read-only
  *     there) and `itemsModel.ts`'s draftToBody no longer sends `mesh_mode` (a stale form never
  *     overwrites a Wardrobe choice: `inventory.update_item` keeps the stored mode when the key is
@@ -121,11 +121,11 @@
  *      stateMeshAction('open', 6) → "Build the open mesh — 6 hub jobs"; ('open', null) → "Build the open mesh —
  *      cost unknown"; ('open', 0) → "Open mesh built"; ('closed', 1) → "Build the closed mesh — 1 hub job";
  *      ('closed', 0) → "Closed mesh built".
- * [15] Source greps: the Wardrobe row renders ClosableCheckbox next to MeshModeSelect and PieceStateToggle only on
+ * [15] Source greps: the Wardrobe row's item settings render ClosableCheckbox next to MeshModeSelect, and PieceStateToggle only on
  *      an equipped closable row; the Figure tab renders PieceStateToggle on a row with `piece_state` and its
  *      state-mesh button through stateMeshAction; both toggles reach the server only through `setPieceState`
- *      (lib/api.ts: POST `/outfit-options/piece-state` with {item_id, state}); the checkbox PUTs the whole
- *      outfit_piece with `closable`; ItemForm shows "Open / closed: yes — set in a wearer's Wardrobe" and
+ *      (lib/api.ts: POST `/outfit-options/piece-state` with {item_id, state}); the checkbox edits
+ *      the row's draft and calls no route itself; ItemForm shows "Open / closed: yes — set in a wearer's Wardrobe" and
  *      itemsModel's draftToBody does not send `closable` (like `mesh_mode`).
  * [16] Fix round T12-F1 (rulings F13 b–c; decision 2026-11-27: the hair row waits for the plain body with this hair),
  *      changeLine(change) — a pending change names its cost:
@@ -531,8 +531,8 @@ const src = (p) => {
 };
 check('[7] no OwnMeshToggle export',
   /export\s+function\s+OwnMeshToggle\b/.test(src('frontend/src/tabs/characters/WardrobeGarment.tsx')), false);
-check('[7] MeshModeSelect exported',
-  /export\s+function\s+MeshModeSelect\b/.test(src('frontend/src/tabs/characters/WardrobeGarment.tsx')), true);
+check('[7] PieceItemSettings exported',
+  /export\s+function\s+PieceItemSettings\b/.test(src('frontend/src/tabs/characters/WardrobeGarment.tsx')), true);
 check('[7] Items form: no mode checkbox',
   src('frontend/src/tabs/items/ItemForm.tsx').includes("mesh_mode === 'own_mesh'"), false);
 const draftToBody = src('frontend/src/tabs/items/itemsModel.ts').split('export function draftToBody')[1] || '';
@@ -683,7 +683,7 @@ check('[14] closed 1', m.stateMeshAction('closed', 1), 'Build the closed mesh �
 check('[14] closed 0', m.stateMeshAction('closed', 0), 'Closed mesh built');
 
 // [15]
-const modeRow = wardrobe.split('<MeshModeSelect')[1] || '';
+const modeRow = garmentSrc.split('<MeshModeSelect')[1] || '';
 check('[15] Wardrobe: checkbox next to the mode', /^[\s\S]{0,600}<ClosableCheckbox\b/.test(modeRow), true);
 check('[15] Wardrobe: toggle only on a worn closable row',
   /it\.equipped && garments\.closable\?\.\[it\.item_id\][^\n]*\n\s*<PieceStateToggle\b/.test(wardrobe), true);
@@ -695,9 +695,8 @@ check('[15] toggle posts only through setPieceState', [/setPieceState\(character
 const apiSrc = src('frontend/src/lib/api.ts');
 check('[15] setPieceState route', /setPieceState[\s\S]{0,300}\/outfit-options\/piece-state`, \{ item_id: itemId, state \}/.test(apiSrc),
   true);
-const boxSrc = (garmentSrc.split('export function ClosableCheckbox')[1] || '').split('\nexport function')[0];
-check('[15] checkbox PUTs the whole outfit_piece', /apiPut\(url, \{ outfit_piece: \{ \.\.\.\(item\.outfit_piece \|\| \{\}\), closable: next \} \}\)/
-  .test(boxSrc), true);
+const boxSrc = (garmentSrc.split('\nfunction ClosableCheckbox')[1] || '').split('\nexport function')[0];
+check('[15] checkbox edits the draft', [/onChange\(e\.target\.checked\)/.test(boxSrc), /\bapi(Post|Put|Patch|Get)\b/.test(boxSrc)], [true, false]);
 check('[15] Items form line', src('frontend/src/tabs/items/ItemForm.tsx')
   .includes(`t("Open / closed: yes — set in a wearer's Wardrobe")`), true);
 const toBody = (src('frontend/src/tabs/items/itemsModel.ts').split('body.outfit_piece = {')[1] || '').split('}')[0];
@@ -955,7 +954,7 @@ check('[21] Figure tab source', [/<StepRowView\b/.test(fieldFigure), /<SubTabs\b
   const fitSettings = src('frontend/src/tabs/characters/FitSettings.tsx');
   check('[22b] sources: depth slider beside the viewer, no "(width only)", both settings saved, depth select',
     [/data-allowance-depth=/.test(meshView), /\(width only\)/.test(meshView + fitSettings),
-      /change\.depth = depth/.test(meshView), /id="fit-depth"/.test(fitSettings)], [true, false, true, true]);
+      /edit\.set\(\{ depth: /.test(meshView), /id="fit-depth"/.test(fitSettings)], [true, false, true, true]);
 }
 
 // [23] Ruling A61's mesh-mismatch problem left with the painted texture (A224): a failed step only.

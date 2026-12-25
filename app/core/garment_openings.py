@@ -121,38 +121,6 @@ def choice_of(item: Optional[Dict[str, Any]], view: str) -> str:
     return clean_setting(piece.get(SETTING_KEY)).get(view, AUTO)
 
 
-def set_choice(character_name: str, item_id: str, view: str, choice: str) -> Dict[str, str]:
-    """Store the choice of ``view`` (Auto drops the key) on the item in ONE read-modify-write under
-    ``keyed_lock("garment_item", character_name)`` and
-    ``inventory.outfit_piece_lock(item_id)`` (the piece is shared by every wearer, review 05#12); runs nothing. The stored setting. ValueError for a bad view
-    or choice or an item that is no outfit piece."""
-    from app.core.garment_store import GARMENT_VIEWS
-    from app.core.keyed_lock import keyed_lock
-    from app.models import inventory
-    if view not in GARMENT_VIEWS:
-        raise ValueError(f"view must be one of {', '.join(GARMENT_VIEWS)}")
-    if choice not in CHOICES:
-        raise ValueError(f"choice must be one of {', '.join(CHOICES)}")
-    with keyed_lock("garment_item", character_name), inventory.outfit_piece_lock(item_id):
-        item = inventory.get_item(item_id)
-        if not isinstance(item, dict) or item.get("category") != "outfit_piece":
-            raise ValueError(f"{str(item_id)[:80]!r} is no outfit piece")
-        piece = dict(item.get("outfit_piece") or {})
-        before = clean_setting(piece.get(SETTING_KEY))
-        setting = dict(before)
-        if choice == AUTO:
-            setting.pop(view, None)
-        else:
-            setting[view] = choice
-        if setting == before:
-            return setting
-        piece[SETTING_KEY] = setting
-        if inventory.update_item(item_id, {"outfit_piece": piece}) is None:
-            raise ValueError(f"{str(item_id)[:80]!r} could not be saved")
-    logger.info("Cut-out openings of the %s view of %s (%s): %s", view, item_id, character_name, choice)
-    return setting
-
-
 def recorded(record: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """The ``opening`` a cut-out record was made with; None for a cut-out made before Ruling A60."""
     opening = (record or {}).get("opening")

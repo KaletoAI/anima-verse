@@ -354,7 +354,7 @@ try {
   eq('the open character with a draft is not read again', /if \(name === selected\) \{[^}]*if \(dirtyRef\.current === 0 && !panels\.hasUnsaved\(\)\) goTo\(name\)/.test(sheet), true);
   const itemsTab = readFileSync(join(SRC, 'tabs/items/ItemsTab.tsx'), 'utf8');
   const reloadBody = /const reload = useCallback\(async \(\) => \{([\s\S]*?)\n {2}\}, \[/.exec(itemsTab)[1];
-  eq('a mesh save keeps the Details draft', /<ItemMeshTab[\s\S]*?onSaved=\{\(\) => \{ void reload\(\) \}\}/.test(itemsTab)
+  eq('a finished image keeps the draft', /<ItemMeshTab[\s\S]*?onImageMade=\{\(\) => \{ void reload\(\) \}\}/.test(itemsTab)
     && !/loadDraft|setDraft/.test(reloadBody), true);
   eq('Move asks first', /const move = useCallback\(\s*\(target: [^)]*\) => guard\(async/.test(itemsTab), true);
 
@@ -407,7 +407,7 @@ try {
   eq('files with a dirty state or a draft that never ask', silent.join('\n'), '');
   eq('exceptions without a dirty state', Object.keys(EXEMPT).filter((f) => !keeping.includes(f)).join(), '');
   const FORMS = ['setup/SetupTab', 'terrain/TerrainDetail', 'storyteller/StorytellerTab', 'quests/StoriesView',
-    'items/ItemMeshTab', 'characters/DailyScheduleGrid', 'characters/KnownLocationsEditor', 'characters/SecretsEditor',
+    'characters/DailyScheduleGrid', 'characters/KnownLocationsEditor', 'characters/SecretsEditor',
     'characters/LinkedCharacterPanel', 'characters/PackagePanel', 'characters/MeshRepairPanel',
     'characters/CollisionScales', 'characters/CollisionChannels', 'intents/IntentsTab', 'events/EventsTab',
     'states/ValuesPane', 'world/LocationEditor', 'world/RoomEditor', 'world/LightEditors', 'world/HullStyleEditor',
@@ -434,7 +434,7 @@ try {
     'components/ImageGenDialog.tsx#ImageGenDialog': JOB,
     'components/MeshBackendDialog.tsx#MeshBackendDialog': JOB,
     'components/PromptDialog.tsx#PromptDialog': 'one line',
-    'tabs/characters/GarmentMeshView.tsx#GarmentMeshViewer': PICK,
+    'tabs/characters/GarmentMeshView.tsx#GarmentMeshViewer': 'edits the draft of the piece dialog under it, which asks',
     'tabs/characters/MeshRegenerateDialog.tsx#MeshRegenerateDialog': JOB,
     'tabs/characters/ModelFaceActions.tsx#ModelFaceActions': JOB,
     'tabs/characters/OutfitBatchDialog.tsx#OutfitBatchDialog': JOB,

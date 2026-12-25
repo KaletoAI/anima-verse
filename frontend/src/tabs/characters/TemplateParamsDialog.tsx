@@ -45,9 +45,10 @@ import { TemplateOverlay } from './TemplateOverlay'
 import { StepLine, TemplateCutTextureBox, Thumb } from './TemplateCutTextureBox'
 import { ModelSteps } from './ModelSteps'
 import { MaterialSelect } from './WardrobeGarment'
-import type { PieceMaterialInfo } from './useGarment'
+import { materialDueText, patchPiece } from './pieceItem'
+import type { PieceMaterial, PieceMaterialInfo } from './useGarment'
 import { useConfirm } from '../../lib/useConfirm'
-import { useRecordDraft } from '../../lib/useDraft'
+import { useDiscardGuard, useRecordDraft } from '../../lib/useDraft'
 
 interface TemplatePayload {
   item_id: string
@@ -308,7 +309,18 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
       return { message }
     },
   })
-  const { dirty, guard, dialog: discardDialog } = record
+  // The item's material preset, on another record (every wearer): its own fields, the same one Save.
+  const material = data?.material ?? null
+  const cloth = useRecordDraft({
+    id: material ? path : '',
+    stored: useMemo(() => ({ material: material?.choice ?? ('auto' as PieceMaterial) }), [material?.choice]),
+    save: async ({ material: next = 'auto' }) => {
+      await patchPiece(itemId, { material: next })
+      return { message: material ? `${t('Saved for every wearer')} · ${await materialDueText(itemId, material, next, t)}` : '' }
+    },
+  })
+  const dirty = record.dirty || cloth.dirty
+  const { guard, dialog: discardDialog } = useDiscardGuard(dirty)
   const draft = data ? record.draft : null
   const source = edited ?? (data?.source === 'llm' ? 'llm' : 'user')
   /** Another set of values: a field the set does not name is gone. */
@@ -368,8 +380,17 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
   }
   const save = async () => {
     setError('')
+    if (cloth.dirty) {
+      const stored = await cloth.save()
+      void reloadProgress()
+      if (!stored) return
+      if (!record.dirty && data?.params) {
+        onSaved()
+        return
+      }
+    }
     let ok = false
-    if (dirty) ok = await record.save()
+    if (record.dirty) ok = await record.save()
     else if (draft && data && !data.params) {     // the starting values as they stand: nothing is edited, all is new
       setBusy('save')
       try {
@@ -390,10 +411,11 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
   }
   const discard = () => {
     record.discard()
+    cloth.discard()
     setEdited(null)
     setWarnings([])
   }
-  const pending = !!busy || record.saving
+  const pending = !!busy || record.saving || cloth.saving
   const title = t('Template parameters — {name}').replace('{name}', data?.name || itemId)
   const kindBuilt = !draft || !data || data.built.includes(draft.kind)
   const hasTexture = !!(data && draft && (data.kind_fields?.[fieldsKey(draft)] || []).includes('texture'))
@@ -498,7 +520,8 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
                         ) : null}
                         {key === 'fabric' && data.material ? (
                           <span data-material-select="" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <MaterialSelect itemId={itemId} material={data.material} onChanged={reloadProgress} />
+                            <MaterialSelect material={data.material} value={cloth.draft.material} disabled={pending}
+                              onChange={(next) => cloth.set({ material: next })} />
                             <span className="ga-form-hint" data-material-hint="">{t(TEMPLATE_MATERIAL_HINT)}</span>
                             {draft.fabric.startsWith('leather_') ? (
                               <span className="ga-form-hint">
@@ -615,7 +638,7 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
           </button>
           <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             <DetailToolbar inline dirty={data && !data.params && !dirty ? undefined : dirty} disabled={!draft || !!busy}
-              saving={record.saving || busy === 'save'} onSave={() => { void save() }} onDiscard={discard} />
+              saving={record.saving || cloth.saving || busy === 'save'} onSave={() => { void save() }} onDiscard={discard} />
             <button type="button" className="ga-btn" disabled={pending} onClick={() => guard(onClose)}>{t('Close')}</button>
           </span>
         </div>

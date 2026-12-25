@@ -340,29 +340,6 @@ def ghost_text_info(item: Dict[str, Any]) -> Dict[str, Any]:
                       for cls in GHOST_TEXTS}}
 
 
-def set_ghost_text(character_name: str, item_id: str, choice: str) -> Dict[str, Any]:
-    """Store the piece's "Piece-only text" (A183; ``auto`` drops the key) in ONE read-modify-write under
-    ``keyed_lock("garment_item", character_name)`` and
-    ``inventory.outfit_piece_lock(item_id)`` (the piece is shared by every wearer, review 05#12). Runs nothing and ages nothing: the text is no fingerprint
-    input, the next ghost render of the piece says it. ``ghost_text_info`` now. ValueError for a bad choice or an
-    item that is no outfit piece."""
-    from app.core.keyed_lock import keyed_lock
-    from app.models import inventory
-    if choice != GHOST_TEXT_AUTO and choice not in GHOST_TEXTS:
-        raise ValueError(f"choice must be one of {', '.join((GHOST_TEXT_AUTO, *GHOST_TEXTS))}")
-    with keyed_lock("garment_item", character_name), inventory.outfit_piece_lock(item_id):
-        item = inventory.get_item(item_id)
-        if not isinstance(item, dict) or item.get("category") != "outfit_piece":
-            raise ValueError(f"{str(item_id)[:80]!r} is no outfit piece")
-        piece = dict(item.get("outfit_piece") or {})
-        # None, not a missing key: ``update_item`` keeps a stored value the update does not name.
-        piece["ghost_text"] = None if choice == GHOST_TEXT_AUTO else choice
-        saved = inventory.update_item(item_id, {"outfit_piece": piece})
-        if saved is None:
-            raise ValueError(f"{str(item_id)[:80]!r} could not be saved")
-    return ghost_text_info(saved if isinstance(saved, dict) else inventory.get_item(item_id) or {})
-
-
 def ghost_prompt(piece: Optional[Dict[str, Any]], view: str, *, green: bool = True) -> str:
     """The ghost prompt of an ``outfit_piece`` for ``view`` (Ruling A57, A183):
     the user's text of the piece's class (``ghost_text_class``: ``GHOST``,

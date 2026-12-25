@@ -43,7 +43,7 @@ route = (ROOT / "app/routes/figure.py").read_text()
 check("the dialog payload carries the material", '"material": piece_material.describe(item)' in route)
 dlg = (ROOT / "frontend/src/tabs/characters/TemplateParamsDialog.tsx").read_text()
 check("the dialog renders the material select beside the fabric",
-      "<MaterialSelect itemId={itemId} material={data.material}" in dlg and "key === 'fabric' && data.material" in dlg)
+      "<MaterialSelect material={data.material}" in dlg and "key === 'fabric' && data.material" in dlg)
 
 print()
 print("all checks passed" if not FAILED else f"{len(FAILED)} FAILED: {FAILED}")

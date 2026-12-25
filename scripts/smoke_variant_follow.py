@@ -25,8 +25,8 @@ e) After an ordinary sync (export 2) both sides give R the name "Hill". The next
 f) carried(): R is; renamed it is not. table is; with a changed variant the variant and the prop are not, lamp is. Own and unknown objects are not.
    An ordinary world carries nothing and is not asked. A full disk (the hashes cannot be saved) and three threads that read at once disturb nobody; a
    database or file that cannot be read is a yes. status() hashes no file while a sync is unfinished; it goes by what the last attempt found.
-g) The automatics, each with a control. The base has: placeable item "globe" without a mesh, an outfit piece "vest" without a back text, no pictures of any
-   place, props without a product picture. In the variant nothing is due. Then the admin makes his own of each: item "orb", piece "cape", renames
+g) The automatics, each with a control. The base has: placeable item "globe" whose mesh job a restart interrupted, an outfit piece "vest" without a back text, no pictures of any
+   place, props without a product picture. In the variant nothing is due. Then the admin makes his own of each: item "orb" (interrupted too), piece "cape", renames
    R, describes the lamp anew. Due are exactly those: 1 mesh, 1 back text, R (place and ground: 4 pictures), 1 product picture.
    The distance mesh of the carried table is not asked for, that of the changed lamp is. The full hull of a carried rough building: only by hand.
    ensure_world_assets(globe), asked for by name, still starts.
@@ -74,10 +74,8 @@ def tempting(root):
     world.set_gallery_image_type("Q", "9.png", "building-front")
     worlds.put(root, f"jewellery/vest/{PSIG}/record.json", json.dumps({"accepted": False, "failure": "gate", "gate_version": 1, "error": "in two pieces"}))
     worlds.put(root, f"jewellery/vest/{PSIG}/raw.glb", "a mesh")
-    from app.core import item_mesh
-    ensure, item_mesh.ensure_world_assets = item_mesh.ensure_world_assets, lambda ident: "skipped"
-    inventory.update_item("globe", {"world_placeable": True})
-    item_mesh.ensure_world_assets = ensure
+    inventory.update_item("globe", {"world_placeable": True}, make_assets=False)
+    worlds.put(root, "items/globe/model.json", json.dumps({"status": "running"}))
     ident, _ = building_props.ensure(building_props.check_hull({**BLANK, "style": sorted(hull_styles.load_styles())[0]}))
     from app.models import world_props
     world_props.save_world_prop({"id": "house", "prop_id": ident, "x": 60.0, "z": 60.0, "yaw_deg": 0.0, "offset_y": 0.0})
@@ -395,7 +393,8 @@ def automatics(root, house):
         while building_props.pending() or item_mesh._AUTO_IN_FLIGHT or props._lod_building:
             time.sleep(0.05)
     out = [look()]
-    inventory.add_item("Orb", item_id="orb", world_placeable=True)
+    inventory.add_item("Orb", item_id="orb", world_placeable=True, make_assets=False)
+    worlds.put(root, "items/orb/model.json", json.dumps({"status": "running"}))
     inventory.add_item("Cape", item_id="cape", category="outfit_piece", prompt_fragment="a cape with a clasp", outfit_piece={"slots": ["top"]})
     place = world.get_location_by_id("R")
     place["name"] = "Mine"

@@ -8,11 +8,11 @@ No server, no Blender, no LLM, no network: a throwaway world (``paths.init`` int
 import), one world outfit piece made with ``inventory.add_item``.
 
 The race, derived by hand from ``app/models/inventory.py::update_item`` (a key the update NAMES replaces the stored
-one) and the writers ``garment_from_worn.set_choice`` / ``garment_template.set_params`` (each: ``get_item`` → copy
+one) and the writers ``inventory.patch_outfit_piece`` / ``garment_template.set_params`` (each: ``get_item`` → copy
 the whole ``outfit_piece`` → change ONE key → ``update_item`` with the whole copy):
 
   start      template.params.length_m 0.6, no piece_views
-  T1         set_choice("demo", item, "front", "worn") reads the piece (length 0.6) and is held 0.5 s
+  T1         patch_outfit_piece(item, piece_views front worn) reads the piece (length 0.6) and is held 0.5 s
              after its read (``inventory.get_item`` wrapped for T1 only)
   T2         set_params(item, length_m 0.8) — started once T1 has read
   expected   length_m 0.8 AND piece_views {"front": "worn"}: T2's write must not be undone by T1's stale copy,
@@ -45,7 +45,6 @@ paths.init_instance(_SCRATCH / "instance")
 
 from app.core import db  # noqa: E402
 db.init_schema()
-from app.core import garment_from_worn as gfw  # noqa: E402
 from app.core import garment_template as gt  # noqa: E402
 from app.models import inventory  # noqa: E402
 
@@ -80,7 +79,7 @@ inventory.get_item = _slow_get
 
 
 def t1():
-    gfw.set_choice("demo", iid, "front", gfw.WORN)
+    inventory.patch_outfit_piece(iid, {"piece_views": {"front": "worn"}})
     done["T1"] = time.monotonic()
 
 

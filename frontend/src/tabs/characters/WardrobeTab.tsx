@@ -6,8 +6,9 @@
  * Setters: POST /inventory/characters/{c}/{equip,unequip,apply-outfit-set},
  * GET/POST /characters/{c}/outfit-lock for the "keep this outfit" switch.
  * Modes (WardrobeGarment; plan 2026-11-12-unified-worn-pieces Task 9): GET
- * /characters/{c}/garments for the mode select on every outfit-piece row
- * (`modes`), the own-mesh chips and the layer-order warning; after a mode
+ * /characters/{c}/garments for the item settings of every outfit-piece row
+ * (PieceItemSettings: mode, material, "Can be worn open" — one draft per row; a filter asks before it hides an edited
+ * one), the own-mesh chips and the layer-order warning; after a mode
  * change the row's wearers line ("worn by K characters now" · "Build for them
  * (cost)"); one chain dialog per own-mesh piece ("Mesh steps") while it is only
  * held — a piece WORN on the figure pipeline has its one entry in the Figure
@@ -26,7 +27,7 @@ import { useToast } from '../../lib/Toast'
 import { FilterChipRow } from '../../components/FilterChipRow'
 import { FieldModelRefs } from './FieldModelRefs'
 import {
-  ClosableCheckbox, GarmentPieceDialog, MaterialSelect, MeshModeSelect, PieceStateToggle, PieceStatusChip,
+  GarmentPieceDialog, PieceItemSettings, PieceStateToggle, PieceStatusChip,
   TemplatePieceControls, WearersLine,
 } from './WardrobeGarment'
 import { closableDisabled, hairstyleLabel, isOwnMeshMode, meshModeOf } from './figureModel'
@@ -34,7 +35,8 @@ import { useWardrobeGarments } from './useGarment'
 import { ConfirmDialog, PromptPreview } from '@anima/player-ui'
 import { thumbUrl, thumbWidth } from '@anima/player-ui'
 import { useConfirm } from '../../lib/useConfirm'
-import { useRecordDraft } from '../../lib/useDraft'
+import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
+import { useRecordDraft, useUnsavedScope } from '../../lib/useDraft'
 import { DetailToolbar } from '../../components/DetailToolbar'
 
 // Anchor positions (x%, y%) in the image coordinate system (silhouette.svg).
@@ -335,6 +337,8 @@ export function WardrobeTab({ character, onOpenFigure }: {
   // unticked drops out of it, so that change re-keys the preview back to closed too).
   const outfitKey = JSON.stringify([data.equipped, garments?.piece_state || {}])
   const [openGarment, setOpenGarment] = useState('')
+  /** The rows' edited item settings. */
+  const rows = useUnsavedScope()
   const closeGarment = useCallback(() => setOpenGarment(''), [])
   // Rows whose mode was changed here: item id -> a counter the wearers line reloads on.
   const [modeChanged, setModeChanged] = useState<Record<string, number>>({})
@@ -470,13 +474,13 @@ export function WardrobeTab({ character, onOpenFigure }: {
         <FilterChipRow
           allLabel={t('All slots')}
           value={slotFilter}
-          onChange={setSlotFilter}
+          onChange={(slot) => rows.guard(() => setSlotFilter(slot))}
           options={slotOptions.map((s) => ({ value: s, label: t(data.slot_labels[s] || s) }))}
         />
         <FilterChipRow
           allLabel={t('All types')}
           value={typeFilter}
-          onChange={setTypeFilter}
+          onChange={(type) => rows.guard(() => setTypeFilter(type))}
           options={outfitTypes.map((ot) => ({ value: ot, label: t(ot) }))}
           title={t('Filter by outfit type. Pieces without a type are shown in every filter — they go with everything.')}
         />
@@ -495,6 +499,7 @@ export function WardrobeTab({ character, onOpenFigure }: {
         ))}
         <div style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 3 }}>
           {filtered.length === 0 && <div className="ga-placeholder">{t('No outfit pieces')}</div>}
+          <UnsavedScopeProvider scope={rows.scope}>
           {filtered.map((it) => {
             const sub = it.description || it.slots.map((s) => data.slot_labels[s] || s).join(', ')
             const rarityColor = RARITY_COLOR[it.rarity] || RARITY_COLOR.common
@@ -540,21 +545,15 @@ export function WardrobeTab({ character, onOpenFigure }: {
               {garments ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingLeft: 50, minWidth: 0,
                   flexWrap: 'wrap' }}>
-                  <MeshModeSelect itemId={it.item_id} pipeline={garments.pipeline} disabled={busy}
+                  <PieceItemSettings itemId={it.item_id} pipeline={garments.pipeline} disabled={busy} slots={it.slots}
                     mode={garments.modes?.[it.item_id] || meshModeOf('', it.slots)}
-                    feet={it.slots.length > 0 && it.slots.every((s) => s === 'feet')}
-                    onChanged={() => {
-                      setModeChanged((prev) => ({ ...prev, [it.item_id]: (prev[it.item_id] || 0) + 1 }))
+                    material={garments.pipeline && isOwnMeshMode(garments.modes?.[it.item_id])
+                      ? garments.materials?.[it.item_id] : null}
+                    closable={!!garments.closable?.[it.item_id]} namesState={!!garments.names_state?.[it.item_id]}
+                    onSaved={(modeSaved) => {
+                      if (modeSaved) setModeChanged((prev) => ({ ...prev, [it.item_id]: (prev[it.item_id] || 0) + 1 }))
                       void load()
                     }} />
-                  {garments.pipeline && isOwnMeshMode(garments.modes?.[it.item_id])
-                    && garments.materials?.[it.item_id] ? (
-                      <MaterialSelect itemId={it.item_id} material={garments.materials[it.item_id]} disabled={busy}
-                        onChanged={() => { void reloadGarments() }} />
-                    ) : null}
-                  <ClosableCheckbox itemId={it.item_id} closable={!!garments.closable?.[it.item_id]}
-                    slots={it.slots} namesState={!!garments.names_state?.[it.item_id]} disabled={busy}
-                    onChanged={() => { void reloadGarments() }} />
                   {it.equipped && garments.closable?.[it.item_id] && !closableDisabled(it.slots) ? (
                     <PieceStateToggle character={character} itemId={it.item_id} disabled={busy}
                       state={garments.piece_state?.[it.item_id] === 'open' ? 'open' : 'closed'}
@@ -602,6 +601,7 @@ export function WardrobeTab({ character, onOpenFigure }: {
               </div>
             )
           })}
+          </UnsavedScopeProvider>
         </div>
         {data.outfit_sets.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -727,6 +727,7 @@ export function WardrobeTab({ character, onOpenFigure }: {
       />
       {confirmDialog}
       {hair.dialog}
+      {rows.dialog}
     </div>
   )
 }
