@@ -272,18 +272,24 @@ try {
   const DIALOG = 'packages/player-ui/src/character/ConfirmDialog.tsx';
   const oldDialog = join(dir, 'OldConfirmDialog.tsx');
   await writeFile(oldDialog, execFileSync('git', ['show', 'd2ceaea6e:' + DIALOG], { cwd: ROOT }));
-  for (const [name, path, wants] of [['dialog', join(ROOT, DIALOG), '0,0,1'], ['old dialog', oldDialog, '1,2,3']]) {
-    const { ConfirmDialog } = await load(path, [livePlugin]);
+  const { modalStack } = await load(join(ROOT, 'packages/player-ui/src/modalStack.ts'));
+  // Every dialog is a Modal, and a Modal hands its keys to the stack (the real one: smoke_admin_saving_browser.mjs, dialog).
+  const boxStub = { contains: () => true, querySelector: () => null, focus() {} };
+  const { ConfirmDialog } = await load(oldDialog, [livePlugin]);
+  let closed = 0;
+  let off = null;
+  const onStack = (open) => { off?.(); off = open ? modalStack.open({ box: boxStub, opener: null, initial: null, close: () => { closed += 1; } }) : null; };
+  const inOld = (open) => render(() => ConfirmDialog({ open, title: 't', message: 'm', onConfirm() {}, onClose: () => { closed += 1; } }));
+  for (const [name, show, wants] of [['dialog', onStack, '0,0,1'], ['old dialog', inOld, '1,2,3']]) {
     mount();
-    let closed = 0;
-    const show = (open) => render(() => ConfirmDialog({ open, title: 't', message: 'm', onConfirm() {}, onClose: () => { closed += 1; } }));
+    closed = 0;
     show(false);
     const pressed = performance.now();
     await new Promise((r) => { setTimeout(r, 5); });
     show(true);
     const after = [];
     escAt(pressed); after.push(closed);
-    show(true);   // a render of the caller brings a new onClose
+    if (show === inOld) show(true);   // a render of the caller brings a new onClose
     escAt(performance.now() + 1, true); after.push(closed);
     escAt(performance.now() + 1); after.push(closed);
     eq(name + ': closed after the opening press, its repeat, the next press', after.join(), wants);
@@ -421,32 +427,22 @@ try {
   }
   /** The components of a source that open a modal with fields and never ask: a dirty state is not needed to be found. */
   const silentDialogs = (path, text) => text.split(/^(?=(?:export )?(?:default )?function |(?:export )?const [A-Z]\w* = )/m)
-    .filter((part) => part.includes('ga-modal-backdrop') && /<(?:textarea|input|select)\b/.test(part) && !ASKS.test(part))
+    .filter((part) => /<Modal\b|ga-modal-backdrop/.test(part) && /<(?:textarea|input|select)\b/.test(part) && !ASKS.test(part))
     .map((part) => path + '#' + /(?:function|const) (\w+)/.exec(part)[1]);
   const JOB = 'the choices of one request; nothing stored is edited';
   const PICK = 'picks or filters; nothing is typed that could be lost';
   const DIALOGS = {
-    'App.tsx#App': PICK,
-    'components/AnimateDialog.tsx#AnimateDialog': JOB,
-    'components/ImageGenDialog.tsx#ImageGenDialog': JOB,
+    'tabs/characters/ExpressionsTab.tsx#ExpressionsTab': 'shows a prompt to copy',
+    'tabs/props/PropActionsPanel.tsx#PropActionsPanel': PICK,
+    'tabs/props/PropAssets.tsx#PropAssets': PICK,
+    'tabs/props/PropsTab.tsx#PropsTab': PICK,
     'components/MeshBackendDialog.tsx#MeshBackendDialog': JOB,
     'components/PromptDialog.tsx#PromptDialog': 'one line',
     'tabs/characters/GarmentMeshView.tsx#GarmentMeshViewer': 'edits the draft of the piece dialog under it, which asks',
     'tabs/characters/MeshRegenerateDialog.tsx#MeshRegenerateDialog': JOB,
     'tabs/characters/ModelFaceActions.tsx#ModelFaceActions': JOB,
     'tabs/characters/OutfitBatchDialog.tsx#OutfitBatchDialog': JOB,
-    'tabs/characters/PackagePanelFields.tsx#ItemPickerDialog': PICK,
-    'tabs/characters/TemplateSelector.tsx#TemplateSelector': PICK,
-    'tabs/improvements/NewImprovementDialog.tsx#NewImprovementDialog': JOB,
     'tabs/intents/CleanupDialog.tsx#CleanupDialog': PICK,
-    'tabs/marketplace/CollectionBuilder.tsx#CollectionBuilder': JOB,
-    'tabs/poses/PoseAnimationDialog.tsx#PoseAnimationDialog': JOB,
-    'tabs/poses/PoseTransitionChoice.tsx#PoseTransitionChoice': PICK,
-    'tabs/poses/PoseTransitionDialog.tsx#PoseTransitionDialog': JOB,
-    'tabs/props/PictureVariantDialog.tsx#PictureVariantDialog': JOB,
-    'tabs/props/PropImageDialog.tsx#PropImageDialog': JOB,
-    'tabs/quests/GenerateDialog.tsx#GenerateDialog': JOB,
-    'tabs/quests/StartRunDialog.tsx#StartRunDialog': JOB,
     'tabs/world/FurnishDialog.tsx#FurnishDialog': JOB,
     'tabs/world/ImageSetDialog.tsx#ImageSetDialog': JOB,
   };
@@ -486,7 +482,7 @@ try {
       document: { getElementById: el, createElement: (tag) => el('new' + Math.random() + tag) },
       fetch: async (url, init) => {
         requests.push((init?.method || 'GET') + ' ' + url);
-        if (win.fail) return { ok: false, status: 500, text: async () => 'refused' };
+        if (win.fail || (win.failLoad && !init && url.startsWith('/admin/templates/file'))) return { ok: false, status: 500, text: async () => 'refused' };
         return { ok: true, status: 200, json: async () => body(url), text: async () => '' };
       },
     });
@@ -542,6 +538,18 @@ try {
   await page.click('btn-delete-override');
   await page.click('btn-delete-confirm');
   eq('templates: the confirmation deletes', page.deletes(), 1);
+  // The page loaded anew; from here every load of a file is refused while the writes work.
+  const unread = await templatesPage(readFileSync(join(ROOT, 'static/admin/templates.js'), 'utf8'));
+  await unread.pick('a.md');
+  await unread.type();
+  unread.win.failLoad = true;
+  await unread.click('btn-save');
+  eq('templates, saved, the load after it refused: both are said, nothing is unsaved',
+    [unread.el('status').textContent, unread.el('btn-save').disabled].join(), 'saved, but the load failed: refused,true');
+  await unread.click('btn-delete-override');
+  await unread.click('btn-delete-confirm');
+  eq('templates, deleted, the load after it refused: both are said, it is no override any more, its text is unsaved',
+    [unread.el('status').textContent, unread.el('origin').textContent, unread.reloadAsks()].join(), 'override deleted, but the load failed: refused,Shipped,true');
   const oldPage = await templatesPage(oldText('static/admin/templates.js'));
   await oldPage.pick('a.md');
   await oldPage.type();
