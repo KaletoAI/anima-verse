@@ -875,6 +875,10 @@ the headless renderer reports no draws at all, which is why it exists.
 (opaque pixels: identical display bytes, unit-tested to 1e-12 against the pass's own blend), the road is cheaper: no copy
 of the colour buffer with its full mip chain and no depth copy every frame (with MSAA also no extra pre-transparent
 resolves). Needs a GPU; without one, or when the kernel does not compile (logged), the screen pass fogs by itself. The
+kernel writes Godot's RESOLVED colour in place, with MSAA too (`GetColorTexture(msaa: false)`: without the argument C# binds a
+compatibility overload that returns the multisampled buffer, which is why the pass switched itself off for everybody with
+anti-aliasing until 2026-12-25; the log line `fog compute: colour … samples Samples1` without a `switched off` after it says that
+it runs; `--check fog` under `xvfb-run` draws both fogs with and without MSAA). The
 pass quad stays visible on render layer 18 for the mirrors' cameras (their reflections are fogged as before); only the
 overview camera leaves that layer out while the compute pass runs. Difference: a transparent surface beyond 220 m
 (glass, a fading location) is mixed in display space with the opaque depth behind it, where the screen pass attenuated

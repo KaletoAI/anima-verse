@@ -198,7 +198,7 @@ public static class CheckRunner
             }
             if (only == "fog")
             {
-                var alone = FogCheck.Run(host, dir);
+                var alone = await FogCheck.RunAsync(host, dir);
                 GD.Print($"CHECK ok {alone}");
                 return 0;
             }
@@ -479,7 +479,7 @@ public static class CheckRunner
             light += "; " + SignCheck.Run(host, dir);
             light += "; " + await MotionCheck.RunAsync(host, dir);
             light += "; " + await BlockCheck.RunAsync(host, dir);
-            var fogLine = FogCheck.Run(host, dir);
+            var fogLine = await FogCheck.RunAsync(host, dir);
             var zoneLine = await ZoneCheck.RunAsync(host, dir);
             var weatherLine = WeatherCheck.Run(host);
             var backdrop = await BackdropCheck.RunAsync(host);

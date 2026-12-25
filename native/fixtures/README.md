@@ -1288,6 +1288,11 @@ mix — Godot's own fog — would show (122.4, 151.0, 174.3) at noon.) The pass'
 clock sky: boot 9fc7e8 → (159, 199, 232)/255, 07:00 → (0.771432, 0.707033, 0.732679), 22:00 → (26, 35, 64)/255; the
 room ambience does not change it.
 
+**F6** (with a renderer only, `xvfb-run` + lavapipe): walls of bytes (60, 62, 58) at 100, 370 and 600 m under the boot sky
+(159, 199, 232), drawn by the screen pass and by the compute pass, without and with 4x MSAA. Today's band: f = 0, 0.5, 1 → the wall,
+(109.5, 130.5, 145), the sky. Band 0/740 m, density 0.5: t = 0.13514, 0.5, 0.81081 → f = t²(3 − 2t)/2 = 0.02492, 0.25, 0.45308 →
+(62.47, 65.41, 62.34), (84.75, 96.25, 101.5), (104.86, 124.07, 136.84). The software renderer resolves 2x to an empty depth.
+
 ## Backdrop (Task 22, `Check/BackdropCheck.cs`, `--check backdrop`, no fixture world)
 
 Sources: backdrop.ts (`ridgeGeometry`, `applyTint`, `sync` key), backdropProfile.ts (vector-checked in

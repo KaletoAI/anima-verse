@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using AnimaNative.Gltf;
 using AnimaNative.Scene;
 using AnimaNative.Sky;
@@ -25,11 +26,14 @@ namespace AnimaNative.Check;
 ///   F4 the colour follows the clock's sky (boot, 07:00 dusk, 22:00 night), and not the room ambience;
 ///   F5 a world atmosphere (§ A17b) and a skyline (§ A17c): a stage without a block never builds a variant; with the
 ///      neon block the variant sky and fog pass compile, the fog takes the block's colour #2a1638 (42, 22, 56) and band,
-///      AgX + glow are on; inside a room the colour is the horizon again; removing the block restores every original.
+///      AgX + glow are on; inside a room the colour is the horizon again; removing the block restores every original;
+///   F6 (with a renderer only: xvfb-run + lavapipe is enough) the compute twin and the screen pass, drawn without and
+///      with 4x MSAA (2x: the software renderer hands back an empty depth, and Godot resolves 2x and 4x the same way): three walls
+///      at 100, 370 and 600 m show the same bytes from both, the twin has not switched itself off.
 /// </summary>
 public static class FogCheck
 {
-    public static string Run(Node3D host, string fixtures)
+    public static async Task<string> RunAsync(Node3D host, string fixtures)
     {
         var root = new Node3D { Name = "FogStage" };
         host.AddChild(root);
@@ -167,14 +171,71 @@ public static class FogCheck
                    && !atmo.Env.GlowEnabled && atmo.Env.TonemapMode == Godot.Environment.ToneMapper.Linear
                    && atmo.Env.TonemapExposure == 1f, "");
 
+            string drawn = DisplayServer.GetName() == "headless" ? "F6 left out: no renderer" : await Drawn(root);
             return "fog F0..F5 ok (one screen pass for every material class, Godot fog off; f at 0.2/220/295/370/445/520/799 m "
                    + "= 0/0/0.15625/0.5/0.84375/1/1 on the view depth; display-space mix: wall @370 m noon (109.5, 130.5, 145) night (43, 48.5, 61); "
-                   + "colour = clock sky; atmosphere variants compile, swap in and back out)";
+                   + "colour = clock sky; atmosphere variants compile, swap in and back out; " + drawn + ")";
         }
         finally
         {
             root.QueueFree();
         }
+    }
+
+    /// <summary>
+    /// F6. Unshaded walls of bytes (60, 62, 58) under the boot sky (159, 199, 232). Today's band (220/520): f = 0, 0.5, 1 →
+    /// the wall, (109.5, 130.5, 145), the sky. A world's band 0/740 m with density 0.5: t = 100/740, 1/2, 600/740 → f =
+    /// 0.02492, 0.25, 0.45308 → (62.47, 65.41, 62.34), (84.75, 96.25, 101.5), (104.86, 124.07, 136.84).
+    /// </summary>
+    private static async Task<string> Drawn(Node3D root)
+    {
+        var view = new SubViewport { Size = new Vector2I(300, 90), OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+        root.AddChild(view);
+        view.AddChild(new WorldEnvironment { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = Colors.Black } });
+        var camera = new Camera3D { Near = (float)FogPost.CameraNear, Far = (float)FogPost.CameraFar, Fov = 45 };
+        view.AddChild(camera);
+        camera.MakeCurrent();
+        var wall = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = Color.Color8(60, 62, 58) };
+        // Half the picture's width at depth z is z · tan 22.5° · 300/90: each wall takes a third of it.
+        double third = Math.Tan(Math.PI / 8) * 300 / 90 * 2 / 3;
+        var depths = new[] { 100.0, 370, 600 };
+        for (int i = 0; i < 3; i++)
+            view.AddChild(new MeshInstance3D
+            {
+                Mesh = new QuadMesh { Size = new Vector2((float)(depths[i] * third), (float)depths[i]) }, MaterialOverride = wall,
+                Position = new Vector3((float)((i - 1) * depths[i] * third), 0, (float)-depths[i]),
+            });
+        var fog = DistanceFog.Attach(camera, compute: true);
+        var bands = new (FogBand? Band, (double, double, double)[] Want)[]
+        {
+            (null, new[] { (60.0, 62.0, 58.0), (109.5, 130.5, 145.0), (159.0, 199.0, 232.0) }),
+            (new FogBand(0, 740, 0.5, 0, null, 1), new[] { (62.47, 65.41, 62.34), (84.75, 96.25, 101.5), (104.86, 124.07, 136.84) }),
+        };
+        int pictures = 0;
+        foreach (var msaa in new[] { Viewport.Msaa.Disabled, Viewport.Msaa.Msaa4X, Viewport.Msaa.Disabled })
+            foreach (var (band, want) in bands)
+                foreach (bool compute in new[] { false, true })
+                {
+                    view.Msaa3D = msaa;
+                    fog.UseCompute = compute;
+                    fog.SetBand(band);
+                    for (int i = 0; i < 6; i++) await root.ToSignal(root.GetTree(), SceneTree.SignalName.ProcessFrame);
+                    await root.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                    var twin = band is null ? fog.Compute! : fog.ComputeVariant!;
+                    string what = $"F6 {msaa} {(band is null ? "today's band" : "a world's band")} {(compute ? "compute" : "screen pass")}";
+                    Expect(what + ": the chosen fog draws", twin.Error.Length == 0 && twin.Enabled == compute && fog.PassInMainView != compute
+                           && (!compute || twin.Dispatches > 0), $"{twin.Error} enabled {twin.Enabled} dispatches {twin.Dispatches}");
+                    var image = view.GetTexture().GetImage();
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var c = image.GetPixel(50 + 100 * i, 45);
+                        var (r, g, b) = want[i];
+                        Expect($"{what} wall at {depths[i]} m", Math.Abs(c.R * 255 - r) <= 1.01 && Math.Abs(c.G * 255 - g) <= 1.01 && Math.Abs(c.B * 255 - b) <= 1.01,
+                               $"got ({c.R * 255:0}, {c.G * 255:0}, {c.B * 255:0}), expected ({r}, {g}, {b})");
+                    }
+                    pictures++;
+                }
+        return $"F6 {pictures} pictures without and with 4x MSAA, compute = screen pass";
     }
 
     private static void Srgb(string what, DistanceFog fog, double r, double g, double b)
