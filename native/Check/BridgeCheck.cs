@@ -26,7 +26,7 @@ namespace AnimaNative.Check;
 ///   B4 the hand-over (a 0 s frame): the rendered feet move ≤ 1 cm ([7]); the root yaw is base + ψ_end;
 ///   B5 the spot is kept (standSettle): within 0.25 m of the server's stand point, and the NPC does not walk;
 ///   B6 the chair's end: per side the lowest foot bone over the rig's rest floor, median from 3.5 s on, within ±1 cm
-///      ([B17]); the lift at the end is endLift × baseScale;
+///      as rendered, lift included; the lift at the end is endLift × baseScale;
 ///   B7 Rae (standing) walks off through the RAMPING bridge (accel 0.5): step k = 1.5/30 · pace_k with pace_1 = 0.02
 ///      (paceLimitFor before the clip is asked), pace_k = max(0.02, 0.5·(k−1)/30) — README "Bridges world";
 ///   B8 the deadline: the bridge gate opens at start + length + 0.5 s even without the clip's end.
@@ -340,8 +340,8 @@ public static class BridgeCheck
         => s.Feet.Values.Min(p => (p.Y - s.Root.Y - RestFloorM(f)) * 100);
 
     /// <summary>
-    /// [B17]: per side the lowest of Foot / ToeBase / Toe_End over the rest floor (cm), median over t ≥ 3.5 s — the clip
-    /// as adapted and pinned, i.e. WITHOUT the bridge lift (the browser smoke measures a figure no owner lifts).
+    /// Per side the lowest of Foot / ToeBase / Toe_End over the rest floor (cm), median over t ≥ 3.5 s, as RENDERED: the
+    /// bridge lift included (README "Bridges world" B6; the browser's [B17] measured a figure no owner lifts).
     /// </summary>
     private static (double Left, double Right) EndFeetCm(Figure f, List<Sample> run)
     {
@@ -349,7 +349,7 @@ public static class BridgeCheck
         var frames = run.Where(s => s.T >= EndFromS && s.Bridging).ToList();
         double Median(string[] side)
         {
-            var v = frames.Select(s => side.Where(s.Feet.ContainsKey).Min(k => (s.Feet[k].Y - s.Root.Y - s.Lift - floorM) * 100)).OrderBy(x => x).ToArray();
+            var v = frames.Select(s => side.Where(s.Feet.ContainsKey).Min(k => (s.Feet[k].Y - s.Root.Y - floorM) * 100)).OrderBy(x => x).ToArray();
             return v.Length == 0 ? double.NaN : v.Length % 2 == 1 ? v[v.Length / 2] : (v[v.Length / 2 - 1] + v[v.Length / 2]) / 2;
         }
         return (Median(LeftFoot), Median(RightFoot));

@@ -1667,9 +1667,11 @@ Frames of 1/30 s from here (frame k = clip time k/30 of a bridge that opened on 
 - **B5** standSettle: the root lands within `STAND_ADOPT_M` = 0.25 m of the server's stand point (browser [B10] on
   Test3_mia's chair: 9.6 cm) and keeps the spot — no step in the next 15 frames.
 - **B6** the lift's end: `endLift × baseScale` (1e-6), and with it the last frame's lowest foot point stands on the
-  rig's rest floor (± 0.1 cm: `endLift = restFloor − lowest` by definition). The chair's end WITHOUT the lift
-  (the clip as adapted and pinned, as the browser measures it): per side the lowest of Foot / ToeBase / Toe_End
-  over the rest floor, median from 3.5 s, within ± 1 cm ([B17]; browser Test3_mia −0.93 / 0.33 right / left).
+  rig's rest floor (± 0.1 cm: `endLift = restFloor − lowest` by definition). The chair's end as RENDERED, lift
+  included: per side the lowest of Foot / ToeBase / Toe_End over the rest floor, median from 3.5 s, within ± 1 cm.
+  (Until 2026-12-25 without the lift, the browser's [B17]. Test3_mia's legs lean 8.4° against its hips, so leg stance
+  stands them upright since 079d61033: without the lift the right ball went from −0.94 to −1.25 cm, with it, as drawn,
+  from about −2.1 to −0.7 cm.)
 - **B7** Rae: step k = min(4, 1.5 / 30) · pace_k (`WALK_SPEED` 1.5 since 2026-12-17; 1.4 from 2026-12-10, F1 then 0.00093333 m;
   3.4 before, F1 then 0.0022667 m). F1: `paceLimitFor(walk)` = `bridgePace(0.5, 0)` = 0.02 (the ramp's floor) → 0.001 m. The bridge opens on F1 at the clock of F1, so on frame k ≥ 2 it has run (k − 1)/30 s:
   pace_k = max(0.02, min(1, 0.5 · (k − 1)/30)) = 0.02 (F2: 0.0167 < 0.02), 0.0333, 0.05, 0.0667, 0.0833, 0.1, 0.1167,
