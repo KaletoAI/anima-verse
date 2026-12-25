@@ -283,7 +283,7 @@ def part4():
     check("artefact_cleanup: another set, another token",
           artefact_cleanup.orphans_token({"orphans": [{"key": "a"}]}) != tok(["a", "b"]), True)
     check("artefact_cleanup: aborted", artefact_cleanup.orphans_token({"aborted": "over budget"}), "aborted")
-    with patch("app.core.footwear_source.collect", lambda dry_run=False: {"removed": ["/w/x"]}), \
+    with patch("app.core.footwear_source.collect", lambda dry_run=False, explicit=False: {"removed": ["/w/x"]}), \
          patch.object(artefact_cleanup, "_tree_size", lambda path: 0):
         check("artefact_cleanup: the world key", [c.key for c in artefact_cleanup._world_candidate()],
               [f"footwear_sources:{tok(['/w/x'])}"])

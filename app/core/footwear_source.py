@@ -1208,9 +1208,10 @@ def collect_mesh_job(item_id: str, job_id: str) -> Dict[str, Any]:
 
 # --- GC -------------------------------------------------------------------------------------------------------------
 
-def collect(*, dry_run: bool = False) -> Dict[str, Any]:
+def collect(*, dry_run: bool = False, explicit: bool = False) -> Dict[str, Any]:
     """GC of the world shoe sources ``<world>/footwear/`` (plan 2026-11-10-footwear-rigid-shoes Task 26). Roots:
-    every EXISTING footwear item (``garment_set.garment_kind_of``) keeps its current ssig folder, and every ssig a
+    every EXISTING footwear item (``garment_set.garment_kind_of``) keeps its current ssig folder — a feet piece that
+    left own mesh for another mode too, unless ``explicit`` (a cleanup a person asked for) —, and every ssig a
     kept footwear fit record names (``record.ssig`` of an accepted fit — on the base or an outfit body — of any
     character, dormant and pooled ones included) stays too; everything else under the root goes: the ssig folders
     nobody names, the whole folder of an item that no longer exists or is no footwear, and the dot entries of
@@ -1233,7 +1234,8 @@ def collect(*, dry_run: bool = False) -> Dict[str, Any]:
     keep: Dict[str, set] = {}
     for item in list_items():
         iid = str(item.get("id") or "")
-        if iid and garment_set.garment_kind_of(item) == garment_set.FOOTWEAR:
+        if iid and (garment_set.garment_kind_of(item) == garment_set.FOOTWEAR
+                    or (not explicit and garment_set.left_footwear(item))):
             try:
                 keep.setdefault(iid, set()).add(current_ssig(iid))
             except ValueError:

@@ -131,7 +131,7 @@ def _world_listing() -> Listing:
     run reports none), or nothing when it would remove nothing; withheld
     while a source's chain holds its lock (the dry run's ``skipped``)."""
     from app.core import footwear_source
-    report = footwear_source.collect(dry_run=True)
+    report = footwear_source.collect(dry_run=True, explicit=True)
     removed = report.get("removed") or []
     withheld = (WORLD_KEY,) if report.get("skipped") else ()
     if not removed:
@@ -229,7 +229,7 @@ class ArtefactCleanup(ImprovementType):
         bytes, skipped nodes)."""
         if _is_world(candidate.key):
             from app.core import footwear_source
-            report = footwear_source.collect()
+            report = footwear_source.collect(explicit=True)
         else:
             from app.core import artefact_graph
             name = _name(candidate.key)

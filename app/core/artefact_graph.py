@@ -129,10 +129,12 @@ RULINGS.
   improvements cleanup, the admin route, the Figure tab's Delete). Bodies
   the boot re-key left stale under their old ids follow the same rule.
   ``figure.stored_unneeded`` lists them.
-  This does NOT cover a piece's own mesh: switched to in the body / accessory, the item is no own-mesh kind,
-  ``_garment_roots`` keeps nothing of it and its fingerprint groups, layered fits and body fits go at the
-  next collect. Ruling A63 keeps that rule and warns instead: ``own_mesh_files`` counts, before the switch,
-  what this judgement keeps now and what making it again costs (the Wardrobe's mode select asks first).
+  The same holds for a piece's own mesh (review 2026-12-25): a piece the character still holds that left own mesh /
+  shell for another mode (``Roots.left_items``) keeps its fingerprint groups, layered fits and body fits as
+  ``STORED_NOT_NEEDED`` (footwear: its shoe source too, ``footwear_source.collect``), so entering the mode again
+  costs no job; only a cleanup a person asks for removes them, and a piece the character no longer holds keeps
+  nothing. Ruling A63: ``own_mesh_files`` counts, before the switch, what such a cleanup would then take and what
+  making it again costs (the Wardrobe's mode select asks first).
 
 SAFETY. Never deleted: what is running — a live model stage of the
 signature, an open hub operation on it (``hub_ops`` subject
@@ -243,6 +245,8 @@ class Roots:
     #: extra garment keys kept only on ``head_bases`` (``STORED_NOT_NEEDED``), None = unknown
     head_garment_keep: Optional[Set[str]] = field(default_factory=set)
     garment_items: Set[str] = field(default_factory=set)
+    #: held outfit pieces in a mode without a mesh of their own: garment files of theirs are ``STORED_NOT_NEEDED``
+    left_items: Set[str] = field(default_factory=set)
     #: the kept hair items (every owned hairstyle); their current hsig is computed only when a
     #: HairDeck job folder exists (``_hair_hsig``)
     hair_items: Set[str] = field(default_factory=set)
@@ -503,6 +507,14 @@ def _compute_roots(character_name: str) -> Roots:
     garment = ocg._garment_roots(character_name)
     if garment is not None:
         roots.garment_keep, roots.garment_items, roots.hair_items = garment
+        try:
+            from app.core import garment_set
+            from app.models.inventory import get_item
+            roots.left_items = {i for i in garment_set.held_outfit_pieces(character_name)
+                                if garment_set.garment_kind_of(get_item(i)) is None}
+        except Exception:
+            logger.exception("Artefact GC %s: held pieces unreadable — no garment is judged", character_name)
+            roots.garment_keep = None
     if roots.head_bases is None:
         roots.head_garment_keep = None
     elif roots.head_bases and roots.garment_keep is not None:
@@ -852,6 +864,9 @@ def _judge(character_name: str, nodes: List[Node], roots: Roots,
             node.reachable, node.reason = True, "garment roots unknown"
         elif node.key in roots.garment_keep:
             node.reachable, node.reason = True, "kept fit"
+        elif node.parents.get("item_id") in roots.left_items:
+            node.reachable, node.reason = False, STORED_NOT_NEEDED
+            stored_garments.add(node.key)
         elif roots.head_garment_keep is None:
             node.reachable, node.reason = True, "garment roots unknown"
         elif node.key in roots.head_garment_keep:
@@ -868,8 +883,8 @@ def _judge(character_name: str, nodes: List[Node], roots: Roots,
         gkey = node.parents["garment"]
         g_ok = True if roots.garment_keep is None else garment_ok.get(
             gkey, gkey in roots.garment_keep or roots.head_garment_keep is None)
-        g_stored = (not g_ok and roots.head_garment_keep is not None
-                    and (gkey in stored_garments or gkey in roots.head_garment_keep))
+        g_stored = not g_ok and (gkey in stored_garments or node.parents.get("item_id") in roots.left_items
+                                 or gkey in (roots.head_garment_keep or set()))
         gone = [i for i in (node.parents.get("inner") or []) if get_item(i) is None]
         if gone and (g_ok or g_stored):
             node.reachable, node.reason = False, f"layered over a deleted piece ({', '.join(gone)})"
@@ -888,7 +903,9 @@ def _judge(character_name: str, nodes: List[Node], roots: Roots,
         b_ok = body_ok.get(body, False)
         node.reachable = g_ok and b_ok
         node.reason = ("fit of a kept garment on a live body" if node.reachable
-                       else "body gone" if not b_ok else "garment fingerprint gone")
+                       else "body gone" if not b_ok
+                       else STORED_NOT_NEEDED if gkey in stored_garments
+                       or node.parents.get("item_id") in roots.left_items else "garment fingerprint gone")
     from app.core import garment_store
     kept_hsigs: Dict[str, Set[str]] = {}
     stored_hsigs: Dict[str, Set[str]] = {}
@@ -1464,19 +1481,18 @@ def _rebuild_estimate(character_name: str, item: Dict[str, Any], kind: str,
 
 
 def own_mesh_files(item_id: str) -> Dict[str, Any]:
-    """What switching an own-mesh outfit piece to ``in_body`` / ``accessory`` hands to the cleanup (Ruling A63) —
-    read-only, deletes nothing.
+    """What a cleanup a person asks for takes once an own-mesh outfit piece was switched to ``in_body`` /
+    ``accessory`` (Ruling A63) — read-only, deletes nothing.
 
-    The cleanup itself is unchanged: off own mesh the item is no own-mesh kind (``garment_set.garment_kind_of`` →
-    None), so ``outfit_cache_gc._garment_roots`` keeps nothing of it and every one of its nodes is unreachable for
-    the next collect. Counted here is what is KEPT now and would go then — per character with garment files of it
+    Off own mesh the item is no own-mesh kind (``garment_set.garment_kind_of`` → None), so
+    ``outfit_cache_gc._garment_roots`` keeps nothing of it: its nodes are ``STORED_NOT_NEEDED`` (the automatic
+    collects leave them). Counted here is what is KEPT now and would go then — per character with garment files of it
     (``item_holders``), the nodes of this item (``ITEM_NODE_KINDS``) that THIS module's judgement (``analyse``)
     calls reachable today: the current fingerprint group (images, prepared mesh, fit, ``low/``, ``failed/``,
     attempts), the served and the newest accepted fits, the layered fits and the fits on live outfit bodies. What
-    is unreachable already goes at the next collect whatever the mode, so it is not counted. A judgement that cannot
+    is unreachable now is not counted. A judgement that cannot
     be computed counts every node of the item (an upper bound — a warning never understates). FOOTWEAR also has the
-    world shoe source ``<world>/footwear/<item>/`` (``footwear_source.collect``): the files its dry run keeps now —
-    off own mesh the whole folder goes at the next daily sweep.
+    world shoe source ``<world>/footwear/<item>/`` (``footwear_source.collect``): the files its dry run keeps now.
 
     ``{item_id, mode, kind, files, bytes, hub_jobs, note, characters: [{name, files, bytes, hub_jobs, note}],
     world: {files, bytes}}`` — ``hub_jobs`` what making it again costs (``_rebuild_estimate``): clothing the sum

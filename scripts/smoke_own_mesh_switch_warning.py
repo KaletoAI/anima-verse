@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Switching a piece off its own mesh warns what the cleanup will remove and what switching back costs (Ruling A63,
+"""Switching a piece off its own mesh keeps its files; the warning names what a cleanup takes and costs (Ruling A63,
 ``artefact_graph.own_mesh_files`` behind ``GET /inventory/items/{item}/own-mesh-files``).
 
 Usage:
@@ -10,10 +10,11 @@ no hub, no GPU, no server. Stubs: ``garment_assembly.schedule`` (nothing is asse
 empty namespace — no backend is probed). Fingerprints (fsig / ssig) come from the real ``garment_store`` /
 ``footwear_source`` functions — the ones the cleanup calls.
 
-THE RULE (A63). The cleanup is unchanged: an own-mesh outfit piece switched to ``in_body`` / ``accessory`` is no
-own-mesh kind any more, ``outfit_cache_gc._garment_roots`` keeps nothing of it, and its nodes go at the next collect
-(footwear: its world shoe source too, at the next daily sweep). The count names exactly what the cleanup KEEPS now
-and drops then; what is unreachable already is not counted (it goes whatever the mode). The cost K is
+THE RULE (A63; review 2026-12-25, clothing-build #7). An own-mesh outfit piece switched to ``in_body`` /
+``accessory`` is no own-mesh kind any more: while the character holds it, its files are "stored, not needed now" — the
+automatic collects (hooks, daily sweep) leave them (footwear: its world shoe source too), so switching back costs no
+job; a cleanup a person asks for (explicit) removes them. The count names exactly what that cleanup KEEPS now and
+drops then; what is unreachable now is not counted. The cost K is
 ``garments.run_estimate`` forced from the chain's first step, summed over the characters for clothing (each makes
 its own chain), the largest one for footwear (the shoe source is made once per item; the fit is CPU work).
 
@@ -36,7 +37,7 @@ FIXTURE (sizes in bytes; a record is JSON padded with spaces to its size; every 
     world STALE: footwear/shoes/5a5a…/record.json 1000 (an ssig nobody names)
   tee:   outfit piece {slots [top], own_mesh}, held by Demo, NO files.
   scarf: outfit piece {slots [neck], in_body}, held by Demo, old own-mesh files scarf_0b0b….{glb 5000, json 1000}
-    left from before (unreachable already: an in-body piece is no own-mesh kind).
+    left from before (stored, not needed now).
 
 EXPECTED, BY HAND
   HUB_JOBS clothing:edit_chain = worn 2 + ghost 2 + cutout 2 + mesh 1 + fit 0 = 7 per character;
@@ -46,16 +47,20 @@ EXPECTED, BY HAND
 [2] shoes: files 2 + 3 = 5, bytes 101000 + 901000 = 1002000, hub_jobs max(2) = 2, characters Demo (2, 101000, 2),
     world 3 files 901000; kind footwear.
 [3] tee: files 0, characters [] (no confirmation). scarf (in_body): files 0, hub_jobs 0, mode in_body, kind "" —
-    a non-own-mesh piece drops no own-mesh file (its old files are prunable already). Unknown item → LookupError; the
+    a non-own-mesh piece drops no own-mesh file (its old files are stored, not needed). Unknown item → LookupError; the
     route answers 404.
 [4] The cleanup agrees. Before the switch, an explicit dry run per character lists none of the counted dress / shoes
     files and lists the 2 stale dress_OLD files (and the scarf's 2 old files); ``footwear_source.collect(dry_run)``
     removes only the stale ssig folder. After ``update_item(dress / shoes, mesh_mode in_body)``: Demo's dry-run
     orphan files of dress = the 5 counted + the 2 stale, Bea's = her 2; Demo's orphans of shoes = its 2;
-    ``own_mesh_files`` of both says 0 files. The footwear dry run alone still keeps ssig S — Demo's accepted shoe
-    fit record names it until the character collect removes it; the daily sweep (``sweep_all``: characters first,
-    then the shoe sources) therefore deletes dress 7 + Bea 2 + shoes 2 + scarf 2 + the whole footwear/shoes folder
-    4 (3 counted + 1 stale) = 17 files, every counted file among them.
+    ``own_mesh_files`` of both says 0 files. The daily sweep deletes only the stale ssig's record = 1 file. Without
+    Demo's shoe fit the current shoe source still stays (dry run, automatic), an explicit one names the whole folder.
+[5] Back to own mesh: the counts of [1] and [2] again (7 files / 5 files) — every file of the current fingerprints is
+    there, nothing is made again. (Before the change the sweep of [4] deleted 17 files, all counted ones among them.)
+[6] Off again, then the cleanup a person asks for (explicit collect of both characters, then the shoe sources): dress
+    7 + Bea 2 + shoes 2 + scarf 2 = 13 files, and the shoe source folder with its 3.
+[7] A piece nobody holds any more keeps nothing: Bea's dress files, stored again, go with the next automatic collect
+    after she lost the dress.
 """
 import json
 import os
@@ -260,10 +265,43 @@ def main() -> int:
         world_files = [p for p in world.rglob("*") if p.is_file()]
         check("after: the item folder = counted + stale", paths(world_files), paths(shoes_world + [world_stale]))
         totals = artefact_graph.sweep_all()
-        check("daily sweep deletes 7 + 2 + 2 + 2 + 4 files", totals["deleted_files"], 17)
+        check("daily sweep deletes the stale shoe source only", totals["deleted_files"], 1)
         counted = dress_demo + dress_bea + shoes_demo + shoes_world
+        check("every counted file stays", [str(p) for p in counted if not p.exists()], [])
+        record = shoes_demo[1].read_bytes()
+        shoes_demo[1].write_text("{}")
+        check("no fit names the source: automatic keeps it, explicit takes it",
+              (footwear_source.collect(dry_run=True)["removed"],
+               footwear_source.collect(dry_run=True, explicit=True)["removed"]), ([], [str(world)]))
+        shoes_demo[1].write_bytes(record)
+
+        def switch(item_id, mode):
+            item = inventory.get_item(item_id)
+            inventory.update_item(item_id, {"outfit_piece": {**item["outfit_piece"], "mesh_mode": mode}})
+
+        print("[5] back to own mesh")
+        for item_id in ("dress", "shoes"):
+            switch(item_id, "own_mesh")
+        check("the counts of [1] and [2] again", (artefact_graph.own_mesh_files("dress")["files"],
+                                                  artefact_graph.own_mesh_files("shoes")["files"]), (7, 5))
+
+        print("[6] off again, a cleanup a person asks for")
+        for item_id in ("dress", "shoes"):
+            switch(item_id, "in_body")
+        saved = {p: p.read_bytes() for p in dress_bea}
+        gone = sum(artefact_graph.collect(n, explicit=True, reason="smoke")["deleted_files"] for n in ("Demo", "Bea"))
+        check("7 + 2 + 2 + 2 files", gone, 13)
+        check("the shoe source", (footwear_source.collect(explicit=True)["deleted_files"], world.exists()), (3, False))
         check("every counted file gone", [str(p) for p in counted if p.exists()], [])
-        check("the shoe source folder gone", world.exists(), False)
+
+        print("[7] a piece nobody holds")
+        for p, data in saved.items():
+            write(p, len(data), data.decode("utf-8"))
+        artefact_graph.collect_quietly("Bea", "smoke", explicit=False)
+        check("held: kept", [p.exists() for p in dress_bea], [True, True])
+        inventory.remove_from_inventory("Bea", "dress")
+        artefact_graph.collect_quietly("Bea", "smoke", explicit=False)
+        check("lost: gone", [p.exists() for p in dress_bea], [False, False])
 
     print()
     if FAILS:

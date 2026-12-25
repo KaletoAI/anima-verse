@@ -59,7 +59,7 @@
  *   pose      the Wardrobe opened for an outfit without a default-pose picture -> 0 writes, "No render yet" with a Generate and no
  *             Auto box; Generate (answered here) -> 1 write ({kinds: [pose]})
  *   piece     "Can be worn open" (on for an outer piece) taken off and the material of a held coat -> 0 writes; a filter asks, "Remove from inventory" names the edits; Save -> 1 write (/outfit-piece with
- *             exactly both), stored, the slots as before
+ *             exactly both), stored, the slots as before; the mode off Own mesh with 7 stored files -> Save asks, "stay stored", Cancel -> 0 writes
  *   garment   left sleeve, trunk, depth in the coat's dialog -> 0 writes, Run all rests, closing asks; Save -> 1 write (/fit-settings
  *             with exactly the three), stored
  *   sheet     home Tavern and its room Taproom -> 0 writes, "Save (1)"; a slot of the daily rhythm painted too; a setting of a skill -> "Save (2)".
@@ -808,6 +808,18 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     assert.deepEqual(writes, [['/inventory/items/' + ready.coat + '/outfit-piece', { closable: false, material: 'leather' }]])
     const { outfit_piece: piece } = (await json('/inventory/items')).items.find(i => i.id === ready.coat)
     assert.deepEqual([piece.material, piece.closable, piece.slots], ['leather', false, ['outer']])
+    // Leaving Own mesh with stored files: Save asks first, says the files stay, and Cancel writes nothing.
+    await page.route(url => url.pathname === '/inventory/items/' + ready.coat + '/own-mesh-files', route => route.fulfill({ json: {
+      item_id: ready.coat, mode: 'own_mesh', kind: 'clothing', files: 7, bytes: 1001000, hub_jobs: 7, note: '',
+      characters: [{ name: 'Nora', files: 7, bytes: 1001000, hub_jobs: 7, note: '' }], world: { files: 0, bytes: 0 } } }))
+    writes.length = 0
+    await page.locator('select').filter({ hasText: 'In the body' }).first().selectOption('in_body')
+    await saveButton().and(page.locator(':enabled')).click()
+    await page.getByText('(7 files, 978 KB) stay stored').waitFor()
+    await shot('piece-leaves')
+    await page.getByRole('button', { name: 'Cancel' }).last().click()
+    await settle()
+    assert.deepEqual(writes, [])
   })
 
   await run('garment', async () => {

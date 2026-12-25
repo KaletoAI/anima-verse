@@ -9,8 +9,8 @@
  * the item settings (PieceItemSettings — mode, material, "Can be worn open": one draft with one Save, which spends
  * nothing), with the mode select (MeshModeSelect; disabled
  * for a non-humanoid, the only character off the figure pipeline; saving another mode than Own mesh while its mesh and
- * fits are stored asks first in an in-app confirmation — Ruling A63: the next cleanup removes them, and the confirmation
- * names the files and the hub jobs switching back costs, GET /inventory/items/{item}/own-mesh-files), after a
+ * fits are stored asks first in an in-app confirmation — Ruling A63: they stay stored until a cleanup a person starts, and the
+ * confirmation names the files and the hub jobs making them again would cost, GET /inventory/items/{item}/own-mesh-files), after a
  * change the wearers line (WearersLine —
  * "worn by K characters now" and one "Build for them (cost)"), and for an
  * own-mesh piece its status chip (server: `garment_set.piece_status`) and
@@ -301,7 +301,7 @@ export function PieceItemSettings({ itemId, mode, material = null, closable, slo
     return () => onDirtyRef.current?.(false)
   }, [dirty])
   const [checking, setChecking] = useState(false)
-  /** The open confirmation (Ruling A63): what the switch hands to the cleanup. */
+  /** The open confirmation (Ruling A63): what the switch leaves stored, unused. */
   const [ask, setAsk] = useState<{ title: string; message: string } | null>(null)
   const store = async () => {
     const modeSaved = draft.mesh_mode !== mode
@@ -309,7 +309,7 @@ export function PieceItemSettings({ itemId, mode, material = null, closable, slo
   }
   const onSave = async () => {
     if (leavesOwnMesh(mode, draft.mesh_mode)) {
-      // Leaving Own mesh hands its stored mesh and fits to the next cleanup: the server counts them first, and
+      // Leaving Own mesh leaves its stored mesh and fits to a cleanup a person starts: the server counts them first, and
       // the save waits for "Switch anyway" when there are any.
       setChecking(true)
       let info: OwnMeshFiles | null = null

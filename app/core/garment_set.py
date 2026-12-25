@@ -154,6 +154,12 @@ def garment_kind_of(item: Optional[Dict[str, Any]]) -> Optional[str]:
     return None
 
 
+def left_footwear(item: Optional[Dict[str, Any]]) -> bool:
+    """A feet-only outfit piece in a mode without a mesh of its own — footwear again once it is an own mesh."""
+    return (isinstance(item, dict) and mesh_mode_of(item) is not None and garment_kind_of(item) is None
+            and set(_slots_of(_piece_of(item))) == {FOOTWEAR_SLOT})
+
+
 def _profile_of(character_name: str, profile: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if profile is not None:
         return profile
