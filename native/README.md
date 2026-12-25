@@ -591,8 +591,9 @@ heightSource}, `size`, `frames`, `seconds`, `fpsMean`, `frameMsMedian`,
 `frameMsP95`, `cpuMsMedian`, `cpuMsP95`, `gpuMsMedian`, `callsMedian`,
 `trisMedian`, `fps`, `gpuMs`, `draws`, `triangles`) plus `renderCpuMsMedian`,
 `godot`, `gpu`, `cpu`, `msaa` (the 3D samples of the run, Task 26), and after the stream keys `figures`,
-`figuresAnimated` (the figures moving every frame) and `clipMemMiB` (their clip memory, Task 35). Per frame: `dt` = wall delta (unclamped), `cpuMs` =
-`Performance.TimeProcess`, `renderCpuMs`/`gpuMs` = the viewport's measured render
+`figuresAnimated` (the figures moving every frame) and `clipMemMiB` (their clip memory, Task 35). Per frame: `dt` = wall delta (unclamped), `cpuMs` = the time
+all node callbacks (`_Process`) of the frame took, `HitchLog.LastProcessMs` (until 2026-12-25 `Performance.TimeProcess`, which
+repeats the longest step of a second: do not compare across that date), `renderCpuMs`/`gpuMs` = the viewport's measured render
 CPU/GPU time, draws/triangles = `RenderTotalDrawCallsInFrame` /
 `RenderTotalPrimitivesInFrame` (read in `_Process`, so they describe the
 previous rendered frame). V-sync is off during the run unless `--vsync=on`.
@@ -799,8 +800,9 @@ same two `--msaa=0` commands as above; target: median ≤ 16.0 ms with scatter +
 ./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-matrix=no-figures --quit-after-bench --size=3816x1030
 ```
 
-Offline on the world copy (headless, dummy renderer, so CPU only; `cpuMs` = `Performance.TimeProcess`): 14 animated
-figures cost **2.4–2.7 ms** of process time per frame in the median (baselines 4.8–5.9 / 5.0–5.4 ms, no-figures
+Offline on the world copy (headless, dummy renderer, so CPU only; `cpuMs` was still `Performance.TimeProcess`, the longest step of each second, so these
+are upper values and not a time per frame): 14 animated
+figures cost **2.4–2.7 ms** of that monitor in the median (baselines 4.8–5.9 / 5.0–5.4 ms, no-figures
 2.6 / 2.7 ms, with / without scatter + water). The first pass's P95 (29 / 35 ms against 6–7 ms) is the low-tier fits of
 five figures the drive passes: a single `--bench` run carries them too.
 

@@ -8,7 +8,7 @@ using Godot;
 
 namespace AnimaNative.Check;
 
-/// <summary>Hand-derived wall times on a fixture clock; no sleeps, world or Performance.TimeProcess monitor.</summary>
+/// <summary>Hand-derived wall times on a fixture clock; no sleeps and no world.</summary>
 public static class HitchCheck
 {
     public static int Run(Viewport viewport)
@@ -50,8 +50,11 @@ public static class HitchCheck
             HitchLog.BeginFrame(7, lines.Add); HitchLog.BeginProcess(); now = 20; HitchLog.EndProcess();
             now = 100; HitchLog.BeginFrame(8, lines.Add);
             Require("physics before process belongs to the same frame", lines.Single().Contains("hitch 100 ms:") && lines[0].Contains("process 12 ms, physics 8 ms"));
+            Require("the bench reads the closed frame's process time", HitchLog.LastProcessMs == 12);
             HitchLog.BeginProcess(); now = 107; HitchLog.EndProcess();
+            Require("not the running frame's", HitchLog.LastProcessMs == 12);
             now = 160; HitchLog.BeginFrame(9, lines.Add);
+            Require("every frame has its own", HitchLog.LastProcessMs == 7);
             Require("a frame without physics has zero physics time", lines[1].Contains("process 7 ms, physics 0 ms"));
 
             Reset();

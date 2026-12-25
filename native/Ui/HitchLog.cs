@@ -33,6 +33,8 @@ public static class HitchLog
 
     /// <summary>Boot and login intentionally run busy/throttled; arm only once the first figure poll completed.</summary>
     public static bool Armed { get; set; }
+    /// <summary>The time all node callbacks of the last closed frame took, ms (the bench's <c>cpuMs</c>); measured armed or not.</summary>
+    public static double LastProcessMs { get; private set; }
     private static bool OnMainThread => System.Environment.CurrentManagedThreadId == _mainThread;
     private static double WallMs() => Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency);
 
@@ -130,6 +132,7 @@ public static class HitchLog
             }
             ClearWindow(); _unfocused = 0; _summaryStart = now;
         }
+        LastProcessMs = _process;
         Marks.Clear(); Continuations.Clear(); _process = _physics = _continuations = 0;
         (_gc0, _gc1, _gc2) = (g0, g1, g2);
     }

@@ -154,6 +154,12 @@ public static class BenchCheck
             Expect("headless: gpu null", result["gpuMsMedian"] is null && result["gpuMs"] is null
                                          && result["renderCpuMsMedian"] is null, result.ToJsonString());
             Expect("p95 ≤ the run", p95 / 1000 <= seconds, $"{p95}");
+            // cpuMs is the frame's own time: within its frame, so its sum within the run (one frame of shift). The engine's monitor
+            // repeated the longest step of a second for every frame of it.
+            Expect("cpuMs lies within the frames", runner.Samples.All(s => s.CpuMs > 0)
+                   && runner.Samples.Take(frames - 1).Sum(s => s.CpuMs) <= seconds * 1000 + runner.Samples[0].CpuMs
+                   && runner.Samples.Select(s => s.CpuMs).Distinct().Count() > frames / 2,
+                   $"{runner.Samples.Sum(s => s.CpuMs):0.#} ms of {seconds * 1000:0.#} ms, {runner.Samples.Select(s => s.CpuMs).Distinct().Count()} values in {frames} frames");
             Expect("samples = frames", runner.Samples.Count == frames, $"{runner.Samples.Count}");
             Expect("the run ends on the first frame that reaches the duration",
                    seconds - runner.Samples[^1].Dt < Duration + 1e-9, $"{seconds} - {runner.Samples[^1].Dt}");

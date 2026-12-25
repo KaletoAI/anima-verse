@@ -27,8 +27,8 @@ public sealed record BenchSettings(CameraPath Path, double Warmup, double Durati
 ///     <c>benchDt</c>) advances the phase; the frame that turns warm-up into the
 ///     drive establishes t = 0 and is NOT sampled, every later frame up to and
 ///     including the one that reaches the duration is;
-///   • a sample: dt, <c>cpuMs</c> = <c>Performance.TimeProcess</c>·1000 (the
-///     plan's choice), <c>renderCpuMs</c> = the viewport's measured render CPU
+///   • a sample: dt, <c>cpuMs</c> = the frame's node callbacks (<see cref="HitchLog.LastProcessMs"/>;
+///     <c>Performance.TimeProcess</c> only repeats the longest step of the last second), <c>renderCpuMs</c> = the viewport's measured render CPU
 ///     time, <c>gpuMs</c> = its measured GPU time (null on the headless dummy
 ///     renderer), draw calls and primitives of the frame.
 ///
@@ -142,7 +142,7 @@ public partial class BenchRunner : Node
 
     private BenchSample Measure(double dt)
     {
-        double cpuMs = Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0;
+        double cpuMs = HitchLog.LastProcessMs;
         double calls = Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
         double tris = Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame);
         double? gpu = _headless ? null : RenderingServer.ViewportGetMeasuredRenderTimeGpu(_viewport);
