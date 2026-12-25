@@ -1894,7 +1894,9 @@ tiers) and main-thread frames of 30–60 ms whenever a figure's other tier was f
   bridge relock and the ground measurement run on worker threads; the engine work (writing the Animation, sampling it,
   adding it to the library) runs on the main thread in turns of ≤ `FigureTemplates.ClipBudgetMs` (4 ms) per frame. The
   model's GLB is parsed on a worker too; the scene generation, bind box gathering, rest correction and plan each take
-  their own frame. A template keeps only the ~1 000 vertices the ground measurement samples, not a copy of its mesh.
+  their own frame. The skinned arrays of a model are read once by that worker and
+  stay with its meshes for every reader (`Figures/MeshData.cs`); the fit keeps only the ~1 000 vertices the ground
+  measurement samples.
 - **Identity**: `--check clips` compares every lazily fitted clip (the bridges fitted on their first play, the rest
   afterwards) with an eager fit of the same world — every key, the travel/turn/lift/ground extras and the skeleton pose
   at five times per clip bit for bit. Every other check runs `ClipFitMode.OnDemandSync` (the same plan, a needed clip

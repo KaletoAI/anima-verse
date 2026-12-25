@@ -927,7 +927,7 @@ public static class CheckRunner
     /// IMPORTER CROSS-CHECK, not the oracle of the correction (that is shared/test-vectors/retarget.json):
     /// <c>native/fixtures/rest_reference.json</c> (written by <c>native/fixtures/rest_reference.mjs</c> on three's
     /// loaders) proves what no vector can — that Godot's FBX/glTF importers hand the Core math the same clip values and
-    /// rests as three's, and that the Godot adapter's mesh-sole sampling (<see cref="RestAdapter.SolesOf"/>) finds the
+    /// rests as three's, and that the Godot adapter's mesh-sole sampling (<see cref="RestAdapter.Compute"/>) finds the
     /// soles three's <c>restSolesOf</c> finds. Three fixture rigs (native/fixtures/assets/figures): Ada (no stance rule), Johanna (leg
     /// stance), Bram (torso + foot stance). Per model: corrected-bone count and stance bones; per clip/time/bone the
     /// clip value and the corrected rotation within 0.5°; for Ada the pose read back off her skeleton.

@@ -20,9 +20,12 @@ namespace AnimaNative.Check;
 ///      2 · 32767 / 65535 − 1 = −1 / 65535: (−1.5259e-5, −1.5259e-5, 1);
 ///   D2 for every skinned figure file of the fixtures (GLB and FBX) the worker's arrays equal the engine's
 ///      (<c>SurfaceGetArrays</c>) bit for bit: positions, normals, bones, weights, indices;
-///   D3 the figure worlds "bridges" (GLB) and "animals" (FBX): building the templates and the bodies, the other tier of
-///      a body, a secondary motion built anew, the channels' surface and a pick read NO mesh from the engine — also after a full
-///      garbage collection;
+///   D3 building the templates and the bodies of three figure worlds reads NO mesh back from the engine — the fixtures' own
+///      (GLB and FBX), "bridges" (GLB) and "animals" (FBX) — and neither does, after a full garbage collection, a secondary
+///      motion built anew, a pick, and the channels' surface with a chain in a channel (<see cref="FigureSurface"/> binds the
+///      model's own arrays; the clone it writes to is made elsewhere and not counted). In the fixtures' own world Ada
+///      has a <c>low_url</c>: 1000 m above her the low file is on her body, beside her the full one again (tiers at 25/35 m) —
+///      a second template built without an engine read;
 ///   D4 a mesh without kept data (a run-time clone) is read from the engine each time, never remembered.
 /// </summary>
 public static class MeshDataCheck
@@ -65,6 +68,7 @@ public static class MeshDataCheck
         Expect("D2 saw the figures", files >= 9 && vertices > 100_000, $"{files} files, {vertices} vertices");
 
         // ---- D3 ----
+        string tiers = await WorldAsync(host, fixtures, "", tiered: "Ada Wren");
         string bridges = await WorldAsync(host, fixtures, "bridges");
         string animals = await WorldAsync(host, fixtures, "animals");
 
@@ -78,7 +82,7 @@ public static class MeshDataCheck
         MeshData.Of(clone);
         Expect("D4 a clone is read each time", MeshData.EngineReads == before + 2, $"{MeshData.EngineReads - before} reads");
         chain.Free();
-        return $"meshdata D1..D4 ok ({files} files, {surfaces} surfaces, {vertices} vertices bit-identical; engine reads: {bridges}, {animals})";
+        return $"meshdata D1..D4 ok ({files} files, {surfaces} surfaces, {vertices} vertices bit-identical; engine reads: {tiers}, {bridges}, {animals})";
     }
 
     private static (Node Scene, GltfState State) Open(string path, bool fbx)
@@ -115,9 +119,10 @@ public static class MeshDataCheck
         Expect(what, bad == 0, bad == 0 ? "" : $"{bad} of {a.Length} differ, first [{first}] {a[first]:R} vs {b[first]:R}");
     }
 
-    private static async Task<string> WorldAsync(Node3D host, string fixtures, string name)
+    private static async Task<string> WorldAsync(Node3D host, string fixtures, string name, string? tiered = null)
     {
         var dir = Path.Combine(fixtures, name);
+        if (name.Length == 0) name = "fixtures";
         var source = new FixtureSource(dir, fixtures);
         var world = new Node3D { Name = "MeshDataWorld" };
         host.AddChild(world);
@@ -135,7 +140,19 @@ public static class MeshDataCheck
             int models = mgr.Figures.Values.Count(f => f.IsGlb);
             Expect($"D3 {name}: models are shown", models > 0, "none");
             Expect($"D3 {name}: templates and bodies read nothing from the engine", MeshData.EngineReads == before, $"{MeshData.EngineReads - before} meshes");
-            await mgr.TickTiers(new Vector3(0, 1000, 0));
+            if (tiered is not null)
+            {
+                var fig = mgr.Figures[tiered];
+                string? full = fig.LoadedUrl;
+                Expect($"D3 {tiered} starts on the full file", fig.LoadedTier == FigureTier.Full && full is not null, $"{fig.LoadedTier} {full}");
+                int templates = mgr.Templates.TemplateCount;
+                await mgr.TickTiers(fig.Position + new Vector3(0, 1000, 0));
+                Expect($"D3 {tiered} far away wears the low file", fig.LoadedTier == FigureTier.Low && fig.LoadedUrl is { } low && low != full
+                       && mgr.Templates.TemplateCount == templates + 1, $"{fig.LoadedTier} {fig.LoadedUrl}, {mgr.Templates.TemplateCount} templates after {templates}");
+                Expect($"D3 {tiered}: the low template and its body read nothing", MeshData.EngineReads == before, $"{MeshData.EngineReads - before} meshes");
+                await mgr.TickTiers(fig.Position);
+                Expect($"D3 {tiered} near wears the full file again", fig.LoadedTier == FigureTier.Full && fig.LoadedUrl == full, $"{fig.LoadedTier} {fig.LoadedUrl}");
+            }
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
@@ -154,11 +171,45 @@ public static class MeshDataCheck
                 foreach (var mi in FigureManager.Walk(fig.Body!).OfType<MeshInstance3D>())
                     if (mi.Mesh is { } mesh) mgr.SkinData(mesh);
                 mgr.CharacterAt(new Overview.Vec3(fig.GlobalPosition.X, fig.GlobalPosition.Y + 0.5, fig.GlobalPosition.Z + 5), new Overview.Vec3(0, 0, -1));
+                DriveSurface($"D3 {name}: {fig.CharacterName}", fig);
             }
-            Expect($"D3 {name}: tiers, secondary motion and picks read nothing", MeshData.EngineReads == before, $"{MeshData.EngineReads - before} meshes");
+            Expect($"D3 {name}: tier swaps, secondary motion, picks and channel surfaces read nothing", MeshData.EngineReads == before, $"{MeshData.EngineReads - before} meshes");
             mgr.QueueFree();
             return $"{name} 0 for {models} models";
         }
         finally { world.QueueFree(); }
+    }
+
+    /// <summary>
+    /// One channel on the body's first skinned vertex (5 cm deep, r 1 cm, bind space) and a chain in it: the surface pass
+    /// binds the body's meshes — on the very arrays kept with the model.
+    /// </summary>
+    private static void DriveSurface(string what, Figure fig)
+    {
+        var body = fig.Body!;
+        var mi = FigureManager.Walk(body).OfType<MeshInstance3D>().First(m => m.Skin is not null && m.Mesh is ArrayMesh);
+        var kept = MeshData.Of(mi.Mesh).Surfaces[0];
+        string joint = mi.Skin!.GetBindName(0).ToString();
+        if (joint.Length == 0) joint = fig.Skeleton!.GetBoneName(mi.Skin.GetBindBone(0));
+        var p = new V3(kept.Rest[0], kept.Rest[1], kept.Rest[2]);
+        var collision = new CollisionPayload(Collision.Version, Array.Empty<CollisionCapsule>())
+        {
+            Channels = new List<ChannelRecord>
+            {
+                new("d3", joint, joint, p, p + new V3(0, 0.05, 0), 0.01, 30, 0.01, Array.Empty<string>(), 0, 1, null, Array.Empty<string>()),
+            },
+        };
+        var channels = FigureChannels.Create(body, fig.Skeleton!, collision);
+        channels.Take(fig.CharacterName, null);
+        var now = channels.Snapshot.Channels.Single(c => c.Id == "d3");
+        var chain = new SecondaryMotion.ChannelOccupant { Partner = fig.CharacterName, Channel = "d3", W = 1, ChannelR = now.R, K = 1 };
+        chain.Segments.Add((now.O, now.O + now.U * now.Depth, now.R * 2));
+        Expect($"{what}: the surface is not bound before a chain enters", channels.Surface.Inspect() is null, "bound");
+        int budget = ChannelOpening.Budget;
+        channels.Surface.Apply(new[] { ("Partner", chain) }, ref budget, fig.CharacterName);
+        Expect($"{what}: the surface is bound to the kept arrays", channels.Surface.Inspect() is { } bound && ReferenceEquals(bound.Mesh.RestPos, kept.Rest)
+               && ReferenceEquals(bound.Mesh.SkinWeight, kept.Weights), "unbound or a copy");
+        Expect($"{what}: the chain is in the channel", channels.Surface.Openings.ContainsKey("d3"), $"{channels.Surface.Openings.Count} openings");
+        channels.Dispose();
     }
 }

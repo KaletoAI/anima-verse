@@ -61,33 +61,9 @@ public static class RestAdapter
     /// ahead of the ball (toe), in the root-bone frame; each vertex assigned by its dominant skin joint (the foot or
     /// toe bones of that side). Rest skinning is the identity (bind = inverse global rest, what a glTF skin
     /// stores). A side without a finite heel AND toe is left out (then <c>footStance</c> does nothing).
+    /// Pure arithmetic, any thread.
     /// </summary>
-    public static Dictionary<string, Sole> SolesOf(Node3D root, Skeleton3D skel, RestPoseData self)
-        => MeasureSoles(self, GatherSoleMeshes(root, skel));
-
-    /// <summary>What <see cref="MeasureSoles"/> needs of one skinned mesh: its surfaces, the bone key per bind, its way to the root.</summary>
-    public sealed record SoleMesh(MeshData Data, string[] Bones, Transform3D ToRoot);
-
-    /// <summary>The skinned meshes under the skeleton, read from the engine (main thread).</summary>
-    public static List<SoleMesh> GatherSoleMeshes(Node3D root, Skeleton3D skel)
-    {
-        var list = new List<SoleMesh>();
-        foreach (var mi in skel.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>())
-        {
-            if (mi.Mesh is not ArrayMesh mesh || mi.Skin is not { } skin) continue;
-            var keys = new string[skin.GetBindCount()];
-            for (int b = 0; b < keys.Length; b++)
-            {
-                int bone = skin.GetBindBone(b);
-                keys[b] = ClipLibrary.NormBone(bone >= 0 ? skel.GetBoneName(bone) : skin.GetBindName(b).ToString());
-            }
-            list.Add(new SoleMesh(MeshData.Of(mesh), keys, root.Transform * root.GlobalTransformOf(mi)));
-        }
-        return list;
-    }
-
-    /// <summary>The soles of <see cref="GatherSoleMeshes"/>'s meshes — pure arithmetic, any thread.</summary>
-    public static Dictionary<string, Sole> MeasureSoles(RestPoseData self, IReadOnlyList<SoleMesh> meshes)
+    private static Dictionary<string, Sole> MeasureSoles(RestPoseData self, IReadOnlyList<SoleMesh> meshes)
     {
         var output = new Dictionary<string, Sole>();
         Quat? inverseRoot = self.RootBone is { } rb ? self.World[rb].Inverse() : null;
@@ -137,14 +113,46 @@ public static class RestAdapter
         return output;
     }
 
+    /// <summary>What <see cref="MeasureSoles"/> needs of one skinned mesh: its surfaces, the bone key per bind, its way to the root.</summary>
+    public sealed record SoleMesh(MeshData Data, string[] Bones, Transform3D ToRoot);
+
+    /// <summary>The skinned meshes under the skeleton (main thread: it walks nodes; the arrays are <see cref="MeshData"/>'s).</summary>
+    private static List<SoleMesh> GatherSoleMeshes(Node3D root, Skeleton3D skel)
+    {
+        var list = new List<SoleMesh>();
+        foreach (var mi in skel.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>())
+        {
+            if (mi.Mesh is not ArrayMesh mesh || mi.Skin is not { } skin) continue;
+            var keys = new string[skin.GetBindCount()];
+            for (int b = 0; b < keys.Length; b++)
+            {
+                int bone = skin.GetBindBone(b);
+                keys[b] = ClipLibrary.NormBone(bone >= 0 ? skel.GetBoneName(bone) : skin.GetBindName(b).ToString());
+            }
+            list.Add(new SoleMesh(MeshData.Of(mesh), keys, root.Transform * root.GlobalTransformOf(mi)));
+        }
+        return list;
+    }
+
     /// <summary>
-    /// <c>restCorrections(three, donor, template)</c> for a Godot skeleton: its rest pose + soles, then the Core math.
+    /// <c>restCorrections(three, donor, template)</c> for a Godot skeleton: its rest pose + soles, then the Core math —
+    /// <see cref="Gather"/> and <see cref="Compute"/> in one call.
     /// </summary>
     public static Dictionary<string, RestFix> Build(RestPoseData donor, Node3D targetRoot, Skeleton3D skel,
                                                     double epsDeg = 0.05, ICollection<string>? stanceBones = null)
+        => Compute(donor, Gather(targetRoot, skel), epsDeg, stanceBones);
+
+    /// <summary>A rig as <see cref="Gather"/> read it: its rest pose and its skinned meshes.</summary>
+    public sealed record Gathered(RestPoseData Self, IReadOnlyList<SoleMesh> Meshes);
+
+    /// <summary>What <see cref="Compute"/> needs of the rig (main thread: it reads nodes).</summary>
+    public static Gathered Gather(Node3D targetRoot, Skeleton3D skel) => new(Of(targetRoot, skel), GatherSoleMeshes(targetRoot, skel));
+
+    /// <summary>The corrections of a gathered rig — pure arithmetic, any thread.</summary>
+    public static Dictionary<string, RestFix> Compute(RestPoseData donor, Gathered rig, double epsDeg = 0.05,
+                                                      ICollection<string>? stanceBones = null)
     {
-        var self = Of(targetRoot, skel);
-        self.Soles = SolesOf(targetRoot, skel, self);
-        return RestCorrections.Build(donor, self, epsDeg, stanceBones);
+        rig.Self.Soles = MeasureSoles(rig.Self, rig.Meshes);
+        return RestCorrections.Build(donor, rig.Self, epsDeg, stanceBones);
     }
 }

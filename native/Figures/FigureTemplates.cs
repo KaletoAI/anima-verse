@@ -160,7 +160,8 @@ public sealed class FigureTemplates
         int metals = Dielectric(root);
         // three's Box3.setFromObject: a skinned mesh counts in its SKINNED rest pose (BridgeFit.BindBox), not by its
         // mesh-space AABB — a rig whose bind poses carry the armature's scale or turn (Xbot, Test3_mia) is 100× off
-        // and lying down by the plain AABB. The engine data is read here, the skinning runs on a worker.
+        // and lying down by the plain AABB. The skins are gathered here (their arrays are MeshData's), the
+        // skinning runs on a worker.
         var gathered = BridgeFit.GatherBindBox(root);
         double boxMs = importWatch.Elapsed.TotalMilliseconds;
         var box = await Task.Run(() =>
@@ -227,14 +228,12 @@ public sealed class FigureTemplates
         double restMs = 0;
         if (Clips.DonorRest is { } donor)
         {
-            var self = RestAdapter.Of(root, skel);
-            var soles = RestAdapter.GatherSoleMeshes(root, skel);
+            var rig = RestAdapter.Gather(root, skel);
             restMs = sw.Elapsed.TotalMilliseconds;
             fixes = await Task.Run(() =>
             {
                 using var fitting = Measurements?.Time("character GLB", "fitting");
-                self.Soles = RestAdapter.MeasureSoles(self, soles);
-                return RestCorrections.Build(donor, self);
+                return RestAdapter.Compute(donor, rig);
             });
         }
         Measurements?.Add("character GLB", "fitting", restMs);

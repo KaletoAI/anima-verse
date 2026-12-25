@@ -125,11 +125,12 @@ public partial class StrandHairModifier : SkeletonModifier3D
         foreach (var mi in Walk(body).OfType<MeshInstance3D>())
         {
             if (mi.Skin is null || mi.Mesh is not ArrayMesh m) continue;
+            MeshData? arrays = null;   // once per mesh, and only for one a primitive can fit
             for (int s = 0; s < m.GetSurfaceCount() && prim is null; s++)
             {
                 var fits = candidates.Where(c => c.Kept.Length == SurfaceVertexCount(m, s)).ToList();
                 if (fits.Count == 0) continue;
-                if (MeshData.Of(m).At(s) is not { } d) continue;
+                if ((arrays ??= MeshData.Of(m)).At(s) is not { } d) continue;
                 foreach (var c in fits)
                     if (StrandGlb.Matches(c, d.Rest)) { prim = c; mesh = mi; surface = s; data = d; break; }
             }
