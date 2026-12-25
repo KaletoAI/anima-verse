@@ -1,2 +1,0 @@
-import{t as e}from"./react-CAg3ZLBA.js";import{R as t}from"./I18nProvider-DfTqaBty.js";var n=e(),r=5e3,i=6e4,a=null;function o(){return a??=t(`/admin/variant`).then(e=>e.variant).catch(e=>{throw a=null,e}),a}function s(){let[e,t]=(0,n.useState)(null);return(0,n.useEffect)(()=>{let e=!0,n,a=r=>{o().then(n=>{e&&t(n)},()=>{e&&(n=setTimeout(()=>a(Math.min(r*2,i)),r))})};return a(r),()=>{e=!1,clearTimeout(n)}},[]),e}export{s as t};
-//# sourceMappingURL=variant-BpViwFLw.js.map

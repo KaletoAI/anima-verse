@@ -1,0 +1,1 @@
+import"./I18nProvider-6f973A4-.js";
