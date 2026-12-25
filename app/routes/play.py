@@ -2383,7 +2383,7 @@ def play_interact_options(user=Depends(get_current_user)):
     same check ``/play/interact`` refuses with; "" = free to ask.
     """
     from app.core.hooks import get_provider
-    from app.core.interaction_engine import partner_poses
+    from app.core.interaction_engine import offered_partner_poses
     if not get_provider("pair_verb_name"):
         return {"poses": []}
     from app.core.pose_catalog import pose_label
@@ -2391,32 +2391,48 @@ def play_interact_options(user=Depends(get_current_user)):
     from app.models.account import get_active_character
     avatar = get_active_character() or ""
     lang = get_character_language(avatar)
-    poses = partner_poses()
+    poses = offered_partner_poses(avatar)
+    partners = _pair_partners(avatar) if avatar else []
     return {"poses": [{"key": k, "kind": kind, "label": pose_label(k, lang)}
                       for k, kind in poses],
             "blocked": _interact_blocked(avatar) if avatar else "",
             # Per present character and pose: the clothes still in the way of the clip's contact, worded for
             # the player ({partner: {pose key: text}}; only blocked pairs are listed).
-            "clothing": _pair_clothing(avatar, poses, lang) if avatar else {}}
+            "clothing": _pair_clothing(avatar, partners, poses, lang),
+            # {partner: [pose key]}: what a package rules out for that character entirely; the UI leaves it out.
+            "not_offered": _pair_not_offered(avatar, partners, poses)}
 
 
-def _pair_clothing(avatar: str, poses, lang: str) -> Dict[str, Dict[str, str]]:
-    """``{partner: {pose key: reason}}`` of the free pair poses the clothes in the way of their contact clip
-    block (``contact_clothing.refusal``, roles as the start assigns them) for every character in the avatar's
-    room. Read only."""
-    from app.core import contact_clothing
+def _pair_partners(avatar: str) -> List[str]:
+    """Every other character in the avatar's room ([] out in the open)."""
     from app.models.character import (get_character_current_location, get_character_current_room,
-                                      get_character_profile, list_available_characters)
+                                      list_available_characters)
     loc = get_character_current_location(avatar) or ""
     if not loc:
-        return {}
+        return []
     room = get_character_current_room(avatar) or ""
+    return [name for name in list_available_characters()
+            if name != avatar and get_character_current_location(name) == loc
+            and (get_character_current_room(name) or "") == room]
+
+
+def _pair_not_offered(avatar: str, partners: List[str], poses) -> Dict[str, List[str]]:
+    """``{partner: [pose key]}`` of the free pair poses a package does not offer with that partner
+    (``participation.offered``); partners without one are left out."""
+    from app.core.participation import offered
+    out = {name: [key for key, _kind in poses if not offered("pose", key, [avatar, name])] for name in partners}
+    return {name: keys for name, keys in out.items() if keys}
+
+
+def _pair_clothing(avatar: str, partners: List[str], poses, lang: str) -> Dict[str, Dict[str, str]]:
+    """``{partner: {pose key: reason}}`` of the free pair poses the clothes in the way of their contact clip
+    block (``contact_clothing.refusal``, roles as the start assigns them) for every one of ``partners``.
+    Read only."""
+    from app.core import contact_clothing
+    from app.models.character import get_character_profile
     out: Dict[str, Dict[str, str]] = {}
     profiles = {avatar: get_character_profile(avatar) or {}}
-    for name in list_available_characters():
-        if name == avatar or get_character_current_location(name) != loc \
-                or (get_character_current_room(name) or "") != room:
-            continue
+    for name in partners:
         profiles[name] = get_character_profile(name) or {}
         for key, kind in poses:
             refused = contact_clothing.refusal(key, kind=kind, names=[avatar, name], profiles=profiles)
@@ -5206,7 +5222,7 @@ def _play_places_sync() -> Dict[str, Any]:
     No location or room → ``{"room_id": "", "places": []}``.
     """
     from app.core import places
-    from app.core.pose_catalog import get_catalog, poses_in_group
+    from app.core.pose_catalog import get_catalog, package_active, poses_in_group
     from app.models.account import get_active_character
     avatar = get_active_character()
     if not avatar:
@@ -5220,7 +5236,8 @@ def _play_places_sync() -> Dict[str, Any]:
     for p in places.room_places(loc, room):
         free = places.free_slots(p, occ.get(p["id"], []))
         poses = ([] if p.get("source") == "prop" else
-                 [k for k in poses_in_group(p["group"]) if catalog.get(k, {}).get("participants", 1) == 1])
+                 [k for k in poses_in_group(p["group"])
+                  if catalog.get(k, {}).get("participants", 1) == 1 and package_active(k)])
         out.append({"id": p["id"], "label": p["label"], "group": p["group"],
                     "capacity": p["capacity"], "free": len(free), "free_slots": free,
                     "poses": [{"key": k, "label": k} for k in poses]})

@@ -56,6 +56,10 @@
 //     no skill -> null all the same. Rendered, the counts stay Ben 2, Kira 2,
 //     Mira 1 (the waiting leaf replaces the invite leaf; person nodes are
 //     never remembered open, so their leaves are not in a server render).
+// [10] The poses for one partner (posesWith): of hug and bow, not_offered
+//     {Kira: [bow]} leaves Kira hug alone and Ben both; without the key (an
+//     answer that rules nothing out) both. With everything ruled out for Kira
+//     she has no pair actions (hasPairActions), Ben has.
 // [5] The chat mount `PropActionsPanel showOffers={false}`: offers alone
 //     render nothing (they were a section with chips before); with a running
 //     row it shows the row and its Stop, but no offer chip ("With Kira").
@@ -90,6 +94,7 @@ const { offerKind, pieceNodes, partnerNodes, pieceGroups, groupFit, groupPickRan
   await import(src('actionsTreeModel.ts'));
 const { I18nProvider } = await import(src('I18nProvider.tsx'));
 const { ActionsTree } = await import(src('ActionsTree.tsx'));
+const { hasPairActions, posesWith } = await import(src('pairActions.tsx'));
 const { PropActionsPanel } = await import(src('PropActionsPanel.tsx'));
 const propApi = await import(src('propActions.ts'));
 
@@ -148,6 +153,14 @@ assert.match(tree, /class="player-actions-tree-node off"><button[^>]*aria-expand
 assert.doesNotMatch(tree, /Cuddle|Feast|Ask/, 'a closed piece shows none of its actions');
 assert.equal(render(ActionsTree, { avatar: '', present, interaction: null, onChanged() {} }), '');
 console.log('PASS action tree rendering');
+
+// [10]
+const pairs = { blocked: '', poses: ['hug', 'bow'].map(key => ({ key, kind: key, label: key })) };
+const keysWith = (options, name) => posesWith(options, name).map(pose => pose.key);
+assert.deepEqual([keysWith({ ...pairs, not_offered: { Kira: ['bow'] } }, 'Kira'), keysWith({ ...pairs, not_offered: { Kira: ['bow'] } }, 'Ben'),
+  keysWith(pairs, 'Kira')], [['hug'], ['hug', 'bow'], ['hug', 'bow']]);
+assert.deepEqual(['Kira', 'Ben'].map(name => hasPairActions({ ...pairs, not_offered: { Kira: ['hug', 'bow'] } }, [{ name }])), [false, true]);
+console.log('PASS poses for one partner');
 
 // [6]
 const feast = offers.find(o => o.action_id === 'feast');

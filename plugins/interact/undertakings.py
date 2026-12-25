@@ -22,12 +22,13 @@ def _available() -> bool:
     return bool(skill and skill.enabled and get_provider("pair_verb_name"))
 
 
-def shared_activity_options() -> list[str]:
-    """Available exact pair catalog keys; no aliases or natural-language actions."""
+def shared_activity_options(character_name: str = "") -> list[str]:
+    """Available exact pair catalog keys; no aliases or natural-language actions.
+    With a name: only those that may be offered to that character."""
     if not _available():
         return []
     keys = []
-    for key, kind in IE.partner_poses():
+    for key, kind in IE.offered_partner_poses(character_name):
         try:
             duration = float((clip_meta(kind) or {}).get("duration_s") or 0)
         except (TypeError, ValueError):

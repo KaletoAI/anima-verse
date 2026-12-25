@@ -20,6 +20,7 @@ Free text never creates an entry any more — the catalog grows only through the
 approval flow here. The animation vocabulary is NOT hardcoded either: it is
 whatever clips the world currently ships.
 """
+import re
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -201,6 +202,18 @@ def _lead_role(raw: Any, participants: int) -> str:
             status_code=400,
             detail=("lead_role is only for a multi-person pose" if participants < 2 else
                     f"lead_role must be one of {', '.join(pose_catalog.ROLES[:participants])}"))
+    return value
+
+
+def _requires_package(raw: Any) -> str:
+    """The id of the package a pose belongs to (``pose_catalog.package_active``);
+    "" = none. A package that is not installed here is fine: the pose waits
+    for it."""
+    if raw is not None and not isinstance(raw, str):
+        raise HTTPException(status_code=400, detail="requires_package must be a package id")
+    value = (raw or "").strip()
+    if value and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", value):
+        raise HTTPException(status_code=400, detail="requires_package must be a package id")
     return value
 
 
@@ -425,6 +438,7 @@ def list_entries(axis: str = Query("pose"),
             row["follow_pose"] = entry.get("follow_pose", "")
             # The stored lead role ("" = role a applies, multi-person only).
             row["lead_role"] = entry.get("lead_role", "")
+            row["requires_package"] = entry.get("requires_package", "")
             row["follow_auto"] = ("" if row["follow_pose"] else
                                   pose_catalog.follow_pose_for(key) if row["participants"] == 1 else
                                   {r: pose_catalog.follow_pose_for(key, r)
@@ -514,6 +528,9 @@ def _create_entry_sync(_: Dict[str, Any], body: Any) -> Dict[str, Any]:
                 lead = _lead_role(body.get("lead_role"), int(entry.get("participants") or 1))
                 if lead:
                     entry["lead_role"] = lead
+                package = _requires_package(body.get("requires_package"))
+                if package:
+                    entry["requires_package"] = package
             data["entries"][key] = entry
             write_store(axis, data, store)
         return {"status": "success", "key": key, "axis": axis, "store": store}
@@ -844,6 +861,12 @@ def _update_entry_sync(key: str, axis: str, _: Dict[str, Any],
                     entry["lead_role"] = lead
                 else:
                     entry.pop("lead_role", None)
+            if "requires_package" in body and axis == "pose":
+                package = _requires_package(body["requires_package"])
+                if package:
+                    entry["requires_package"] = package
+                else:
+                    entry.pop("requires_package", None)
             if store == was:
                 data["entries"][key] = entry
                 write_store(axis, data, store)
@@ -1101,6 +1124,9 @@ def _approve_candidate_sync(_: Dict[str, Any], body: Any) -> Dict[str, Any]:
                     lead = _lead_role(body.get("lead_role"), int(entry.get("participants") or 1))
                     if lead:
                         entry["lead_role"] = lead
+                    package = _requires_package(body.get("requires_package"))
+                    if package:
+                        entry["requires_package"] = package
                 data["entries"][key] = entry
 
             write_store(axis, data, store)

@@ -57,6 +57,14 @@ def offered(kind: str, key: str, members: Iterable[str], location_id: str = "",
     return check(kind, key, members, location_id, room_id, offer=True).get("reason") != NOT_OFFERED
 
 
+def pose_offered(key: str, name: str) -> bool:
+    """Whether a menu names the pose ``key`` to ``name`` at all: its package
+    is active and, for a pose of more than one person, no provider says that
+    ``name`` cannot do it (:func:`offered`)."""
+    from app.core.pose_catalog import package_active, pose_participants
+    return package_active(key) and (pose_participants(key) == 1 or offered("pose", key, [name]))
+
+
 def onlookers(members: Iterable[str], location_id: str, room_id: str) -> List[str]:
     """The PEOPLE besides ``members`` who are there: everyone in the room
     inside a location; out in the open everyone within earshot of a member

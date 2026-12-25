@@ -842,6 +842,7 @@ def _group_lines(location_id: str, room_id: str,
     "Anywhere here" line below can leave them out instead of naming the same
     pose twice. A row with no free slot offers nothing and therefore covers
     nothing — a standing spot that is taken must not stop anyone standing."""
+    from app.core.participation import pose_offered
     from app.core.pose_catalog import activity_catalog, poses_in_group
     occ = occupancy(location_id, room_id, exclude=viewer)
     cat = activity_catalog()
@@ -869,6 +870,8 @@ def _group_lines(location_id: str, room_id: str,
         poses = []
         for k in poses_in_group(row["group"]):
             e = cat[k]
+            if not pose_offered(k, viewer):
+                continue
             if e["participants"] == 1:
                 poses.append(k)
             elif row["max_free"] >= e["places"]:
@@ -908,8 +911,12 @@ def room_offer(name: str, location_id: str, room_id: str) -> str:
     nothing, so its poses come back here: a full room must not stop anyone
     standing.
 
+    A pose of a package that is not active, or one a package rules out for
+    ``name``, is named nowhere (``participation.pose_offered``).
+
     The mandatory semantic contract is present even in an empty room; it
     reports an empty offer rather than silently disappearing from prompts."""
+    from app.core.participation import pose_offered
     from app.core.pose_catalog import activity_catalog, poses_without_place
     from app.models.world import get_room_activity_hint
     if location_id and room_id:
@@ -924,7 +931,7 @@ def room_offer(name: str, location_id: str, room_id: str) -> str:
             out.append(f"…and {len(lines) - _OFFER_MAX_LINES} more")
     cat = activity_catalog()
     anywhere = [k if cat[k]["participants"] == 1 else f"{k} ({_company(cat[k]['participants'])})"
-                for k in poses_without_place() if k not in covered]
+                for k in poses_without_place() if k not in covered and pose_offered(k, name)]
     if anywhere:
         line = "Anywhere here: " + ", ".join(anywhere[:_ANYWHERE_MAX])
         if len(anywhere) > _ANYWHERE_MAX:

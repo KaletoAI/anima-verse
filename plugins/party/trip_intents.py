@@ -778,7 +778,7 @@ def npc_action_context(name: str, variables: Dict) -> str:
     activities = hooks.get_provider("shared_activity_options")
     return render("party/npc_action.md", destinations=_destinations(name),
                   present=variables["present"], npc_name=name,
-                  shared_activities=activities() if activities else [])
+                  shared_activities=activities(name) if activities else [])
 
 
 def npc_action_execute(name: str, action: Any, variables: Dict, *, moved: bool = False) -> Dict:

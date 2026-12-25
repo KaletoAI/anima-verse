@@ -454,6 +454,9 @@ def _load(axis: str, *, world: Optional[Dict[str, dict]] = None) -> Dict[str, di
             # lead_role_of supplies the fallback. A solo pose has no lead role.
             lead = str(entry.get("lead_role") or "").strip().lower()
             norm["lead_role"] = lead if lead in ROLES[:participants] and not solo else ""
+            # The package the pose belongs to ("" = none): no menu names it
+            # while that package is not active (package_active).
+            norm["requires_package"] = str(entry.get("requires_package") or "").strip()
         out[str(key).strip().lower()] = norm
     return out
 
@@ -731,12 +734,23 @@ def placeless_groups() -> List[str]:
     return [g for g, spec in get_groups().items() if not spec.get("needs_place", True)]
 
 
+def package_active(pose_key: str) -> bool:
+    """False only for a pose whose ``requires_package`` is not active in this
+    world: menus leave such a pose out. True without that field."""
+    owner = (get_catalog("pose").get((pose_key or "").strip().lower()) or {}).get("requires_package", "")
+    if not owner:
+        return True
+    from app.plugins.loader import declared_packages
+    return any(package.id == owner for package in declared_packages())
+
+
 def poses_without_place() -> List[str]:
-    """Every pose that needs no marker — the "anywhere here" menu. Group by
-    group in catalog order, each group's default first (:func:`poses_in_group`)."""
+    """Every pose that needs no marker — the "anywhere here" menu, without the
+    poses of a package that is not active. Group by group in catalog order,
+    each group's default first (:func:`poses_in_group`)."""
     out: List[str] = []
     for g in placeless_groups():
-        out += [k for k in poses_in_group(g) if k not in out]
+        out += [k for k in poses_in_group(g) if k not in out and package_active(k)]
     return out
 
 

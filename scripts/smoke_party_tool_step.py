@@ -56,10 +56,10 @@ def main():
         print('PASS destination objects, same-location room, reserved rooms, heading')
         with patch('app.core.hooks.get_provider', return_value=None):
             assert invite.tool_decision_context('Demo Host') == ''
-        with patch('app.core.hooks.get_provider', return_value=lambda: ['embracing']):
+        with patch('app.core.hooks.get_provider', return_value=lambda name: ['embracing']):
             context = invite.tool_decision_context('Demo Host')
             assert 'after_arrival' in context and '"type":"pair"' in context and 'embracing' in context
-        with patch('app.core.hooks.get_provider', return_value=lambda: ['key'] * 9):
+        with patch('app.core.hooks.get_provider', return_value=lambda name: ['key'] * 9):
             assert invite.tool_decision_context('Demo Host') == ''
         print('PASS optional activity keys only for a short available provider list')
         saved = dict(hooks._providers), dict(hooks._provider_owners)

@@ -178,7 +178,7 @@ def prompt_vars(location_id: str, room_id: str,
         "game_time_label": game_time().label(),
         "participants": participants,
         "recent": recent,
-        "pair_keys": npc_actions._pair_pose_keys(),
+        "pair_keys": npc_actions._pair_pose_keys(names),
     }
 
 

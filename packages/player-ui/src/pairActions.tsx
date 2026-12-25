@@ -30,6 +30,14 @@ export interface PairOptions {
    *  (`{partner: {pose key: text}}`; only blocked pairs are listed). Read when the options are fetched — the
    *  start re-checks, and its refusal names the same clothes. */
   clothing?: Record<string, Record<string, string>>
+  /** Per present character: the poses a package rules out for it entirely — not listed at all (`posesWith`). */
+  not_offered?: Record<string, string[]>
+}
+
+/** The poses to show for one partner. */
+export function posesWith(options: PairOptions, name: string): PairPose[] {
+  const out = options.not_offered?.[name]
+  return out ? options.poses.filter((pose) => !out.includes(pose.key)) : options.poses
 }
 /** A character the avatar may propose to; `busy` = already in a pair with
  *  someone else (the chips stay visible, but disabled). */
@@ -43,9 +51,11 @@ let inflight: Promise<PairOptions> | null = null
 
 function fetchPairOptions(): Promise<PairOptions> {
   if (!inflight) {
-    inflight = apiGet<{ poses?: PairPose[]; blocked?: string; clothing?: Record<string, Record<string, string>> }>(
-      '/play/interact/options')
-      .then((d) => { last = { poses: d.poses || [], blocked: d.blocked || '', clothing: d.clothing || {} }; return last })
+    inflight = apiGet<Partial<PairOptions>>('/play/interact/options')
+      .then((d) => {
+        last = { poses: d.poses || [], blocked: d.blocked || '', clothing: d.clothing || {}, not_offered: d.not_offered || {} }
+        return last
+      })
       .finally(() => { inflight = null })
   }
   return inflight
@@ -69,7 +79,7 @@ const OPTIONS_SPEC = { intervalMs: 15000, pushedIntervalMs: 60000, minSpacingMs:
  *  `PropActionsPanel` as `leading` only then, because a `leading` turns an
  *  otherwise empty panel into a visible "Actions" section. */
 export function hasPairActions(options: PairOptions, targets: PairTarget[], stoppable = false): boolean {
-  return stoppable || (options.poses.length > 0 && targets.length > 0)
+  return stoppable || targets.some((target) => posesWith(options, target.name).length > 0)
 }
 
 export interface PairPropose {
@@ -118,7 +128,7 @@ export function pairActionChips({ target, options, stoppable = false, actions, t
   return [
     ...(stoppable ? [<button key="pair:stop" type="button" onClick={actions.stop}
       className="player-chip">{t('Stop')}</button>] : []),
-    ...options.poses.map((pose) => {
+    ...posesWith(options, target.name).map((pose) => {
       const hint = common || options.clothing?.[target.name]?.[pose.key] || undefined
       const off = actions.pending || !!hint
       return <HoverHint key={`pair:${target.name}:${pose.key}`} text={hint}>

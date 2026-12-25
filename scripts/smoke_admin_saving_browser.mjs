@@ -80,6 +80,8 @@
  *             The name refused by the server (answered here): the message lies over the open dialog, its x can be clicked. With the
  *             help panel open the dialog lies over the panel. Generate with LLM (Quests, answered here) while the request runs:
  *             Cancel rests, Escape asks nothing; answered, the dialog closes, and opened again it is empty and nothing asks
+ *   poseowner the pose Posing given to the package "party" -> 0 writes, the choice says that it is not active here; another pose
+ *             asks; Save -> 1 write (the entry with requires_package), stored; "none" and Save takes the field away again
  *   preset    choosing -> 0 writes; "Apply preset now" -> 1 write
  *   face      skin colour correction 40 %, then the source "Front view" -> 0 writes and the slider still says 40 (the source was
  *             stored at once before, and its reload put the slider back); another part of the tab asks; Save -> 1 write
@@ -182,6 +184,8 @@ work, leisure = (add_character_outfit("Nora", {"name": name, "pieces": []}) for 
 mug = inventory.add_item("Mug")["id"]
 inventory.add_item_to_room(place, "taproom", mug)
 lora_library.add_manual_entry("old-name")
+from app.core import pose_catalog
+pose_catalog.replace_world_entries("pose", {"posing": {"prompt": "posing", "animation": "idle", "group": "stand"}})
 from app.models.relationship import set_address
 set_address("Nora", "Kai", "Sir")
 pool = str(water_path(props.model_path(prop, variant=1)))
@@ -1525,6 +1529,28 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await start.click()
     await settle()
     assert.deepEqual([await brief.inputValue(), await question.count(), await cancel.isDisabled()], ['', 0, false])
+  })
+
+  await run('poseowner', async () => {
+    await open('Poses')
+    const stored = async () => (await json('/poses')).entries.find(e => e.key === 'posing').requires_package
+    const owner = page.locator('select', { has: page.locator('option[value="party"]') })
+    await page.getByText('posing', { exact: true }).first().click()
+    await owner.selectOption('party')
+    await settle()
+    await owner.scrollIntoViewIfNeeded()
+    await shot('poseowner')
+    assert.deepEqual([writes, await owner.locator('option:checked').innerText()], [[], await owner.locator('option[value="party"]').innerText()])
+    assert.match(await owner.locator('option:checked').innerText(), /\(not active\)$/)
+    await page.getByText('standing', { exact: true }).first().click()
+    await page.getByRole('button', { name: 'Cancel' }).last().click()
+    await saveButton().first().click()
+    await settle()
+    assert.deepEqual([writes.length, writes[0][0], writes[0][1].requires_package, await stored()], [1, '/poses/posing', 'party', 'party'])
+    await owner.selectOption('')
+    await saveButton().first().click()
+    await settle()
+    assert.deepEqual([writes.length, await stored()], [2, ''])
   })
 
   await run('preset', async () => {

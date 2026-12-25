@@ -977,7 +977,8 @@ Zustimmung ist immer ein Tool-Call, nie ein Keyword-Match auf Prosa.
 
 | Funktion | Semantik |
 |---|---|
-| `partner_poses() -> List[Tuple[str, str]]` | Free pair capabilities (pose key + animation kind) |
+| `partner_poses() -> List[Tuple[str, str]]` | Free pair capabilities (pose key + animation kind), without the poses of a package that is not active |
+| `offered_partner_poses(character_name) -> List[Tuple[str, str]]` | The same without the poses a package rules out for this character entirely (`participation.offered`) — what a menu or prompt of that character may name; `""` = all |
 | `get_interaction(character_name, profile=None)` | Läuft gerade eine? |
 | `together_in(actor, partner) -> Optional[dict]` / `switch_consent_carries(actor, partner, pose_key) -> bool` | The free pair the two play with each other (no furniture run, nobody else). `check_can_pair` does not count it as "busy" for another pose, `start_interaction` switches it in place (same id and anchor/facing, the held avatar stays put, no end/start hooks, narration "switch to"); the same pose again is refused. `switch_consent_carries`: may the switch skip the question (see `prop_action.consent_carries`) |
 | `create_invite(inviter, invitee, pose_key, *, request_id=None) -> Optional[str]` | Ask through the ordinary consent flow. A supplied id atomically creates/reuses only the exact inviter/invitee/pose row, emits the offer once, and never replaces another pending question. A mismatching existing id is rejected. Ordinary same-pose repeats reuse the fresh question; replacements mark old questions cancelled instead of deleting their identity |
@@ -1048,13 +1049,15 @@ path returns the code as the run's reason (a new code needs a player text in
 
 The code `no_capability` (`participation.NOT_OFFERED`) means a participant cannot
 do this at all: the furniture menu leaves such an action out (for the actor
-alone, or drops that partner), the pair verb's menu leaves out such a pose.
+alone, or drops that partner); the pair verb's menu and tool text, the place offer of the prompts and the NPC menus
+leave out such a pose, and `/play/interact/options` lists it under `not_offered` (`{partner: [pose key]}`).
 Every other refusal stays listed, blocked, with its reason.
 
 | Function | Semantics |
 |---|---|
 | `app.core.participation.check(kind, key, members, location_id, room_id, *, offer=False) -> dict` | `{}` or the first refusal `{reason, message}` (a refusal without message carries its code as message) |
 | `app.core.participation.offered(kind, key, members, location_id="", room_id="") -> bool` | Whether a menu lists the entry at all: False only for a `NOT_OFFERED` refusal (asked with `offer=True`) |
+| `app.core.participation.pose_offered(key, name) -> bool` | Whether a menu names a catalog pose to this character: its package is active (below) and, for more than one person, `offered` |
 | `app.core.participation.onlookers(members, location_id, room_id) -> list[str]` | The PEOPLE besides `members` who are there: the room inside a location, everyone within earshot of a member in the open (`perception.addressable_for`); not humanoid = nobody. Sorted |
 
 ## Laufende Szene: Takt, Abschluss-Clip, Füllstände — `app.core.pose_scene` ✅
@@ -1129,6 +1132,17 @@ Provider `pose.lead_role_default` (Kwargs `pose_key`, `roles` (die Clip-Rollen d
 Geschlechter-Zuordnung ihres `animation`-Clips, `{}` ohne); Antwort: eine dieser Rollen): eine Boot-Migration
 (`app/core/pose_lead_role_migration.py`) fragt ihn EINMAL je Mehrpersonen-Pose ohne das Feld und schreibt eine gültige
 Antwort in den Speicher, aus dem der Eintrag kam (Welt oder shared). Ohne Provider oder Antwort bleibt das Feld leer.
+
+## The package a pose belongs to — `app.core.pose_catalog` ✅
+
+A catalog entry may name its package: `requires_package` (a package id, "" = none; Game-Admin → Poses, "Belongs to
+package"). While that package is not active in the world, no menu names the pose (pair and solo, player, NPC and
+prompts), and `check_can_pair` refuses it. A package recognises its own poses by this field in
+the pose catalog (`get_catalog`); the id of a package that is not installed is kept. Check: `scripts/smoke_pose_package.py`.
+
+| Function | Semantics |
+|---|---|
+| `package_active(pose_key) -> bool` | False only for a pose whose `requires_package` is not active; True without the field and for an unknown key |
 
 ## Pose — `app.models.character` ✅ (set_pose-Paket)
 
@@ -1413,7 +1427,7 @@ Capabilities, die der Core heute abfragt:
 | Capability | Fragt | Ohne Paket |
 |---|---|---|
 | `pair_verb_name` | `routes/play.py`, `plugins/set_pose` | `/play/interact/options` bietet nichts an, die Player-UI schlägt keine Paare vor |
-| `shared_activity_options`, `shared_activity_validate`, `shared_activity_request`, `shared_activity_status`, `shared_activity_cancel` | Structured intent continuation and exact pair ownership | No pair continuation; available options are empty. The action is only `{type:"pair", pose_key:"<exact available key>"}`. Request/status return `pending`, `approaching`, `running`, `declined` or `blocked` with `invite_id` and optional `interaction_id`/`reason`; status never starts anything. Initial unsubmitted requests alone may return `not_found`; missing questions without exact live pair provenance and accepted-but-not-live requests block, never replay. Exact provenance reports a running pair even before `accepted` or start hooks persist. Cancel's optional `interaction_id` restricts actual receipt/provenance ownership; it never grants ownership or ends another pair |
+| `shared_activity_options`, `shared_activity_validate`, `shared_activity_request`, `shared_activity_status`, `shared_activity_cancel` | Structured intent continuation and exact pair ownership | No pair continuation; available options are empty. The options provider takes an optional `character_name` and then leaves out what may not be offered to that character. The action is only `{type:"pair", pose_key:"<exact available key>"}`. Request/status return `pending`, `approaching`, `running`, `declined` or `blocked` with `invite_id` and optional `interaction_id`/`reason`; status never starts anything. Initial unsubmitted requests alone may return `not_found`; missing questions without exact live pair provenance and accepted-but-not-live requests block, never replay. Exact provenance reports a running pair even before `accepted` or start hooks persist. Cancel's optional `interaction_id` restricts actual receipt/provenance ownership; it never grants ownership or ends another pair |
 | `tool_decision.open_questions` | `streaming.tool_state_note` / `open_questions_note`: the rp_first tool decision (both paths) and, for a `single` character, the chat turn's scene state. Called with `(agent_name, tool_names)`, returns `list[str]`: one line per question someone put to the character that an offered verb answers, with the exact yes and no call (multiple providers: party and pair invitations; each failure is isolated) | No open-question block; the invitee only hears the question in prose |
 | `pair_reaction` | `app.core.pair_reaction.ask`: a pair action requested with consent "react" that an NPC partner did not start — a furniture pair run (`kind` `"prop_action"`, `reference` = its execution id) or a free pair pose (`kind` `"interaction"`, `reference` = its invite id). Called with the keywords kind, reference, actor and partner, it must return at once; `app.core.pair_reaction.pending(kind, reference, actor, partner, lang)` names the waiting action (`{"action", "piece"}`, piece `""` for a free pose; None = no longer waits) and the answer goes to `app.core.pair_reaction.answer` (below). The pair waits for it before it binds up to `pair_reaction.REACTION_WAIT_S` (60 system seconds) and then goes on as accepted (`interact`: the `pair_reaction` LLM task) | Such pairs never wait: reaction `none`, the action goes straight in |
 | `prop_action.consent_carries` | `prop_action_engine.request_with_creation`: an "ask" for another furniture action on the piece the actor and every invitee already use together in ONE active run that the request ends — every invitee requested that run or said "yes" to it (the partner of a "react" run did not), nobody new joins (one of them may stay out) — switches in place at once without a question (`consents` all "yes", `consent_carried`). Contributors (`register_provider(..., owner="<package id>", multiple=True)`) are called with two positional arguments, copies of the old and the new action definition, and veto with anything but `True`; a raising contributor counts as a veto. Admission (`participation.check`, requirements) still runs on the switch. Free pair poses switch the same way (`interaction_engine.switch_consent_carries`, called with `{"ability": "pose", "pose_key": …}` for the old and the new pose): another pose for the two who play one free pair together keeps the interaction (id, consent record) and starts the new clip in place; it carries when that pair began with an accepted "ask" invitation between the two, otherwise the switch is asked (or reacted to) like any pair (`intimacy`: never carries into an intimate action from a non-intimate one) | The consent always carries |

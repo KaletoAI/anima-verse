@@ -34,7 +34,7 @@ import { ApiError, apiGet, apiPost } from './api'
 import { HoverHint } from './HoverHint'
 import { useI18n } from './I18nProvider'
 import { isMember, type InteractionMembers } from './interactionMembers'
-import { usePairOptions, usePairPropose } from './pairActions'
+import { posesWith, usePairOptions, usePairPropose } from './pairActions'
 import { freePoseHint, offerKind, partnerNodes, partyInviteVerdict, pieceGroups, pieceNodes, pieceText,
   type PartyInviteState, type PieceNode } from './actionsTreeModel'
 import { propActionErrorText, propActionReason } from './propActionReasons'
@@ -249,9 +249,10 @@ export function ActionsTree({ avatar, present, busy: busyPeople, interaction, pa
         const id = `partner:${person.name}`
         const stoppable = isMember(interaction?.members, person.name) && isMember(interaction?.members, avatar)
         const invite = partyInviteVerdict(person.name, partyInvite)
+        const pairPoses = posesWith(pairOptions, person.name)
         const poseHint = freePoseHint(person.name, busyPeople, pairOptions.blocked, t)
         return <Branch key={id} id={id} open={open} toggle={toggle} label={person.name}
-          count={pairOptions.poses.length + person.entries.length + (invite ? 1 : 0)}>
+          count={pairPoses.length + person.entries.length + (invite ? 1 : 0)}>
           {stoppable && <div className="player-actions-tree-leaf">
             <button type="button" className="player-chip" onClick={() => void pairActions.stop()}>{t('Stop')}</button>
           </div>}
@@ -273,7 +274,7 @@ export function ActionsTree({ avatar, present, busy: busyPeople, interaction, pa
               </button>
             </HoverHint>
           </div>}
-          {pairOptions.poses.map(pose => {
+          {pairPoses.map(pose => {
             const hint = poseHint || pairOptions.clothing?.[person.name]?.[pose.key] || ''
             return <div key={`pose:${pose.key}`} className={`player-actions-tree-leaf${hint ? ' off' : ''}`}>
               <HoverHint text={hint || undefined}>

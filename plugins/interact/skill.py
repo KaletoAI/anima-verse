@@ -95,7 +95,7 @@ class InteractSkill(PluginSkill):
 
         The answer shape is offered only while something is open: offered on
         every turn, a small model "answered" a cup of tea with a handshake."""
-        from app.core.interaction_engine import (partner_poses, check_can_pair,
+        from app.core.interaction_engine import (check_can_pair, offered_partner_poses,
                                                  pending_invites_for)
         from app.core.prop_action_engine import state_for
         from app.models.character import list_available_characters
@@ -114,17 +114,15 @@ class InteractSkill(PluginSkill):
         if any(name != character_name and not check_can_pair(character_name, name)
                for name in list_available_characters()):
             # The second tuple member is an animation kind, not a display label.
-            # A pose a package rules out for this character entirely
-            # (``participation.offered``) is not on the menu at all.
-            from app.core.participation import offered
-            lines += [key for key in dict.fromkeys(key for key, _kind in partner_poses())
-                      if offered("pose", key, [character_name])]
+            # A pose a package rules out for this character entirely is not on
+            # the menu at all.
+            lines += dict.fromkeys(key for key, _kind in offered_partner_poses(character_name))
         return lines[:20]
 
-    def as_tool(self, **kwargs) -> ToolSpec:
+    def as_tool(self, character_name: str = "") -> ToolSpec:
         try:
-            from app.core.interaction_engine import partner_poses
-            keys = ", ".join(sorted(k for k, _ in partner_poses()))
+            from app.core.interaction_engine import offered_partner_poses
+            keys = ", ".join(sorted(k for k, _ in offered_partner_poses(character_name)))
         except Exception:
             keys = ""
         extra = (f" Known free two-person actions: {keys}." if keys else "")
@@ -180,8 +178,9 @@ class InteractSkill(PluginSkill):
                 known = dict(IE.partner_poses())
             key, _how = resolve_to_catalog(action, "pose") if resolved is None else resolved
             if key not in known:
+                names = sorted(k for k, _ in IE.offered_partner_poses(actor))
                 return ToolRefusal(f"'{action}' is not a two-person action. "
-                                   f"Known: {', '.join(sorted(known)) or 'none'}.")
+                                   f"Known: {', '.join(names) or 'none'}.")
             # The other one already asked US for this very thing: calling the
             # verb back is how a character says yes. Answering an invitation
             # with a counter-invitation would otherwise leave two open

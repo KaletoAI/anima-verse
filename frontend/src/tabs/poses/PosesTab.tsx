@@ -161,6 +161,9 @@ interface Entry {
   follow_auto?: string | RoleFollow
   /** the clip role that leads a multi-person scene; "" = role a */
   lead_role?: string
+  /** id of the package the pose belongs to: while it is not active the game
+   *  offers the pose nowhere; "" = none */
+  requires_package?: string
   /** which layer the entry lives in: the tracked catalog file, or this
    *  world's own layer in its world.db for entries that must never be
    *  committed */
@@ -364,6 +367,9 @@ export function PosesTab() {
   /** Suggested transitions (the misses) — counted for the inner tab label even while it is closed. */
   const [missCount, setMissCount] = useState<number | null>(null)
 
+  /** Every package folder, for the owner of a pose (null = not loaded). */
+  const [packages, setPackages] = useState<{ id: string; label: string; loaded: boolean }[] | null>(null)
+
   const isPose = axis === 'pose'
 
   const load = useCallback(async () => {
@@ -404,6 +410,14 @@ export function PosesTab() {
       .then((r) => { if (live) setAnimMeta({ variants: r.default_variants || 3, groups: r.animatable_groups || [],
         models: (r.backends || []).length }) })
       .catch(() => { /* the buttons then say no model is routed */ })
+    return () => { live = false }
+  }, [])
+
+  useEffect(() => {
+    let live = true
+    apiGet<{ packages: { id: string; label: string; loaded: boolean }[] }>('/admin/world-settings/packages')
+      .then((r) => { if (live) setPackages(r.packages) })
+      .catch(() => { /* the field then shows the stored package by its id alone */ })
     return () => { live = false }
   }, [])
 
@@ -780,6 +794,7 @@ export function PosesTab() {
                 : followOf(draft.follow_pose, ''),
               lead_role: people > 1 && ROLES.slice(0, people).includes(draft.lead_role as Role)
                 ? draft.lead_role : '',
+              requires_package: draft.requires_package || '',
               // Group fields only: a solo pose occupies one place and never
               // turns, and the server drops them for one participant.
               ...(people > 1
@@ -1669,6 +1684,32 @@ export function PosesTab() {
                     <option value="world">{t('this world (never committed)')}</option>
                   </select>
                 </Field>
+
+                {isPose ? (
+                  <Field
+                    label={t('Belongs to package')}
+                    tip={t('A pose of a package is offered only while that package is active in this world, and only to characters who can take part in it. Without a package the pose is always offered.')}
+                  >
+                    <select
+                      className="ga-input"
+                      value={draft.requires_package || ''}
+                      onChange={(e) => upd('requires_package', e.target.value)}
+                    >
+                      <option value="">{t('— none —')}</option>
+                      {(packages || []).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}{p.loaded ? '' : ` (${t('not active')})`}
+                        </option>
+                      ))}
+                      {/* keep a package that is not installed here */}
+                      {draft.requires_package && !packages?.some((p) => p.id === draft.requires_package) ? (
+                        <option value={draft.requires_package}>
+                          {draft.requires_package}{packages ? ` (${t('not installed')})` : ''}
+                        </option>
+                      ) : null}
+                    </select>
+                  </Field>
+                ) : null}
 
                 {isPose ? (
                   <Field

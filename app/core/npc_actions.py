@@ -129,9 +129,10 @@ def strip_subject(text: str, npc_name: str) -> str:
 
 def _solo_pose_keys() -> List[str]:
     """The catalog's solo pose keys, in catalog order — the menu the director
-    picks from. Pair poses are left out: a lone NPC has nobody to bind."""
-    from app.core.pose_catalog import activity_catalog
-    return [k for k, e in activity_catalog().items() if e.get("participants", 1) == 1]
+    picks from. Pair poses are left out: a lone NPC has nobody to bind; so are
+    the poses of a package that is not active."""
+    from app.core.pose_catalog import activity_catalog, package_active
+    return [k for k, e in activity_catalog().items() if e.get("participants", 1) == 1 and package_active(k)]
 
 
 def _pose_from_answer(answer: Dict[str, Any], pose_keys: List[str]) -> str:
@@ -362,11 +363,16 @@ def talk_allowed(name: str, profile: Dict[str, Any]) -> bool:
     return avatar_at_place(name)
 
 
-def _pair_pose_keys() -> List[str]:
-    """Catalog keys that have a complete pair clip — the menu for ``pair``."""
+def _pair_pose_keys(names: List[str]) -> List[str]:
+    """Catalog keys that have a complete pair clip — the menu for ``pair``.
+    One name: what may be offered to it. Several (a scene): what may be
+    offered to at least two of them."""
     try:
-        from app.core.interaction_engine import partner_poses
-        return [key for key, _kind in partner_poses()]
+        from app.core.interaction_engine import offered_partner_poses
+        offered = [[key for key, _kind in offered_partner_poses(name)] for name in names]
+        need = min(2, len(names))
+        return [key for key in dict.fromkeys(k for keys in offered for k in keys)
+                if sum(key in keys for keys in offered) >= need]
     except Exception as e:  # noqa: BLE001
         logger.debug("pair pose keys unavailable: %s", e)
         return []
@@ -614,7 +620,7 @@ def prompt_vars(name: str) -> Dict[str, Any]:
         "dialogue_style": str(profile.get("dialogue_style") or "").strip(),
         "talk_allowed": talk,
         "present": present,
-        "pair_keys": _pair_pose_keys() if talk else [],
+        "pair_keys": _pair_pose_keys([name]) if talk else [],
         "recent": _recent_conversation(name) if talk else [],
     }
     home = profile.get("npc_home")

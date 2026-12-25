@@ -201,7 +201,7 @@ class PartySkill(PluginSkill):
         from app.core.hooks import get_provider
         import json
         provider = get_provider("shared_activity_options")
-        keys = provider() if provider else []
+        keys = provider(character_name) if provider else []
         if not keys or len(keys) > 8 or len(json.dumps(keys)) > 240:
             return ""
         return ('If the proposal names an activity there, optionally add '

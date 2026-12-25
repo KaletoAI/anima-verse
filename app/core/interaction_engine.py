@@ -424,16 +424,28 @@ def pair_kind_for_pose(pose_key: str,
 
 
 def partner_poses() -> List[Tuple[str, str]]:
-    """Free ``(pose_key, pair_kind)`` capabilities; props own bound actions."""
+    """Free ``(pose_key, pair_kind)`` capabilities; props own bound actions.
+    A pose of a package that is not active is none (``pose_catalog.package_active``)."""
     from app.core.animation_clips import pair_kinds
-    from app.core.pose_catalog import get_catalog, group_of, needs_place
+    from app.core.pose_catalog import get_catalog, group_of, needs_place, package_active
     complete = set(pair_kinds())
     out = []
     for key in get_catalog("pose"):
         kind = pair_kind_for_pose(key, complete)
-        if kind and not needs_place(group_of(key)):
+        if kind and not needs_place(group_of(key)) and package_active(key):
             out.append((key, kind))
     return out
+
+
+def offered_partner_poses(character_name: str) -> List[Tuple[str, str]]:
+    """:func:`partner_poses` without the poses a package rules out for this
+    character entirely (``participation.offered``) — what a menu or a prompt
+    of ``character_name`` may name. Without a name: all of them."""
+    poses = partner_poses()
+    if not character_name:
+        return poses
+    from app.core.participation import offered
+    return [(key, kind) for key, kind in poses if offered("pose", key, [character_name])]
 
 
 # ------------------------------------------------------------------ pairing
@@ -572,10 +584,15 @@ def check_can_pair(actor: str, partner: str, pose_key: str = "", *, planned_orde
 
 def _pose_participation(actor: str, partner: str, pose_key: str,
                         location_id: str, room_id: str) -> str:
-    """The package verdict on one free pair pose ("" = allowed, or no pose)."""
+    """The package verdict on one free pair pose ("" = allowed, or no pose).
+    A pose whose own package is not active is refused: an invitation may be
+    older than the restart that took the package out."""
     if not pose_key:
         return ""
     from app.core import participation
+    from app.core.pose_catalog import package_active
+    if not package_active(pose_key):
+        return f"'{pose_key.strip().lower()}' is not available in this world"
     refused = participation.check("pose", pose_key.strip().lower(), [actor, partner],
                                   location_id, room_id)
     return refused.get("message", "")

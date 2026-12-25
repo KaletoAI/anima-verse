@@ -404,7 +404,7 @@ def _record_start(a, b, pose, **_kwargs):
 
 
 interaction_engine.start_interaction = _record_start
-PAIR_KEY = npc_actions._pair_pose_keys()[0] if npc_actions._pair_pose_keys() else ""
+PAIR_KEY = (npc_actions._pair_pose_keys([""]) or [""])[0]
 check("the catalog offers at least one pair key", bool(PAIR_KEY), True)
 isolate(A)
 LLM = FakeLLM('{"room": "taproom", "activity": "Sie tritt vor.",'
