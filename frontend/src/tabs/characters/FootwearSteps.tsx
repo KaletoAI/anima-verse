@@ -21,7 +21,7 @@
  *      slimming needed per side, lift, the collar above the ankle, on a boot
  *      the split (height per side, band, the four nodes) and the shaft chips,
  *      the fit gate chips; Re-fit (local, no hub job) and the width cap slider
- *      1.00–1.10, which saves on release and runs nothing (Task UI2, rule R3: the fit is then due).
+ *      1.00–1.10, part of the shoe's one draft (footwearDraft.ts): its Save makes the fit due, nothing runs.
  *
  * Boots: docs/superpowers/specs/2026-11-11-footwear-boots-mens-design.md § 15.
  *
@@ -44,7 +44,7 @@
  * reasons kept beside it, and "Undo accept" brings the refusal back (…/unaccept). A refusal recorded by an older
  * analysis version is measured again first (``remeasured``): passed, nothing is accepted and the chain goes on.
  */
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -56,6 +56,7 @@ import { GateChips, RunBadge, RunButton } from './GarmentSteps'
 import { AttemptThumbs, GateIcon, StepLabel } from './GarmentStepGrid'
 import { ERROR_STYLE, FOOTWEAR_STEP_LABELS, WARN_STYLE, num, upscaleText } from './garmentStyle'
 import type { ChipSpec, GarmentLimits, GarmentRunBody } from './garmentStyle'
+import { CAP_MAX, CAP_MIN } from './footwearDraft'
 import { MeshJobFetch } from './MeshJobFetch'
 import { MeshRegenerateDialog } from './MeshRegenerateDialog'
 import { Model3DViewer } from './Model3DViewer'
@@ -160,8 +161,6 @@ const FIT_STATUS_TEXT: Record<FootwearFitRow['status'], string> = {
 }
 
 /** The width cap slider's range (`footwear_fit.WIDTH_CAP_MIN` .. `WIDTH_CAP`). */
-const CAP_MIN = 1.0
-const CAP_MAX = 1.1
 
 const INSOLE_CHIPS: ChipSpec[] = [
   { key: 'insole_cover', label: 'Insole cover', scale: 100, unit: '%', digits: 1 },
@@ -272,7 +271,7 @@ function StepAcceptAnyway({ character, itemId, step, label, s, busy, onRun, onCh
   )
 }
 
-export function FootwearSteps({ info, limits, busy, feedback, onRun, onWidthCap, meshFetchUrl = null,
+export function FootwearSteps({ info, limits, busy, feedback, onRun, widthCap, onWidthCap, meshFetchUrl = null,
   meshBackendsUrl = null, onMeshFetched, character = '', itemId = '', onChanged }: {
   /** The wearer and item (the "Accept anyway" routes); '' hides those buttons. */
   character?: string
@@ -284,8 +283,9 @@ export function FootwearSteps({ info, limits, busy, feedback, onRun, onWidthCap,
   busy: boolean
   feedback?: RunFeedback
   onRun: (body: GarmentRunBody, slot?: string) => void
-  /** Save the width cap (null = back to the default) — saved only, nothing runs; the caller posts. */
-  onWidthCap: (cap: number | null) => void
+  /** The width cap being edited; the caller holds the draft and its Save. */
+  widthCap: number
+  onWidthCap: (cap: number) => void
   /** "Fetch finished job…" on the mesh row (MeshJobFetch): its POST url, null hides it. */
   meshFetchUrl?: string | null
   /** A187: the mesh Regenerate dialog's backend choices (`GET …/mesh-backends`). */
@@ -295,10 +295,7 @@ export function FootwearSteps({ info, limits, busy, feedback, onRun, onWidthCap,
 }) {
   useClockSettings()
   const { t } = useI18n()
-  // The slider's draft while it is dragged; saved on release (one fit, not one per step).
-  const [capDraft, setCapDraft] = useState(info.width_cap)
   const [pickMesh, setPickMesh] = useState(false)
-  useEffect(() => { setCapDraft(info.width_cap) }, [info.width_cap])
   const { steps } = info
   const order = FOOTWEAR_STEPS as readonly string[]
   const label = (step: string) => t(FOOTWEAR_STEP_LABELS[step] || step)
@@ -733,24 +730,21 @@ export function FootwearSteps({ info, limits, busy, feedback, onRun, onWidthCap,
       </div>
     )
   }
-  const capChanged = Math.abs(capDraft - info.width_cap) > 1e-6
-  const commitCap = () => { if (capChanged) onWidthCap(Math.round(capDraft * 100) / 100) }
   const fitRow = (
     <div className="ga-step-grid-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6, ...ring('fit') }}>
       {(info.fits?.length ? info.fits : []).map(fitBody)}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}
-        title={t("How much wider than the shoe the foot may make it (1.00–1.10). Saved on release — nothing runs; the fit is then due: Re-fit or Run all applies it (local, no hub job).")}>
+        title={t("How much wider than the shoe the foot may make it (1.00–1.10). Saving it runs nothing; the fit is then due: Re-fit or Run all applies it (local, no hub job).")}>
         <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           {t('Width cap')}
-          <input type="range" min={CAP_MIN} max={CAP_MAX} step={0.01} value={capDraft}
+          <input type="range" min={CAP_MIN} max={CAP_MAX} step={0.01} value={widthCap}
             disabled={busy} style={{ width: 140 }}
-            onChange={(e) => setCapDraft(Number(e.target.value))}
-            onPointerUp={commitCap} onKeyUp={commitCap} onBlur={commitCap} />
-          <span>×{capDraft.toFixed(2)}</span>
+            onChange={(e) => onWidthCap(Number(e.target.value))} />
+          <span>×{widthCap.toFixed(2)}</span>
         </label>
-        {info.width_cap < CAP_MAX - 1e-6 ? (
+        {widthCap < CAP_MAX - 1e-6 ? (
           <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
-            onClick={() => onWidthCap(null)}>{t('Default')}</button>
+            onClick={() => onWidthCap(CAP_MAX)}>{t('Default')}</button>
         ) : (
           <span className="ga-hint">
             {t("Default: a shoe without a shaft is widened to the foot up to ×1.65. Only a closed toe box is also raised, and only as a second try when the first fit is refused: up to ×1.5 high, after the hidden forefoot is slimmed. A lower cap keeps the item's look.")}

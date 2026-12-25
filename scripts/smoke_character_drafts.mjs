@@ -29,6 +29,9 @@
  *   Automatic colour previews the profile's #5c3b26. The automatic tilt is known (the fit solved it), the one of a fit made
  *   with a manual tilt is not.
  *   What is said: body worn "Build makes it"; no step due "nothing is due"; hairdeck and fit due "Now due: …".
+ * SHOE (footwearDraft.ts). Stored: cap 1.10 (the default), width and length auto, not moved.
+ *   Cap 1.05, length 4 and forward 3 mm -> ONE body {width_cap: 1.05, allowance: {length: 4}, manual: {… 3 …}}; the width
+ *   nobody touched is not sent. The re-fit follows for length or position, not for the cap alone. No item yet -> defaults.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -67,6 +70,7 @@ try {
     'export * from ' + from('tabs/characters/faceDraft.ts'),
     'export * from ' + from('tabs/characters/extensionDraft.ts'),
     'export * from ' + from('tabs/characters/hairstyleDraft.ts'),
+    'export * from ' + from('tabs/characters/footwearDraft.ts'),
   ].join('\n'));
   const outfile = join(dir, 'drafts.mjs');
   await esbuild.build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'neutral', logLevel: 'silent',
@@ -131,6 +135,15 @@ try {
   eq('hair: said', [say(null, 'body', true), say({ steps: [], hub_jobs: 0 }, 'hairdeck', true),
     say({ steps: ['hairdeck', 'fit'], hub_jobs: 1 }, 'hairdeck', true).startsWith('Saved — nothing ran. Now due: ')],
     ['Saved — nothing ran; the Figure tab’s Build makes it.', 'Saved — nothing ran, nothing is due.', true]);
+
+  // ── shoe ──────────────────────────────────────────────────────────────────
+  const none = { offset_mm: [0, 0, 0], rotate_deg: [0, 0, 0], scale_pct: 0 };
+  const shoe = m.footwearDraftOf({ width_cap: 1.1, allowance: { settings: { width: 'auto', length: 'auto' }, manual: none } });
+  eq('shoe: draft', [shoe, m.footwearDraftOf(null)], Array(2).fill({ widthCap: 1.1, width: 'auto', length: 'auto', manual: none }));
+  const manual = { ...none, offset_mm: [3, 0, 0] };
+  const edited = m.changedFields(m.setFields(m.openRecord('s', shoe, shoe), { widthCap: 1.05, length: 4, manual }));
+  eq('shoe: one body', m.footwearBody(edited), { width_cap: 1.05, allowance: { length: 4 }, manual });
+  eq('shoe: re-fits', [{ widthCap: 1.05 }, { length: 4 }, { manual }].map((c) => m.refitsAfterSave(c)), [false, true, true]);
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

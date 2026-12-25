@@ -5110,7 +5110,6 @@
     "Base body: none yet — the Build makes it, or Run all in the Base body tab": "Grundkörper: noch keiner — der Build erstellt ihn, oder „Alles ausführen“ im Tab Grundkörper",
     "Base body: outdated — the Build refreshes it, or Run all in the Base body tab": "Grundkörper: veraltet — der Build frischt ihn auf, oder „Alles ausführen“ im Tab Grundkörper",
     "Base body: up to date — its views, model, face and rig are in the Base body tab": "Grundkörper: aktuell — Ansichten, Modell, Gesicht und Rig sind im Tab Grundkörper",
-    "How much wider than the shoe the foot may make it (1.00–1.10). Saved on release — nothing runs; the fit is then due: Re-fit or Run all applies it (local, no hub job).": "Wie viel breiter als der Schuh der Fuß ihn machen darf (1,00–1,10). Wird beim Loslassen gespeichert — es startet nichts; die Anpassung ist dann fällig: „Neu anpassen“ oder „Alles ausführen“ wendet sie an (lokal, kein Hub-Job).",
     "Saving runs nothing. The next face retexture uses these values: the face step of a new base model (with \"Improve face before rigging\"), Run all — which redoes the face when the saved values differ from the applied ones — or \"Face retexture…\" now.": "Speichern startet nichts. Die nächste Gesichtstextur-Korrektur nutzt diese Werte: der Gesichtsschritt eines neuen Grundmodells (mit „Gesicht vor dem Riggen verbessern“), „Alles ausführen“ — das das Gesicht neu macht, wenn die gespeicherten Werte von den angewandten abweichen — oder jetzt „Gesichtstextur korrigieren…“.",
     "2 image jobs — the outfit's base image renders first": "2 Bild-Jobs — zuerst wird das Basisbild des Outfits gerendert",
     "1 image job — the expressions edited from it render again when used": "1 Bild-Job — die daraus bearbeiteten Ausdrücke werden bei Gebrauch neu gerendert",
@@ -7744,14 +7743,11 @@
     "Moves the shoe up (+) or down (−) on the foot; the figure then stands on the shoe again, so the foot sits deeper (+) or higher (−) in it.": "Schiebt den Schuh am Fuß nach oben (+) oder unten (−); die Figur steht danach wieder auf dem Schuh, der Fuß sitzt also tiefer (+) oder höher (−) darin.",
     "No fit yet: the shoe itself was refused at its “{step}” step. Accept that step anyway or regenerate it in the steps beside; what you save here applies to the first fit.": "Noch keine Anpassung: Der Schuh selbst wurde im Schritt „{step}“ abgelehnt. Nimm den Schritt daneben trotzdem an oder erzeuge ihn neu; was du hier speicherst, gilt für die erste Anpassung.",
     "Outward": "Nach außen",
-    "Position and size": "Lage und Größe",
     "Position and turn, about the heel end of the sole": "Lage und Drehung, um das Fersenende der Sohle",
     "Re-fit started — local, 0 hub jobs": "Neu anpassen gestartet — lokal, 0 Hub-Jobs",
     "Reference": "Bezug",
     "Refused by its gates": "Von den Prüfungen abgelehnt",
     "Reset position and size": "Lage und Größe zurücksetzen",
-    "Saves the settings for this piece and fits it again on the CPU (0 hub jobs)": "Speichert die Einstellungen für dieses Stück und passt es auf der CPU neu an (0 Hub-Jobs)",
-    "Saves the settings for this piece and runs nothing; the fit becomes due (0 hub jobs)": "Speichert die Einstellungen für dieses Stück und startet nichts; die Anpassung wird fällig (0 Hub-Jobs)",
     "The refusal is back; the later steps and the fits made from them go": "Die Ablehnung gilt wieder; die späteren Schritte und die daraus gemachten Anpassungen entfallen",
     "The refused empty shoe becomes the input of the cut-out and the mesh. Nothing is spent now; the mesh is then due (1 mesh job).": "Der abgelehnte leere Schuh wird Eingabe für Freistellung und Mesh. Jetzt wird nichts verbraucht; danach ist das Mesh fällig (1 Mesh-Job).",
     "The refused insole analysis is used as it is: the shoe is fitted on the CPU, 0 hub jobs, and the fit's own gates judge the result.": "Die abgelehnte Innensohlen-Analyse wird so verwendet: Der Schuh wird auf der CPU angepasst, 0 Hub-Jobs, und die Prüfungen der Anpassung beurteilen das Ergebnis.",
@@ -9220,6 +9216,8 @@
     "All four values back to automatic": "Alle vier Werte wieder automatisch",
     "Back to automatic": "Zurück auf automatisch",
     "Swing on: every strand swings with motion. Nothing is due after the save.": "Schwingen an: Jede Strähne schwingt mit der Bewegung. Nach dem Speichern ist nichts fällig.",
-    "Swing on: the hair swings with motion but may touch the shoulders more. After the save, Re-fit binds the hair to its spring chains (no hub job).": "Schwingen an: Das Haar schwingt mit der Bewegung, kann aber die Schultern öfter berühren. Nach dem Speichern bindet Neu anpassen das Haar an seine Federketten (kein Hub-Job)."
+    "Swing on: the hair swings with motion but may touch the shoulders more. After the save, Re-fit binds the hair to its spring chains (no hub job).": "Schwingen an: Das Haar schwingt mit der Bewegung, kann aber die Schultern öfter berühren. Nach dem Speichern bindet Neu anpassen das Haar an seine Federketten (kein Hub-Job).",
+    "How much wider than the shoe the foot may make it (1.00–1.10). Saving it runs nothing; the fit is then due: Re-fit or Run all applies it (local, no hub job).": "Wie viel breiter der Fuß den Schuh machen darf (1,00–1,10). Speichern startet nichts; die Anpassung ist danach fällig: „Neu anpassen“ oder „Alles ausführen“ wendet sie an (lokal, kein Hub-Auftrag).",
+    "Width cap, allowance and position of this shoe": "Breitengrenze, Zugabe und Lage dieses Schuhs"
   }
 }

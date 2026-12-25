@@ -8,7 +8,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Request, HTTPException, UploadFile, File, Query
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
-from typing import Dict, Any, List, Literal, Optional
+from typing import Dict, Any, List, Literal, Optional, Tuple
 from app.core.auth_dependency import get_current_user_from_ctx, require_admin
 from app.core.variant_gate import AgeRefused, active_character
 from app.core.explicit_backend import require_explicit_backend
@@ -3757,6 +3757,46 @@ def set_character_footwear_width_cap(character_name: str, item_id: str, body: Fo
             "fsig": gs.garment_fsig(character_name, item_id, profile=profile)}
 
 
+class FootwearSettingsRequest(BaseModel):
+    # One Save of the shoe's fit settings: only the fields sent are changed. Plain Any, validated by
+    # garment_footwear.save_settings (400 with its message, not a schema 422); null = the default.
+    width_cap: Any = None
+    allowance: Any = None
+    manual: Any = None
+
+
+def _footwear_fit_now(character_name: str, item_id: str) -> Tuple[Dict[str, Any], str, bool]:
+    """``(profile, fsig, due)`` after a saved fit setting: due while the fit of the new fingerprint is not made."""
+    from app.core import base_body, garment_footwear, garment_store as gs
+    from app.models.character import get_character_profile
+    profile = get_character_profile(character_name) or {}
+    fsig = gs.garment_fsig(character_name, item_id, profile=profile)
+    base = base_body.current_base(character_name, profile=profile)
+    state = garment_footwear.fit_state(character_name, item_id, fsig, base[1]) if base else "missing"
+    return profile, fsig, state != "accepted"
+
+
+@router.post("/{character_name}/garments/{item_id}/footwear/settings")
+def set_character_footwear_settings(character_name: str, item_id: str, body: FootwearSettingsRequest,
+                                    _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    """One Save of a shoe's fit settings (``garment_footwear.save_settings``): ``width_cap``, ``allowance`` {width, length}
+    and ``manual`` {offset_mm, rotate_deg, scale_pct}, the sent ones together or, when one is invalid (400), none. Runs
+    nothing. ``{item_id, width_cap, allowance, manual, fsig, due}``."""
+    from app.core import garment_footwear
+    _require_character(character_name)
+    try:
+        saved = garment_footwear.save_settings(character_name, item_id,
+                                               {key: getattr(body, key) for key in body.model_fields_set})
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not saved:
+        raise HTTPException(status_code=500, detail="Saving the character profile failed")
+    profile, fsig, due = _footwear_fit_now(character_name, item_id)
+    return {"item_id": item_id, "width_cap": garment_footwear.width_cap(profile, item_id),
+            "allowance": garment_footwear.allowance(profile, item_id),
+            "manual": garment_footwear.manual(profile, item_id), "fsig": fsig, "due": due}
+
+
 class FootwearAllowanceRequest(BaseModel):
     # "auto" or a percent of footwear_fit.ALLOWANCE_STEPS per key; plain Any so garment_footwear.validate_allowance
     # answers (400 with its message, not a schema 422). A key left out keeps its value.
@@ -3772,8 +3812,7 @@ def set_character_footwear_allowance(character_name: str, item_id: str, body: Fo
     fingerprint, the fit becomes due and the next run (Re-fit / Run all / the Figure tab's Build) refits on the CPU,
     0 hub jobs. 400 for a bad value or an item that is no footwear piece of this character.
     ``{item_id, allowance, fsig, due}`` — ``due`` True when the fit of the new fingerprint is not made yet."""
-    from app.core import base_body, garment_footwear, garment_store as gs
-    from app.models.character import get_character_profile
+    from app.core import garment_footwear
     _require_character(character_name)
     changes = {k: v for k, v in (("width", body.width), ("length", body.length)) if v is not None}
     try:
@@ -3782,12 +3821,8 @@ def set_character_footwear_allowance(character_name: str, item_id: str, body: Fo
         raise HTTPException(status_code=400, detail=str(e))
     if not saved:
         raise HTTPException(status_code=500, detail="Saving the character profile failed")
-    profile = get_character_profile(character_name) or {}
-    fsig = gs.garment_fsig(character_name, item_id, profile=profile)
-    base = base_body.current_base(character_name, profile=profile)
-    state = garment_footwear.fit_state(character_name, item_id, fsig, base[1]) if base else "missing"
-    return {"item_id": item_id, "allowance": garment_footwear.allowance(profile, item_id), "fsig": fsig,
-            "due": state != "accepted"}
+    profile, fsig, due = _footwear_fit_now(character_name, item_id)
+    return {"item_id": item_id, "allowance": garment_footwear.allowance(profile, item_id), "fsig": fsig, "due": due}
 
 
 class FootwearManualRequest(BaseModel):
@@ -3807,8 +3842,7 @@ def set_character_footwear_manual(character_name: str, item_id: str, body: Footw
     Runs nothing and spends nothing: the adjustment enters the fit fingerprint, the fit becomes due and Re-fit / the
     Build refits on the CPU, 0 hub jobs; the gates then judge the adjusted shoe. 400 for a bad value or an item that
     is no footwear piece of this character. ``{item_id, manual, fsig, due}``."""
-    from app.core import base_body, garment_footwear, garment_store as gs
-    from app.models.character import get_character_profile
+    from app.core import garment_footwear
     _require_character(character_name)
     value = None if body.reset else {k: v for k, v in (("offset_mm", body.offset_mm), ("rotate_deg", body.rotate_deg),
                                                          ("scale_pct", body.scale_pct)) if v is not None}
@@ -3818,12 +3852,8 @@ def set_character_footwear_manual(character_name: str, item_id: str, body: Footw
         raise HTTPException(status_code=400, detail=str(e))
     if not saved:
         raise HTTPException(status_code=500, detail="Saving the character profile failed")
-    profile = get_character_profile(character_name) or {}
-    fsig = gs.garment_fsig(character_name, item_id, profile=profile)
-    base = base_body.current_base(character_name, profile=profile)
-    state = garment_footwear.fit_state(character_name, item_id, fsig, base[1]) if base else "missing"
-    return {"item_id": item_id, "manual": garment_footwear.manual(profile, item_id), "fsig": fsig,
-            "due": state != "accepted"}
+    profile, fsig, due = _footwear_fit_now(character_name, item_id)
+    return {"item_id": item_id, "manual": garment_footwear.manual(profile, item_id), "fsig": fsig, "due": due}
 
 
 def _footwear_step_call(fn, character_name: str, item_id: str, step: str) -> Dict[str, Any]:

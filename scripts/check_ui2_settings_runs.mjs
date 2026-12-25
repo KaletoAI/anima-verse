@@ -24,8 +24,8 @@
  *     TIP_DUE_NOTE — since Ruling A53 as the panel's yellow light over a green record, else in the state line.
  * [3] Gap 2 — ExpressionsTab posts …/expressions/{file}/regenerate, its button is disabled by `!e.regenerate?.ok`
  *     and the caption under it comes from regenerateCaption (the job count or the server's reason).
- * [4] Sweep — the footwear width cap is saved only: WardrobeGarment's onWidthCap posts …/footwear/width-cap and
- *     starts no run (no `start(` inside it).
+ * [4] Sweep — the footwear width cap is saved only: the shoe's one Save (WardrobeGarment, footwearDraft.ts) posts
+ *     …/footwear/settings and goes on with the Re-fit only through refitsAfterSave, which is false for the cap alone.
  */
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -121,8 +121,9 @@ check('[3] caption', /\{regenerateCaption\(e\.regenerate, !!e\.is_base, t\)\}/.t
 
 // [4]
 const garment = src('frontend/src/tabs/characters/WardrobeGarment.tsx');
-const capFn = (garment.split('const onWidthCap = async')[1] || '').split('\n  }\n')[0];
-check('[4] width cap saved only', [/footwear\/width-cap`/.test(capFn), /\bstart\(/.test(capFn)], [true, false]);
+const shoeSave = (garment.split('const shoe = useRecordDraft(')[1] || '').split('\n  })\n')[0];
+check('[4] width cap saved only', [/footwear\/settings`/.test(shoeSave), /d\.due && !noRunAll && refitsAfterSave\(changed\)/.test(shoeSave),
+  /if \(refit\) void start\(/.test(shoeSave), (shoeSave.match(/\bstart\(/g) || []).length], [true, true, true, 1]);
 
 if (failures.length) {
   console.error('\nFAILED:\n' + failures.join('\n'));

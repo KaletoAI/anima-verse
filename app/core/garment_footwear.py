@@ -92,36 +92,64 @@ def set_width_cap(character_name: str, item_id: str, cap: Optional[float]) -> bo
     piece of the character — nothing is stored then. One read-modify-write under the profile lock; returns
     ``save_character_profile``'s bool (True without a change). Only the fit fingerprint changes: the next run
     re-fits from the cached source on the CPU."""
+    return save_settings(character_name, item_id, {"width_cap": cap})
+
+
+def validate_width_cap(cap: Any) -> Optional[float]:
+    """The checked width cap, None for the default (null, or the slider's maximum: a shoe without a shaft then widens to
+    the foot); ValueError otherwise."""
     from app.core import footwear_fit
+    if cap is None:
+        return None
+    if isinstance(cap, bool) or not isinstance(cap, (int, float)) or cap != cap:
+        raise ValueError("The width cap must be a number or null")
+    value = round(float(cap), 4)
+    if not footwear_fit.WIDTH_CAP_MIN <= value <= footwear_fit.WIDTH_CAP:
+        raise ValueError(f"The width cap must lie between {footwear_fit.WIDTH_CAP_MIN:.2f} and "
+                         f"{footwear_fit.WIDTH_CAP:.2f}")
+    return None if value >= footwear_fit.WIDTH_CAP else value
+
+
+def save_settings(character_name: str, item_id: str, changes: Dict[str, Any]) -> bool:
+    """Store the changed fit settings of one shoe — ``width_cap`` (``validate_width_cap``), ``allowance`` (any of
+    ``ALLOWANCE_NAMES``) and ``manual`` (``validate_manual``; None = none) — together in one read-modify-write under the
+    profile lock. ValueError when one is invalid or the item is no footwear piece of the character: nothing is stored
+    then. Runs nothing: they enter the fit fingerprint (``fsig_inputs``), the fit becomes due. Returns
+    ``save_character_profile``'s bool (True without a change)."""
+    from app.core.footwear_fit import is_manual
     from app.core.keyed_lock import keyed_lock
     from app.models.character import get_character_profile, save_character_profile
+    unknown = sorted(set(changes) - {"width_cap", "allowance", "manual"})
+    if unknown or not changes:
+        raise ValueError(f"Unknown footwear setting {unknown[0][:40]!r}" if unknown else "Nothing to change")
+    values: Dict[str, Any] = {}
+    if "width_cap" in changes:
+        values[WIDTH_CAP_KEY] = validate_width_cap(changes["width_cap"])
+    if "manual" in changes:
+        checked = validate_manual(changes["manual"]) if changes["manual"] is not None else None
+        values[MANUAL_KEY] = checked if checked is not None and is_manual(checked) else None
+    allowances = validate_allowance(changes["allowance"]) if "allowance" in changes else None
     _check(character_name, item_id)
-    value: Optional[float] = None
-    if cap is not None:
-        if isinstance(cap, bool) or not isinstance(cap, (int, float)) or cap != cap:
-            raise ValueError("The width cap must be a number or null")
-        value = round(float(cap), 4)
-        if not footwear_fit.WIDTH_CAP_MIN <= value <= footwear_fit.WIDTH_CAP:
-            raise ValueError(f"The width cap must lie between {footwear_fit.WIDTH_CAP_MIN:.2f} and "
-                             f"{footwear_fit.WIDTH_CAP:.2f}")
-        if value >= footwear_fit.WIDTH_CAP:
-            value = None  # the slider's maximum is the default (a shoe without a shaft widens to the foot)
     with keyed_lock("character_profile", character_name):
         profile = get_character_profile(character_name) or {}
-        caps = dict(profile.get(WIDTH_CAP_KEY)) if isinstance(profile.get(WIDTH_CAP_KEY), dict) else {}
-        if value is None:
-            if item_id not in caps:
-                return True
-            caps.pop(item_id)
-        else:
-            if caps.get(item_id) == value:
-                return True
-            caps[item_id] = value
-        if caps:
-            profile[WIDTH_CAP_KEY] = caps
-        else:
-            profile.pop(WIDTH_CAP_KEY, None)
-        return bool(save_character_profile(character_name, profile))
+        if allowances is not None:
+            merged = {**allowance(profile, item_id), **allowances}
+            values[ALLOWANCE_KEY] = {k: v for k, v in merged.items() if v != AUTO} or None
+        changed = False
+        for key, value in values.items():
+            stored = dict(profile[key]) if isinstance(profile.get(key), dict) else {}
+            if stored.get(item_id) == value:
+                continue
+            changed = True
+            if value is None:
+                stored.pop(item_id)
+            else:
+                stored[item_id] = value
+            if stored:
+                profile[key] = stored
+            else:
+                profile.pop(key, None)
+        return bool(save_character_profile(character_name, profile)) if changed else True
 
 
 # --- the allowances (Ruling A82) ------------------------------------------------------------------------------------
@@ -193,27 +221,7 @@ def set_allowance(character_name: str, item_id: str, changes: Dict[str, Any]) ->
     becomes due and the next run refits from the cached source on the CPU, 0 hub jobs. ValueError for invalid changes
     or an item that is no footwear piece of the character. Returns ``save_character_profile``'s bool (True without
     a change)."""
-    from app.core.keyed_lock import keyed_lock
-    from app.models.character import get_character_profile, save_character_profile
-    checked = validate_allowance(changes)
-    _check(character_name, item_id)
-    with keyed_lock("character_profile", character_name):
-        profile = get_character_profile(character_name) or {}
-        current = allowance(profile, item_id)
-        merged = {**current, **checked}
-        if merged == current:
-            return True
-        stored = dict(profile.get(ALLOWANCE_KEY)) if isinstance(profile.get(ALLOWANCE_KEY), dict) else {}
-        compact = {k: v for k, v in merged.items() if v != AUTO}
-        if compact:
-            stored[item_id] = compact
-        else:
-            stored.pop(item_id, None)
-        if stored:
-            profile[ALLOWANCE_KEY] = stored
-        else:
-            profile.pop(ALLOWANCE_KEY, None)
-        return bool(save_character_profile(character_name, profile))
+    return save_settings(character_name, item_id, {"allowance": changes})
 
 
 # --- the manual adjustment (2026-11-25) -----------------------------------------------------------------------------
@@ -281,27 +289,7 @@ def set_manual(character_name: str, item_id: str, value: Optional[Dict[str, Any]
     (``fsig_inputs``), so the fit becomes due and the next run refits from the cached source on the CPU, 0 hub jobs.
     ValueError for an invalid value or an item that is no footwear piece of the character. Returns
     ``save_character_profile``'s bool (True without a change)."""
-    from app.core.footwear_fit import is_manual
-    from app.core.keyed_lock import keyed_lock
-    from app.models.character import get_character_profile, save_character_profile
-    checked = validate_manual(value) if value is not None else None
-    _check(character_name, item_id)
-    with keyed_lock("character_profile", character_name):
-        profile = get_character_profile(character_name) or {}
-        stored = dict(profile.get(MANUAL_KEY)) if isinstance(profile.get(MANUAL_KEY), dict) else {}
-        if checked is None or not is_manual(checked):
-            if item_id not in stored:
-                return True
-            stored.pop(item_id)
-        else:
-            if stored.get(item_id) == checked:
-                return True
-            stored[item_id] = checked
-        if stored:
-            profile[MANUAL_KEY] = stored
-        else:
-            profile.pop(MANUAL_KEY, None)
-        return bool(save_character_profile(character_name, profile))
+    return save_settings(character_name, item_id, {"manual": value})
 
 
 def fsig_inputs(character_name: str, item: Dict[str, Any], *, profile: Dict[str, Any]) -> Dict[str, Any]:

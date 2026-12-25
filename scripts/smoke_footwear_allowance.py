@@ -36,6 +36,10 @@ Expected, derived by hand from the ruling:
     "allowance" input); ``set_allowance(length 4)`` stores {"heels": {"length": 4}} and changes it (F1 != F0);
     width 6 changes it again; both back to auto -> the profile key gone and the fingerprint F0 again. A stored 3
     reads as auto. A non-footwear item -> ValueError.
+[3b] One Save (``save_settings``): {width_cap 1.05, allowance {length 4}, manual forward 3 mm} -> ONE profile write with
+    {"heels": 1.05} / {"heels": {"length": 4}} / forward 3.0; the same again -> no write; {allowance width 6} keeps the
+    other two and the length; a good width cap beside a bad length 3, turn 99 or an unknown key -> ValueError, no write;
+    width_cap null, manual null, allowance auto/auto -> the three profile keys are gone and the fingerprint is F0 again.
 [4] Length Auto (``fit_compute``) with ``_fit_attempt`` refusing every length below 4 by "visible_poke ...":
     tried [0, 2, 4], accepted at length_pct 4.0, ``scale.allowance.auto`` = {width auto, length auto, tried_length
     [0, 2, 4]}. Length fixed at 2: no search — tried [2], refused. Refusal by "toe_conform_m ..." (no enclosure
@@ -293,6 +297,28 @@ def main() -> int:
         check("stored 3 reads as auto", gf.allowance({gf.ALLOWANCE_KEY: {heels: {"length": 3}}}, heels),
               {"width": "auto", "length": "auto"})
         raises("not footwear", lambda: gf.set_allowance("Demo", shirt, {"length": 4}))
+
+        print("[3b] one Save")
+        from app.models import character as character_store
+        writes, write_profile = [], character_store.save_character_profile
+        character_store.save_character_profile = lambda *a, **k: writes.append(1) or write_profile(*a, **k)
+        keys = (gf.WIDTH_CAP_KEY, gf.ALLOWANCE_KEY, gf.MANUAL_KEY)
+        now = lambda: [(character_store.get_character_profile("Demo") or {}).get(k) for k in keys]  # noqa: E731
+        moved = {"offset_mm": [3, 0, 0], "rotate_deg": [0, 0, 0], "scale_pct": 0}
+        first = {"width_cap": 1.05, "allowance": {"length": 4}, "manual": moved}
+        check("together", [gf.save_settings("Demo", heels, first), gf.save_settings("Demo", heels, first), len(writes)],
+              [True, True, 1])
+        check("stored", now(), [{heels: 1.05}, {heels: {"length": 4}},
+                                {heels: {"offset_mm": [3.0, 0.0, 0.0], "rotate_deg": [0.0, 0.0, 0.0], "scale_pct": 0.0}}])
+        gf.save_settings("Demo", heels, {"allowance": {"width": 6}})
+        check("the others stay", [now()[0], now()[1]], [{heels: 1.05}, {heels: {"width": 6, "length": 4}}])
+        kept = now()
+        for bad in ({"allowance": {"length": 3}}, {"manual": {"rotate_deg": [99, 0, 0]}}, {"colour": 1}):
+            raises(f"refused {bad}", lambda: gf.save_settings("Demo", heels, {"width_cap": 1.02, **bad}))
+        check("nothing stored", [now(), len(writes)], [kept, 2])
+        gf.save_settings("Demo", heels, {"width_cap": None, "manual": None, "allowance": {"width": "auto", "length": "auto"}})
+        check("all back", [now(), gs.garment_fsig("Demo", heels) == F0], [[None] * 3, True])
+        character_store.save_character_profile = write_profile
 
         # --- [4] ------------------------------------------------------------------------------------------------
         print("[4] Length Auto")

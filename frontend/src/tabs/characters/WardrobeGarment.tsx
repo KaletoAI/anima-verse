@@ -42,8 +42,8 @@
  * (FootwearSteps) and, on the right, the SHOD PREVIEW: the base model with
  * the fitted shoes (`preview_url`) under the fit's `foot_pose`, played in
  * the stand / walk / sit clips of the library (kinds idle / walk / sit,
- * height groups ground / ground / seat); POST …/footwear/width-cap saves the
- * width cap the slider sets.
+ * height groups ground / ground / seat); the width cap, the allowance
+ * and the position of the shoe are one draft with one Save (footwearDraft.ts, POST …/footwear/settings).
  *
  * Ruling A36: the material select of an own-mesh piece (MaterialSelect — "Auto (→ Leather)" or a preset, saved at
  * once on the ITEM like the mode; it spends no hub job and makes no new fit: the figures that wear the piece are
@@ -65,11 +65,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ConfirmDialog } from '@anima/player-ui'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiGet, apiPost, apiPut, apiUpload, setPieceState } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
-import { useUnsavedScope } from '../../lib/useDraft'
+import { useRecordDraft, useUnsavedScope } from '../../lib/useDraft'
 import { useClockSettings } from '../../lib/clockFormat'
 import { GarmentFailure, GateChips, RefitNotice, RunButton, RunStatusLine } from './GarmentSteps'
 import { GarmentStepGrid } from './GarmentStepGrid'
@@ -86,7 +87,8 @@ import { FitBodySwitch } from './FitBodySwitch'
 import { RefitStoppedOffer } from './RefitStoppedOffer'
 import { FootwearAllowance } from './FootwearAllowance'
 import { MANUAL_NONE, applyInPlace, bindMap, isShown, previewMap, resolved, shoeSide } from './footwearAllowanceModel'
-import type { AllowanceSetting, ManualAdjust, ShoeFrame } from './footwearAllowanceModel'
+import type { ShoeFrame } from './footwearAllowanceModel'
+import { footwearBody, footwearDraftOf, refitsAfterSave } from './footwearDraft'
 import { FitSettings } from './FitSettings'
 import { ModelSteps } from './ModelSteps'
 import type { ModelStep } from './ModelSteps'
@@ -710,7 +712,22 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
   const { feedback, start, cancel } = useGarmentRun(character, itemId, info, startPoll)
 
   useEffect(() => { if (info?.status) onStatus(itemId, info.status) }, [info, itemId, onStatus])
-  const { scope, guard, dialog: leaveDialog } = useUnsavedScope()
+  // Kind footwear: the shoe source steps of the item (garment_footwear.info), not the clothing chain.
+  const footwear = footwearOf(info)
+  // The shoe's fit settings are one draft (footwearDraft.ts); the viewer beside deforms by it.
+  const shoe = useRecordDraft({
+    id: footwear ? itemId : '',
+    stored: useMemo(() => footwearDraftOf(footwear), [footwear]),
+    save: async (changed) => {
+      const d = await apiPost<{ due: boolean }>(
+        `/characters/${enc}/garments/${encodeURIComponent(itemId)}/footwear/settings`, footwearBody(changed))
+      const refit = d.due && !noRunAll && refitsAfterSave(changed)
+      if (refit) void start({ step: 'fit', force: true, chain: true }, runSlot({ step: 'fit' }))
+      return { message: `${t('Saved')} · ${refit ? t('Re-fit started — local, 0 hub jobs')
+        : d.due ? t('Fit due — Re-fit applies it, 0 hub jobs') : t('nothing becomes due')}` }
+    },
+  })
+  const { scope, guard, dialog: leaveDialog } = useUnsavedScope(shoe.dirty)
   const close = useCallback(() => guard(onClose), [guard, onClose])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
@@ -719,8 +736,6 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
   }, [close])
 
   const garment = info?.garment ?? null
-  // Kind footwear: the shoe source steps of the item (garment_footwear.info), not the clothing chain.
-  const footwear = footwearOf(info)
   // The shod preview's pose and the library clips it plays (one fetch per footwear dialog).
   const [pose, setPose] = useState('stand')
   const [clips, setClips] = useState<Record<string, string>>({})
@@ -746,17 +761,6 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
   const meshJob = garment?.steps.mesh?.job ?? null
   const busy = feedback.pending !== null || (running && !meshJob)
   const onRun = (body: GarmentRunBody, slot?: string) => { void start(body, slot) }
-  /** The width cap (null = the default) is SAVED on its own (Task UI2, rule R3): nothing runs; the fit's
-   *  fingerprint changes, so the fit row shows it as due and Run all — or the row's Re-fit — re-fits (local). */
-  const onWidthCap = async (cap: number | null) => {
-    try {
-      await apiPost(`/characters/${enc}/garments/${encodeURIComponent(itemId)}/footwear/width-cap`, { cap })
-      toast(t('Saved'))
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-    startPoll(0)
-  }
   /** Ruling A37, "Use this": a stored attempt becomes the view's image — 0 jobs; the toast names what is due now
    *  (the server's estimate after the click). */
   const [using, setUsing] = useState(false)
@@ -997,20 +1001,10 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
     footPose: footwear?.foot_pose })
   // Ruling A82: the footwear allowance previewed (the settings being edited) and the live deform of the shown shoe
   const allowView = footwear?.allowance ?? null
-  const savedAllow = allowView?.settings
-  const [allowDraft, setAllowDraft] = useState<{ width: AllowanceSetting; length: AllowanceSetting }>(
-    { width: 'auto', length: 'auto' })
-  useEffect(() => {
-    if (savedAllow) setAllowDraft({ width: savedAllow.width, length: savedAllow.length })
-  }, [itemId, savedAllow?.width, savedAllow?.length])  // eslint-disable-line react-hooks/exhaustive-deps
-  // 2026-11-25: the manual adjustment previewed (the sliders of the Adjust shoe box), relative to the shown fit's own
-  const savedManual = allowView?.manual ?? MANUAL_NONE
-  const [manualDraft, setManualDraft] = useState<ManualAdjust>(MANUAL_NONE)
-  const savedManualKey = JSON.stringify(savedManual)
-  useEffect(() => { setManualDraft(JSON.parse(savedManualKey) as ManualAdjust) }, [itemId, savedManualKey])
+  const { width: allowW, length: allowL, manual: manualDraft } = shoe.draft
   const shoeFrame: ShoeFrame | null = (showsBody ? shownBody?.shoe_frame : allowView?.frame) ?? null
-  const previewW = resolved(allowView, 'width', allowDraft.width)
-  const previewL = resolved(allowView, 'length', allowDraft.length)
+  const previewW = resolved(allowView, 'width', allowW)
+  const previewL = resolved(allowView, 'length', allowL)
   const manualKey = JSON.stringify(manualDraft)
   const shoeDeform = useMemo<ViewerDeform | null>(() => {
     if (!shoeFrame || isShown(shoeFrame, previewW, previewL, manualDraft)) return null
@@ -1060,10 +1054,13 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
           ) : null}
           <FootwearSteps info={footwear} limits={info.limits || {}} busy={busy} feedback={feedback} onRun={onRun}
             character={character} itemId={itemId} onChanged={() => startPoll(0)}
-            onWidthCap={(cap) => { void onWidthCap(cap) }} meshFetchUrl={meshFetchUrl} meshBackendsUrl={meshBackendsUrl}
+            widthCap={shoe.draft.widthCap} onWidthCap={(widthCap) => shoe.set({ widthCap })} meshFetchUrl={meshFetchUrl} meshBackendsUrl={meshBackendsUrl}
             onMeshFetched={onMeshFetched} />
         </div>
         <div className="ga-garment-dialog-col">
+          <DetailToolbar inline dirty={shoe.dirty} saving={shoe.saving} saveDisabled={busy} onDiscard={shoe.discard}
+            onSave={() => { void shoe.save().then((ok) => { if (ok) startPoll(0) }) }}
+            extra={<span className="ga-hint">{t('Width cap, allowance and position of this shoe')}</span>} />
           {bodySwitch}
           {shoeView.url ? (
             <>
@@ -1100,10 +1097,8 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
             </div>
           )}
           {allowView ? (
-            <FootwearAllowance character={character} itemId={itemId} view={allowView} draft={allowDraft}
-              onDraft={setAllowDraft} manual={manualDraft} onManual={setManualDraft} busy={busy}
-              onSaved={() => startPoll(0)}
-              onRefit={noRunAll ? undefined : () => onRun({ step: 'fit', force: true, chain: true }, runSlot({ step: 'fit' }))} />
+            <FootwearAllowance view={allowView} draft={shoe.draft} edited={shoe.dirty} onChange={shoe.set}
+              busy={shoe.saving} />
           ) : null}
           {info.steps?.length ? <ModelSteps steps={info.steps} /> : null}
           <GarmentFailure garment={footwear} stepLabels={FOOTWEAR_STEP_LABELS} />
