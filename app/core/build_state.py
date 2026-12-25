@@ -36,6 +36,7 @@ from app.core.build_names import Refusal, details, folded, name_finder, release_
 from app.core.engine_stamp import engine_stamp
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
+from app.core.shell_mode_migration import RETRY
 
 logger = get_logger("build_state")
 
@@ -211,13 +212,19 @@ def read_settings(conn: sqlite3.Connection) -> Dict[str, str]:
     return out
 
 
+def _done(value: str) -> str:
+    """A marker that still names items for the next start (shell_mode_migration) leaves this world as finished: the other
+    database would judge those items by the choices of its own characters."""
+    return "done" if value.startswith(RETRY) else value
+
+
 def _read_markers(conn: sqlite3.Connection) -> Dict[str, Dict[str, Optional[str]]]:
     """The done-markers that are set; None in place of a value that does not leave this world."""
     out: Dict[str, Dict[str, Optional[str]]] = {}
     for table, keys in partition.BUILD_MARKERS.items():
         computed = partition.COMPUTED_MARKERS.get(table, ())
         rows = conn.execute(f"SELECT key, value FROM {table} ORDER BY key").fetchall()
-        out[table] = {key: None if key in computed else value for key, value in rows if key in keys}
+        out[table] = {key: None if key in computed else _done(value) for key, value in rows if key in keys}
     return out
 
 

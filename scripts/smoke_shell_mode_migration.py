@@ -71,7 +71,7 @@ def check(label, got, want):
 def refused_write():
     from pathlib import Path
     from unittest.mock import patch
-    from app.core import config, db, shell_mode_migration as shell
+    from app.core import build_state, config, db, shell_mode_migration as shell
     from app.core.garment_fit_settings import SETTINGS_KEY
     from app.models import character, inventory
     from app.models.world import get_world_setting
@@ -101,6 +101,8 @@ def refused_write():
         check("start 1: Kira keeps both values", character.get_character_profile("Kira").get(SETTINGS_KEY), stored)
         check("start 1: the flag names the item", get_world_setting(shell.FLAG), 'retry:["jeans"]')
         with db.transaction() as conn:
+            check("start 1: a build export carries the marker as finished",
+                  build_state._read_markers(conn)["world_kv"].get(shell.FLAG), "done")
             conn.execute("DROP TRIGGER refuse")
         assert inventory._save_items([briefs])
         second = shell.migrate_shell_mode_once()

@@ -144,7 +144,8 @@ KV_PREFIXES: Dict[str, str] = assign({
 #: Done-markers of the one-time migrations that write build data, per table. An export carries them, because a database made
 #: from it has none: the migrations would run again on data that is current, clear every entry room or delete a hairstyle
 #: nobody owns. A migration that changes characters or play only is not listed; scripts/smoke_variant_identity.py holds the
-#: reasons and reports a new marker. The values are "1", "done", "stat" or a time stamp, but for those in COMPUTED_MARKERS.
+#: reasons and reports a new marker. The values are "1", "done", "stat" or a time stamp, but for those in COMPUTED_MARKERS;
+#: migrated_shell_mode can also hold "retry:[ids]" (items this world still has to judge), which an export carries as "done".
 BUILD_MARKERS: Dict[str, Tuple[str, ...]] = {
     "world_kv": (
         # places, their rooms and props
