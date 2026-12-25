@@ -1021,10 +1021,8 @@ export function CharactersTab() {
                 if (subTab.startsWith('tab:')) guardPanels(() => { void save() })
                 else void save()
               } : undefined}
-              saveLabel={saving
-                ? t('Saving…')
-                : t('Save ({n})').replace('{n}', String(dirtyCount))}
-              disabled={saving}
+              count={dirtyCount}
+              saving={saving}
               dirty={dirtyCount > 0}
               extra={
                 <>

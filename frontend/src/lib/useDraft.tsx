@@ -1,8 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../i18n/I18nProvider'
-import { openRecord, recordDirty, savedRecord, syncRecord, takingRecord } from './recordDraft'
+import {
+  changedFields, discardRecord, openRecord, recordDirty, recordLoaded, savedRecord, setFields, syncRecord, takingRecord,
+} from './recordDraft'
 import type { RecordDraft } from './recordDraft'
+import { useToast } from './Toast'
 import { createUnsavedScope, registerUnsavedGuard } from './unsavedGuard'
 import type { UnsavedScope } from './unsavedGuard'
 
@@ -28,32 +31,84 @@ export function useDraft<T>() {
   return { draft, setDraft, load, dirty }
 }
 
+/** What a save reports: the fields that were refused, and what to say (default "Saved"; '' = the save has said it). */
+export interface SaveResult<T> {
+  failed?: (keyof T)[]
+  message?: string
+}
+
 /**
- * The draft of a record that comes in as a prop and is reloaded under the editor (rules: lib/recordDraft).
+ * The draft of ONE stored record, with its one Save. Every field stays a draft until then (rules: lib/recordDraft).
  *
- *   const { draft, setDraft, dirty, loaded, saved, takeNext } = useRecordDraft(place.id, place, asDraft)
+ *   const stored = useMemo(() => tintOf(kind), [kind])      // new only when the record was read again
+ *   const { draft, set, dirty, saving, save, discard, guard, dialog } = useRecordDraft({
+ *     id: kind.id, stored,
+ *     save: async (changed) => { await apiPost(url, changed); return { message: t('Saved · fit is due') } },
+ *   })
+ *   <DetailToolbar inline dirty={dirty} saving={saving} onDiscard={discard}
+ *     onSave={() => { void save().then(reload) }} />
+ *   <input value={draft.name} onChange={(e) => set({ name: e.target.value })} />
+ *   <button onClick={() => guard(close)}>…</button>{dialog}
  *
- * `loaded` is the source the draft was made from — not always the newest one; take the version a save names from it.
- * Call `saved(sent)` after a save, before the reload, and run a reload the admin asked for as `takeNext(reload)`: the state
- * it brings replaces the edits, a reload that fails (it answers false or throws) leaves them as protected as before.
- * `discard()` goes back to the newest state. `source` must keep its identity between two reloads (a prop, a memo).
+ * - `save` gets the changed fields and the whole draft. It throws when nothing was stored; when a part was refused it
+ *   names those fields in `failed`, and exactly they stay unsaved. The hook shows the message or the error.
+ * - Read the record again AFTER `save()` has answered, not inside it, so that a value the server corrected is taken over.
+ * - A switch of the tab, a reload of the page and the scopes around the editor ask by themselves; `guard(fn)` is for the
+ *   editor's own ways out (another row, close).
+ *
+ * For a record saved under a revision: `source` is what `stored` was made from (default: `stored` itself), `loaded` the
+ * source a save may name — it stays the old one while an edit stands over a value somebody else changed, so that save is
+ * refused. `takeNext(reload)` runs a reload the admin asked for: the state it brings replaces the edits; one that fails
+ * (it answers false or throws) leaves them as protected as before.
  */
-export function useRecordDraft<S, D>(id: string, source: S, toDraft: (source: S) => D) {
-  const [stored, setStored] = useState<RecordDraft<S, D>>(() => openRecord(id, source, toDraft))
+export function useRecordDraft<T extends object, S = T>({ id, stored, save: write, source = stored as unknown as S }: {
+  id: string
+  stored: T
+  save: (changed: Partial<T>, draft: T) => Promise<SaveResult<T>>
+  source?: S
+}) {
+  const { t } = useI18n()
+  const { toast } = useToast()
+  const [kept, setKept] = useState<RecordDraft<T, S>>(() => openRecord(id, stored, source))
   // Adjusted while rendering, so a switched record never shows the draft of the one before.
-  const state = syncRecord(stored, id, source, toDraft)
-  if (state !== stored) setStored(state)
-  const setDraft = useCallback((next: D | ((previous: D) => D)) => {
-    setStored((s) => ({ ...s, draft: typeof next === 'function' ? (next as (previous: D) => D)(s.draft) : next }))
-  }, [])
-  const saved = useCallback((sent: D) => { setStored((s) => savedRecord(s, sent)) }, [])
-  const discard = useCallback(() => { setStored((s) => openRecord(s.id, s.seen, toDraft)) }, [toDraft])
-  const takeNext = useCallback(async (reload: () => Promise<boolean>) => {
-    setStored((s) => takingRecord(s, true))
-    if (!(await reload().catch(() => false))) setStored((s) => takingRecord(s, false))
-  }, [])
+  const state = syncRecord(kept, id, stored, source)
+  if (state !== kept) setKept(state)
   const dirty = useMemo(() => recordDirty(state), [state])
-  return { draft: state.draft, setDraft, dirty, loaded: state.loaded, saved, discard, takeNext }
+  const loaded = useMemo(() => recordLoaded(state), [state])
+  const { guard, dialog } = useDiscardGuard(dirty)
+
+  const set = useCallback((patch: Partial<T> | ((draft: T) => Partial<T>)) => {
+    setKept((s) => setFields(s, typeof patch === 'function' ? patch(s.draft) : patch))
+  }, [])
+  const discard = useCallback(() => { setKept(discardRecord) }, [])
+  const takeNext = useCallback(async (reload: () => Promise<boolean>) => {
+    setKept((s) => takingRecord(s, true))
+    if (!(await reload().catch(() => false))) setKept((s) => takingRecord(s, false))
+  }, [])
+
+  const [saving, setSaving] = useState(false)
+  const running = useRef(false)
+  /** true = everything is stored. */
+  const save = async (): Promise<boolean> => {
+    if (running.current) return false
+    if (!dirty) return true
+    running.current = true
+    setSaving(true)
+    try {
+      const { failed = [], message } = await write(changedFields(state), state.draft)
+      setKept((s) => savedRecord(s, state, failed))
+      const text = message ?? (failed.length ? t('Not everything was saved — the rest is still marked as unsaved') : t('Saved'))
+      if (text) toast(text, failed.length ? 'error' : undefined)
+      return !failed.length
+    } catch (e) {
+      toast(t('Error') + ': ' + (e as Error).message, 'error')
+      return false
+    } finally {
+      running.current = false
+      setSaving(false)
+    }
+  }
+  return { draft: state.draft, set, dirty, saving, save, discard, guard, dialog, loaded, takeNext }
 }
 
 /** The scope an editor reports to; set by `UnsavedScopeProvider` (lib/UnsavedScopeProvider). */

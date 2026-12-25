@@ -1,9 +1,9 @@
 import { StatRatesEditor } from './StatRatesEditor'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { useRecordDraft } from '../../lib/useDraft'
+import { useRecordDraft, type SaveResult } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -36,9 +36,10 @@ export function RoomEditor({ location, room, items, onChanged, onDirty, onDelete
   const { t } = useI18n()
   const { toast } = useToast()
   // A save writes the whole room list of the place, so the draft belongs to the place it was made from (`loaded`).
-  const { draft, setDraft, dirty, loaded, saved: draftSaved, takeNext } = useRecordDraft(
-    `${location.id}/${room.id || ''}`, location,
-    (place): RoomDraft => ({ ...((place.rooms || []).find((r) => r.id === room.id) || room) }))
+  const stored = useMemo((): RoomDraft => (location.rooms || []).find((r) => r.id === room.id) || room, [location, room])
+  const { draft, set: setDraft, dirty, saving, save, discard, loaded, takeNext } = useRecordDraft({
+    id: `${location.id}/${room.id || ''}`, stored, source: location, save: (changed, next) => write(changed, next),
+  })
   const revision = usePlaceRevision(loaded)
   /** "Reload" of the stale notice: the next state replaces the edits. */
   const reloadPlace = useCallback(() => { void takeNext(onChanged) }, [onChanged, takeNext])
@@ -59,23 +60,22 @@ export function RoomEditor({ location, room, items, onChanged, onDirty, onDelete
   }, [location.id, room.id, t, toast])
 
   const upd = useCallback(<K extends keyof RoomDraft>(k: K, v: RoomDraft[K]) => {
-    setDraft((prev) => ({ ...prev, [k]: v }))
+    setDraft({ [k]: v } as Partial<RoomDraft>)
   }, [setDraft])
 
-  const save = useCallback(async () => {
+  const write = async (changed: Partial<RoomDraft>, next: RoomDraft): Promise<SaveResult<RoomDraft>> => {
     try {
-      const rooms = (loaded.rooms || []).map((r) => (r.id === room.id ? { ...r, ...draft } : r))
+      const rooms = (loaded.rooms || []).map((r) => (r.id === room.id ? { ...r, ...next } : r))
       const base = revision.base()
       const saved = await apiPut<{ revision?: string }>(`/world/locations/${encodeURIComponent(location.id)}`,
         { base_revision: base, rooms: roomsToSave(rooms) })
       revision.written({ revision_before: base, revision: saved.revision })
-      draftSaved(draft)
-      toast(t('Saved'))
-      onChanged()
+      return {}
     } catch (e) {
       revision.failed(e)
+      return { failed: Object.keys(changed) as (keyof RoomDraft)[], message: '' }
     }
-  }, [draft, draftSaved, loaded, location.id, room.id, onChanged, revision, t, toast])
+  }
 
   // The click arms the in-app question, the dialog at the end removes.
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -106,8 +106,9 @@ export function RoomEditor({ location, room, items, onChanged, onDirty, onDelete
     <>
       <DetailToolbar
         title={`${location.name} / ${roomLabel(room, t) || t('room')}`}
-        onSave={save}
-        saveDisabled={!dirty}
+        onSave={() => { void save().then((ok) => { if (ok) void onChanged() }) }}
+        onDiscard={discard}
+        saving={saving}
         dirty={dirty}
         onDelete={isReserved ? undefined : remove}
         deleteLabel={t('Remove room')}

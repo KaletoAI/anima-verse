@@ -1,5 +1,5 @@
 // Shared server-admin UI helpers (HTML/JS escaping, URL guard, 401 redirect,
-// debounce, and accessible modal dialog).
+// debounce, accessible modal dialog, and the draft of a record with its Save bar).
 
 function escapeHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -71,7 +71,7 @@ function askDialog(build, cancelValue = null) {
 }
 
 /** The question before unsaved work goes; true = it may. */
-function askDiscard(message) {
+function askDiscard(message = 'The open entry has changes that were never saved. Continuing discards them.') {
     return askDialog((box, close) => {
         const text = document.createElement('p');
         text.textContent = message;
@@ -90,6 +90,160 @@ function askDiscard(message) {
     }, false);
 }
 
+/** Equal as a value: a missing key equals undefined, null ("use the default") equals only null. */
+function sameValue(a, b) {
+    if (Object.is(a, b)) return true;
+    if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+    if (Array.isArray(a) && a.length !== b.length) return false;
+    return Object.keys({ ...a, ...b }).every(key => sameValue(a[key], b[key]));
+}
+
+/** The drafts on the page; a reload of the page asks while one of them is unsaved. */
+const recordDrafts = new Set();
+
+function warnBeforeUnload(ev) {
+    if (![...recordDrafts].some(record => record.dirty)) return;
+    ev.preventDefault();
+    ev.returnValue = '';
+}
+
+/**
+ * The draft of ONE stored record with its one Save: the server pages' form of the hook `useRecordDraft`
+ * (frontend/src/lib/useDraft.tsx). The rules are those of frontend/src/lib/recordDraft.ts, and
+ * scripts/smoke_record_draft.mjs runs one table of cases against both: change them together.
+ *
+ *   const record = AdminCore.recordDraft({
+ *       id: model.id, stored: model,                       // the fields that can be edited
+ *       save: async changed => { await post(url, changed); return { message: 'Saved' }; },
+ *       onChange: () => paint(record.draft),               // after every edit, load, save and discard
+ *   });
+ *   row.appendChild(record.bar);                           // Save · ● Unsaved changes · Discard changes
+ *   input.addEventListener('input', () => record.set({ notes: input.value }));
+ *   record.load(model.id, fresh);                          // read again: edited fields stay, clean ones follow
+ *   if (await record.guard()) openAnother();               // asks first while something is unsaved
+ *   record.close();                                        // the row is gone: it no longer asks
+ *
+ * `save(changed, draft)` throws when nothing was stored; when a part was refused it answers {failed: [field, …]}, and
+ * exactly those stay unsaved. The bar shows its message ('' = none) or the error. For a record saved under a revision
+ * pass what it was read from as `source`; `loaded` is the source a save may name.
+ */
+function recordDraft({ id, stored, source = stored, save, onChange }) {
+    let state, opened, saving = false, bar = null, note = '', failed = false;
+
+    const open = (nextId, nextStored, nextSource) => {
+        id = nextId;
+        opened = {};
+        state = { stored: nextStored, source: nextSource, base: nextStored, draft: nextStored, clash: [], loaded: nextSource };
+    };
+    const changes = () => {
+        const { base, draft } = state;
+        const keys = Object.keys({ ...base, ...draft }).filter(key => !sameValue(base[key], draft[key]));
+        return Object.fromEntries(keys.map(key => [key, draft[key]]));
+    };
+    const loaded = () => {
+        const changed = changes();
+        return state.clash.some(key => key in changed) ? state.loaded : state.source;
+    };
+    const say = (text, bad = false) => { note = text; failed = bad; };
+    const paint = () => {
+        if (bar) {
+            const dirty = record.dirty;
+            const [saveButton, mark, discardButton, status] = bar.children;
+            saveButton.disabled = discardButton.disabled = saving || !dirty;
+            saveButton.textContent = saving ? 'Saving…' : 'Save';
+            mark.hidden = !dirty;
+            status.textContent = note;
+            status.style.color = failed ? '#f85149' : '';
+        }
+        if (onChange) onChange(record);
+    };
+
+    const record = {
+        get id() { return id; },
+        get draft() { return state.draft; },
+        get dirty() { return Object.keys(changes()).length > 0; },
+        get saving() { return saving; },
+        get loaded() { return loaded(); },
+        get bar() {
+            if (!bar) {
+                bar = document.createElement('div');
+                bar.className = 'draft-bar';
+                bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;';
+                for (const [tag, text, run] of [['button', 'Save', () => record.save()], ['span', '● Unsaved changes'],
+                    ['button', 'Discard changes', () => record.discard()], ['span', '']]) {
+                    const node = document.createElement(tag);
+                    node.textContent = text;
+                    if (run) { node.type = 'button'; node.addEventListener('click', run); }
+                    else node.setAttribute('role', 'status');
+                    bar.appendChild(node);
+                }
+                bar.children[1].style.color = '#d29922';
+                paint();
+            }
+            return bar;
+        },
+        set(patch) {
+            state = { ...state, draft: { ...state.draft, ...patch } };
+            say('');
+            paint();
+        },
+        load(nextId, nextStored, nextSource = nextStored) {
+            if (nextId !== id) {
+                open(nextId, nextStored, nextSource);
+                say('');
+            } else if (nextStored !== state.stored || nextSource !== state.source) {
+                const edits = changes();
+                const clash = Object.keys(edits)
+                    .filter(key => state.clash.includes(key) || !sameValue(nextStored[key], state.base[key]));
+                state = { stored: nextStored, source: nextSource, base: nextStored, draft: { ...nextStored, ...edits },
+                    clash, loaded: loaded() };
+            }
+            paint();
+        },
+        /** true = everything is stored. */
+        async save() {
+            if (saving) return false;
+            const sent = changes();
+            if (!Object.keys(sent).length) return true;
+            const from = opened;
+            saving = true;
+            say('');
+            paint();
+            let whole = false;
+            try {
+                const { failed: refused = [], message } = await save(sent, state.draft) || {};
+                whole = !refused.length;
+                if (from === opened) {
+                    const done = Object.fromEntries(Object.entries(sent).filter(([key]) => !refused.includes(key)));
+                    state = { ...state, base: { ...state.base, ...done }, clash: state.clash.filter(key => !(key in done)) };
+                    say(message ?? (whole ? 'Saved' : 'Not everything was saved — the rest is still marked as unsaved'), !whole);
+                }
+            } catch (e) {
+                if (from === opened) say('Error: ' + e.message, true);
+            } finally {
+                saving = false;
+                paint();
+            }
+            return whole;
+        },
+        discard() {
+            state = { ...state, draft: state.base, clash: [], loaded: state.source };
+            say('');
+            paint();
+        },
+        /** Resolves to whether the draft may be left. */
+        async guard(message) { return !record.dirty || askDiscard(message); },
+        close() {
+            recordDrafts.delete(record);
+            if (!recordDrafts.size) window.removeEventListener('beforeunload', warnBeforeUnload);
+        },
+    };
+    open(id, stored, source);
+    if (!recordDrafts.size) window.addEventListener('beforeunload', warnBeforeUnload);
+    recordDrafts.add(record);
+    return record;
+}
+
 if (typeof window !== 'undefined') {
     window.AdminCore = {
         escapeHtml,
@@ -99,5 +253,6 @@ if (typeof window !== 'undefined') {
         debounce,
         askDialog,
         askDiscard,
+        recordDraft,
     };
 }

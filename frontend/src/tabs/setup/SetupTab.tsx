@@ -200,9 +200,8 @@ export function SetupTab() {
         title={t('Setup')}
         onSave={save}
         dirty={dirty}
-        onCancel={dirty ? revert : undefined}
-        disabled={saving}
-        cancelLabel={t('Revert')}
+        onDiscard={revert}
+        saving={saving}
       />
       <nav className="ga-subtabs" aria-label={t('Setup')}>
         {[{ id: 'world_setup', label: t('World setup') }, ...(ws?.groups ?? []),

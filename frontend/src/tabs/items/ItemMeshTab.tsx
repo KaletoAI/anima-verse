@@ -1,5 +1,5 @@
 import { FIGURE_HEIGHT_M } from '@anima/scene-render'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Field } from '@anima/player-ui'
 import {
   MeshBackendDialog, type MeshBackend, type MeshGenerateOpts,
@@ -82,11 +82,25 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
   const { t } = useI18n()
   const { toast } = useToast()
 
-  const { draft, setDraft, dirty, saved } = useRecordDraft(item.id, item, placementDraft)
+  const stored = useMemo(() => placementDraft(item), [item])
+  const { draft, set, dirty, saving, save } = useRecordDraft({
+    id: item.id, stored,
+    save: async (_, next) => {
+      const size = parseItemSize(next.sizeText)
+      if (!size.ok) {
+        return { failed: ['placeable', 'sizeText'],
+          message: t('The size must be a number above 0 and at most {max} m.').replace('{max}', String(MAX_WORLD_SIZE_M)) }
+      }
+      await apiPut(`/inventory/items/${encodeURIComponent(item.id)}`, {
+        world_placeable: next.placeable,
+        world_size_m: size.value,
+      })
+      return {}
+    },
+  })
   const { placeable, sizeText } = draft
   useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
   useEffect(() => () => { onDirty?.(false) }, [onDirty])
-  const [saving, setSaving] = useState(false)
 
   const [meshStatus, setMeshStatus] = useState<MeshStatus | null>(null)
   const [faceCountText, setFaceCountText] = useState(String(DEFAULT_FACE_NUM))
@@ -138,28 +152,6 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
     }, POLL_INTERVAL_MS)
     return () => window.clearInterval(timer)
   }, [isRunning, loadStatus])
-
-  const saveFields = useCallback(async () => {
-    const size = parseItemSize(sizeText)
-    if (!size.ok) {
-      toast(t('The size must be a number above 0 and at most {max} m.').replace('{max}', String(MAX_WORLD_SIZE_M)), 'error')
-      return
-    }
-    setSaving(true)
-    try {
-      await apiPut(`/inventory/items/${encodeURIComponent(item.id)}`, {
-        world_placeable: placeable,
-        world_size_m: size.value,
-      })
-      saved({ placeable, sizeText })
-      toast(t('Saved'))
-      onSaved()
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      if (mountedRef.current) setSaving(false)
-    }
-  }, [item.id, onSaved, placeable, saved, sizeText, t, toast])
 
   const parsedFaceCount = Number(faceCountText.trim())
   const faceNum =
@@ -379,7 +371,7 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
               <input
                 type="checkbox"
                 checked={placeable}
-                onChange={(e) => { const checked = e.target.checked; setDraft((d) => ({ ...d, placeable: checked })) }}
+                onChange={(e) => { set({ placeable: e.target.checked }) }}
               />
               {t('Placeable in the world')}
             </label>
@@ -396,7 +388,7 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
               placeholder="0.25"
               style={{ maxWidth: 140 }}
               value={sizeText}
-              onChange={(e) => { const text = e.target.value; setDraft((d) => ({ ...d, sizeText: text })) }}
+              onChange={(e) => { set({ sizeText: e.target.value }) }}
             />
           </Field>
         </div>
@@ -405,7 +397,7 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
             type="button"
             className="ga-btn ga-btn-sm ga-btn-primary"
             disabled={saving || !dirty}
-            onClick={() => { void saveFields() }}
+            onClick={() => { void save().then((ok) => { if (ok) onSaved() }) }}
           >
             {saving ? t('Saving…') : t('Save')}
           </button>

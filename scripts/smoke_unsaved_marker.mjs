@@ -14,6 +14,10 @@
  *   [3] German: the marker reads "Ungespeicherte Änderungen".
  *   [4] useDraft's rule, in the hook's own terms: a draft equal to its
  *       baseline (JSON) is clean, an edit is dirty, editing it back is clean.
+ *   [5] The words and what rests (docs: components/DetailToolbar.tsx): clean, Save and Discard changes are disabled and
+ *       Cancel is not; dirty, all are on; saving, all are off and Save reads "Saving…"; a form that does not say whether
+ *       it is dirty keeps Save on. Save reads "Create", "Save (Blender run)" or "Save (3)" by saveKind and count.
+ *       Dirty, Discard changes asks first in the bar at the top (0 calls) and acts at once inline (1 call).
  */
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
@@ -58,16 +62,20 @@ const { I18nProvider } = load(resolve(root, 'frontend/src/i18n/I18nProvider.tsx'
 const text = (n) => Array.isArray(n) ? n.map(text).join('') : n && typeof n === 'object' ? text(n.props?.children)
   : n == null || n === false ? '' : String(n);
 
-function render(dirty) {
+function render(dirty, props = {}) {
   nodes = [];
   let cancels = 0;
+  let discards = 0;
   const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(DetailToolbar, {
-    title: 'x', dirty, onSave: () => {}, onCancel: () => { cancels++; } })));
+    title: 'x', dirty, onSave: () => {}, onCancel: () => { cancels++; }, onDiscard: () => { discards++; }, ...props })));
   const buttons = nodes.filter((n) => n.type === 'button');
-  const save = buttons.find((b) => text(b.props.children) === 'Save');
+  const save = buttons[0];
+  const discard = buttons.find((b) => text(b.props.children) === 'Discard changes');
   const cancel = buttons.find((b) => text(b.props.children) === 'Cancel');
   cancel.props.onClick();
-  return { html, save, cancels };
+  discard.props.onClick();
+  const bar = [text(save.props.children), ...[save, discard, cancel].map((b) => (b.props.disabled ? 'off' : 'on'))].join(' ');
+  return { html, save, cancels, discards, bar };
 }
 
 const clean = render(false);
@@ -95,4 +103,14 @@ assert.equal(isDirty({ ...base }, base), false);
 assert.equal(isDirty({ ...base, field_overrides: { privacy: 'open' } }, base), true);
 assert.equal(isDirty({ ...base, field_overrides: {} }, base), false);
 console.log('[4] useDraft: clean / edited / edited back');
+for (const [dirtyNow, props, want] of [
+  [false, {}, 'Save off off on'], [true, {}, 'Save on on on'], [undefined, {}, 'Save on on on'],
+  [true, { saving: true }, 'Saving… off off off'], [true, { disabled: true }, 'Save off off off'],
+  [true, { saveDisabled: true }, 'Save off on on'], [true, { saveKind: 'create' }, 'Create on on on'],
+  [true, { saveKind: 'blender' }, 'Save (Blender run) on on on'], [true, { count: 3 }, 'Save (3) on on on'],
+]) assert.equal(render(dirtyNow, props).bar, want, `[5] dirty ${dirtyNow}, ${JSON.stringify(props)}`);
+assert.equal(render(true).discards, 0, '[5] Discard changes asks at the top');
+assert.equal(render(true, { inline: true }).discards, 1, '[5] … and acts at once inline');
+assert.ok(render(true, { inline: true }).html.startsWith('<div class="ga-inline-toolbar">'), '[5] inline class');
+console.log('[5] fixed words, resting buttons, Discard changes');
 console.log('PASS: unsaved marker');

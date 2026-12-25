@@ -10,7 +10,7 @@
  * Expected, by hand:
  *   1. The page opens on World; Zones (0) says "No zones" and is remembered over a reload. In every field group of
  *      the world one changed value says own and, dropped, leaves nothing to save (world dusk). The hints of Fog,
- *      Lights and Weather are as wide as their grid and below the last field. No "World" mark; Save on the untouched page writes nothing, and
+ *      Lights and Weather are as wide as their grid and below the last field. No "World" mark; Save rests on the untouched page, and
  *      sending the loaded values again leaves config.json byte for byte; a world preset alone stores {settings: {preset: dusk}} and no zones key.
  *   2. Esc drops a half-drawn outline. Clicks at (-60,-60) (60,-60) (60,60) (-60,60) and on the first corner
  *      give 4 points within half a pixel (rounded to two decimals), id zone-<8 hex>, nothing else stored.
@@ -26,7 +26,7 @@
  *      Zones and scrolls to it, the map keeps its view. World fog end 100 under dusk's start 120 is refused with
  *      a toast, the tab stays.
  *   9. Another save in between: "Settings changed elsewhere", nothing overwritten.
- *  10. Revert brings back a zone changed on the map. 32 zones: both create buttons are off; 33 are refused.
+ *  10. Discard changes brings back a zone changed on the map. 32 zones: both create buttons are off; 33 are refused.
  *  11. Deleting asks first; one of two zones and the fog of the other go in one save. Without the last zone the key atmosphere.zones is gone from config.json.
  *  12. a, b: a corner goes only when both presses of a double-click hit it. c, d: the answer to a copy that was left or
  *      cancelled makes no zone. e: dusk has no height fog, so a zone's half of one is nothing. f: colour own, strength
@@ -92,8 +92,7 @@ ready = {"meadow": meadow, "pond": pond["id"], "ring": pond["polygon"]}
   assert.equal(await page.locator('.ga-atm-field small', { hasText: 'World' }).count(), 0)
   assert.equal(await unsaved(), 0)
   const fresh = file()
-  await page.getByRole('button', { name: 'Save', exact: true }).first().click()
-  await page.getByText('Saved', { exact: true }).first().waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).first().isDisabled(), true, 'nothing to save')
   assert.equal(file(), fresh, 'an untouched page writes nothing')
   assert.equal((await put(() => {})).status(), 200)
   const before = file()
@@ -291,11 +290,11 @@ ready = {"meadow": meadow, "pond": pond["id"], "ring": pond["polygon"]}
   await loaded()
   step('9 a stale save')
 
-  // 10 — Revert, the limit
+  // 10 — Discard changes, the limit
   await toMap()
   await click(0, 30)
   await drag([-60, -60], [-90, -90])
-  await page.getByRole('button', { name: 'Revert' }).click()
+  await page.getByRole('button', { name: 'Discard changes' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Discard' }).click()
   assert.equal(await unsaved(), 0)
   await near((await stored()).zones[0].polygon, [[-60, -60], [60, -60], [80, 90], [-60, 60]], 'reverted')
@@ -314,7 +313,7 @@ ready = {"meadow": meadow, "pond": pond["id"], "ring": pond["polygon"]}
   for (const name of ['+ Draw a zone', '+ Copy a terrain area']) assert.equal(await page.getByRole('button', { name }).isDisabled(), true)
   await toMap()
   await shot('10-limit')
-  step('10 Revert, 32 zones')
+  step('10 Discard changes, 32 zones')
 
   // 11 — delete
   assert.equal((await put(values => { many(2)(values); values.atmosphere.zones[0].fog = { start_m: 30, end_m: 90 } })).status(), 200)

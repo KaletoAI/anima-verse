@@ -318,7 +318,8 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
             <DetailToolbar
               title={detail ? detail.title || detail.id : t('New story')}
               onSave={frameLocked ? undefined : () => { void save() }}
-              onCancel={() => { if (detail) void open(detail.id); else { setFrame(null); setSaved('') } }}
+              onDiscard={detail ? () => { void open(detail.id) } : undefined}
+              onCancel={detail ? undefined : () => { setFrame(null); setSaved('') }}
               onDelete={detail && !active ? () => setAskDelete(true) : undefined}
               disabled={busy}
               saveDisabled={!dirty || !frame.title.trim()}

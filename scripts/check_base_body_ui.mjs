@@ -36,7 +36,6 @@
  *     faceSettingsInvalid: the defaults → null; yaw 200 → "Yaw goes from −180 to 180 degrees"; render_resolution
  *     300.5 → "Render resolution is a whole number from 256 to 2048"; brightness 0.4 → "Face brightness goes from
  *     50 to 150 %"; feather 0.6 → "Feather goes from 0 to 0.5".
- *     faceSettingsChanged(defaults, defaults) → false; strength 0.8 in the draft → true.
  *     FACE_SETTINGS_NOTE begins "Saving runs nothing."
  * [5] Source greps — the tab:
  *     base-character.json: tab `base_body_tab` {Base body, Grundkörper} directly before `figure_tab`, its columns
@@ -372,8 +371,6 @@ check('[4] resolution 300.5', m.faceSettingsInvalid(photo, { ...ctl, render_reso
 check('[4] brightness 0.4', m.faceSettingsInvalid({ ...photo, brightness: 0.4 }, ctl),
   'Face brightness goes from 50 to 150 %');
 check('[4] feather 0.6', m.faceSettingsInvalid(photo, { ...ctl, feather: 0.6 }), 'Feather goes from 0 to 0.5');
-check('[4] unchanged', m.faceSettingsChanged({ photo, controls: ctl }, { photo, controls: ctl }), false);
-check('[4] changed', m.faceSettingsChanged({ photo, controls: ctl }, { photo, controls: { ...ctl, strength: 0.8 } }), true);
 check('[4] note', m.FACE_SETTINGS_NOTE.startsWith('Saving runs nothing.'), true);
 
 // [5]
@@ -410,7 +407,7 @@ check('[6] 3D tab links the Base body tab', [/t\('Open Base body tab'\)/.test(mo
 // [7]
 const faceSettings = src('frontend/src/tabs/characters/FaceSettings.tsx');
 check('[7] FaceSettings saves both value sets without running',
-  /apiPost\(`\/characters\/\$\{enc\}\/model3d\/options`,\s*\{\s*face_photo:\s*photo,\s*face_controls:\s*controls\s*\}/
+  /apiPost\(`\/characters\/\$\{enc\}\/model3d\/options`,\s*\{\s*face_photo:\s*next\.photo,\s*face_controls:\s*next\.controls\s*\}/
     .test(faceSettings), true);
 const faceActions = src('frontend/src/tabs/characters/ModelFaceActions.tsx');
 check('[7] switches moved out of ModelFaceActions', /\bsetOption\b/.test(faceActions), false);

@@ -34,14 +34,12 @@ import { apiPost } from '../../lib/api'
 import { useClockSettings } from '../../lib/clockFormat'
 import type { Physics } from '../../lib/motionDraft'
 import { useToast } from '../../lib/Toast'
-import { useRecordDraft, useUnsavedGuard } from '../../lib/useDraft'
+import { useRecordDraft } from '../../lib/useDraft'
 import { stampLabel } from './freshnessText'
 import { StepLight } from './StepRows'
 import type { ExtensionTipOverride, ExtensionTipPanelInfo } from './useBaseBody'
 import { TIP_DUE_NOTE, TIP_MARKERS_START_SHOWN, TIP_REBUILD_LABEL, tipPreviewDots } from './baseBodyModel'
 import type { TipDots } from './baseBodyModel'
-
-const asIs = <T,>(stored: T): T => stored
 
 function draftOf(panel: ExtensionTipPanelInfo): ExtensionTipOverride {
   const stored = panel.override
@@ -86,28 +84,34 @@ export function ExtensionTipPanel({ character, signature, panel, disabled, onPre
   const { toast } = useToast()
   useClockSettings()   // re-render when the clock settings change ("Built <time>")
   const stored = useMemo(() => draftOf(panel), [panel])
-  const tipRecord = useRecordDraft(panel.id, stored, asIs)
-  const { draft, setDraft } = tipRecord
   const [posting, setPosting] = useState(false)
-  const storedKey = keyOf(stored)
   // The factors the group declares and has defaults for; their saved values (override, else default, else 1).
   const factors = FACTORS.filter((f) => (panel.controls ?? []).includes(f.key) && motion?.defaults
     && motion.defaults[f.key] !== undefined)
   const storedFactorsKey = keyOf(Object.fromEntries(factors.map((f) =>
     [f.key, Number(motion?.overrides?.[f.key] ?? motion?.defaults?.[f.key] ?? 1)])))
   const storedFactors = useMemo(() => JSON.parse(storedFactorsKey) as Record<string, number>, [storedFactorsKey])
-  const factorRecord = useRecordDraft(panel.id, storedFactors, asIs)
-  const { draft: factorDraft, setDraft: setFactorDraft } = factorRecord
-  useUnsavedGuard(tipRecord.dirty || factorRecord.dirty)
-  const tipChanged = keyOf(draft) !== storedKey
-  const factorsChanged = keyOf(factorDraft) !== storedFactorsKey
-  const changed = tipChanged || factorsChanged
+  // One Save for the whole group: the tip settings (rebuilt by Rebuild / Run all) and the factors (act at once).
+  const record = useMemo(() => ({ tip: stored, factors: storedFactors }), [stored, storedFactors])
+  const { draft: edited, set, dirty: changed, saving, save, discard: discardDraft } = useRecordDraft({
+    id: panel.id, stored: record,
+    save: async (changes, next) => {   // both writes report themselves
+      if (changes.tip && !(await send({ tip: next.tip }, !!changes.factors))) return { failed: ['tip', 'factors'], message: '' }
+      if (changes.factors) {
+        if (!(await motion?.onSave(next.factors))) return { failed: ['factors'], message: '' }
+        motion?.onPreview(null)
+      }
+      return { message: '' }
+    },
+  })
+  const { tip: draft, factors: factorDraft } = edited
+  const setDraft = (next: (previous: ExtensionTipOverride) => ExtensionTipOverride) => set((d) => ({ tip: next(d.tip) }))
   const hasFactorOverride = factors.some((f) => motion?.overrides?.[f.key] !== undefined)
   // The dots cover the very tips they mark: off on every load (Ruling A62 — a view switch of the open tab, never
   // saved), on by the box, and on as soon as a slider moves.
   const [showDots, setShowDots] = useState(TIP_MARKERS_START_SHOWN)
   const limit = panel.limits.offset_max_mm
-  const busy = disabled || posting || panel.running
+  const busy = disabled || posting || saving || panel.running
   // This model's own switch for the group (extension_rig_models[sig][group].enabled) — only here: the Extension
   // bones box no longer lists tip groups (Ruling A53). Off: no tip bone,
   // stub or disc; the controls rest until it is on again.
@@ -140,33 +144,21 @@ export function ExtensionTipPanel({ character, signature, panel, disabled, onPre
       return false
     } finally { setPosting(false) }
   }
-  // One Save for the whole group: the tip settings (rebuilt by Rebuild / Run all) and the factors (act at once).
-  const save = async () => {
-    if (tipChanged && !(await send({ tip: draft }, factorsChanged))) return
-    tipRecord.saved(draft)
-    if (factorsChanged && motion) {
-      setPosting(true)
-      try {
-        if (await motion.onSave(factorDraft)) { factorRecord.saved(factorDraft); motion.onPreview(null) }
-      } finally { setPosting(false) }
-    }
-  }
   const discard = () => {
-    tipRecord.discard()
-    factorRecord.discard()
+    discardDraft()
     motion?.onPreview(null)
   }
   const reset = async () => {
     if (panel.override && !(await send({ tip: null }, hasFactorOverride))) return
-    tipRecord.discard()
+    set({ tip: stored })
     if (hasFactorOverride && motion) {
       setPosting(true)
-      try { if (await motion.onReset()) { factorRecord.discard(); motion.onPreview(null) } } finally { setPosting(false) }
+      try { if (await motion.onReset()) { set({ factors: storedFactors }); motion.onPreview(null) } } finally { setPosting(false) }
     }
   }
   const setFactor = (key: string, value: number) => {
     const next = { ...factorDraft, [key]: value }
-    setFactorDraft(next)
+    set({ factors: next })
     motion?.onPreview(next)
   }
   // Rebuild (rule R2): the model's extension bones from the saved settings — also when they are built already.

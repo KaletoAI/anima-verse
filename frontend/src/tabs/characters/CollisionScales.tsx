@@ -28,12 +28,12 @@
  * (`PARTNER_ONLY_REGIONS`) — every humanoid set has it, unlike the extension
  * regions.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { CollisionPayload } from '@anima/scene-render'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { useRecordDraft, useUnsavedGuard } from '../../lib/useDraft'
+import { useRecordDraft } from '../../lib/useDraft'
 
 const COLLISION_REGIONS = ['leg', 'arm', 'torso', 'head', 'shoulder_hair', 'outer_trunk', 'chest', 'chest_hair', 'attached_part', 'appendage'] as const
 type CollisionScaleMap = Record<(typeof COLLISION_REGIONS)[number], number>
@@ -52,8 +52,6 @@ const DEFAULTS: CollisionScaleMap = {
 
 const full = (scales?: Partial<Record<string, number>> | null): CollisionScaleMap =>
   Object.fromEntries(COLLISION_REGIONS.map(region => [region, scales?.[region] ?? 1])) as CollisionScaleMap
-
-const scalesDraft = (scales: CollisionScaleMap) => scales
 
 const same = (a: CollisionScaleMap, b: CollisionScaleMap) => COLLISION_REGIONS.every(region => Math.abs(a[region] - b[region]) < 1e-6)
 
@@ -83,35 +81,24 @@ export function CollisionScales({ character, collision, scales, disabled, onPrev
   const { t } = useI18n()
   const { toast } = useToast()
   const stored = useMemo(() => full(scales), [scales])
-  const { draft, setDraft, dirty, saved, discard } = useRecordDraft(character, stored, scalesDraft)
-  useUnsavedGuard(dirty)
-  const [saving, setSaving] = useState(false)
-  const changed = !same(draft, stored)
+  const { draft, set, dirty: changed, saving, save, discard } = useRecordDraft({
+    id: character, stored,
+    save: async (_, next) => {
+      const result = await apiPost<{ models: Record<string, { ok: boolean; error?: string }> }>(
+        `/characters/${encodeURIComponent(character)}/model3d/collision/scales`,
+        { scales: Object.fromEntries(Object.entries(next).filter(([, value]) => value !== 1)) })
+      const failed = Object.values(result.models || {}).filter((model) => !model.ok).length
+      if (!failed) return { message: t('Saved — collision capsules recomputed') }
+      // Stored all the same, so no field stays unsaved.
+      toast(t('Saved — capsules of {n} model(s) could not be recomputed').replace('{n}', String(failed)), 'error')
+      return { message: '' }
+    },
+  })
 
   useEffect(() => {
     onPreview(changed && collision?.capsules?.length ? previewCollision(collision, draft) : null)
   }, [changed, collision, draft, onPreview])
   useEffect(() => () => onPreview(null), [onPreview])
-
-  const save = async (next: CollisionScaleMap) => {
-    setSaving(true)
-    try {
-      const result = await apiPost<{ models: Record<string, { ok: boolean; error?: string }> }>(
-        `/characters/${encodeURIComponent(character)}/model3d/collision/scales`,
-        { scales: Object.fromEntries(Object.entries(next).filter(([, value]) => value !== 1)) })
-      const failed = Object.entries(result.models || {}).filter(([, model]) => !model.ok)
-      if (failed.length) {
-        toast(t('Saved — capsules of {n} model(s) could not be recomputed').replace('{n}', String(failed.length)), 'error')
-      } else {
-        toast(t('Saved — collision capsules recomputed'))
-      }
-      setDraft(next)
-      saved(next)
-      await onSaved()
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally { setSaving(false) }
-  }
 
   const count = collision?.capsules?.length ?? 0
   const present = new Set((collision?.capsules ?? []).map(capsule => capsule.region))
@@ -142,7 +129,7 @@ export function CollisionScales({ character, collision, scales, disabled, onPrev
             <input type="range" min={0.5} max={1.5} step={0.05} value={draft[region]} disabled={busy}
               onChange={event => {
                 const value = Math.round(Number(event.target.value) * 100) / 100
-                setDraft(previous => ({ ...previous, [region]: value }))
+                set({ [region]: value })
               }} />
             <span style={{ fontVariantNumeric: 'tabular-nums' }}>×{draft[region].toFixed(2)}</span>
           </label>
@@ -151,13 +138,13 @@ export function CollisionScales({ character, collision, scales, disabled, onPrev
       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
         <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={busy || !changed}
           title={changed ? t('Unsaved changes') : undefined}
-          onClick={() => void save(draft)}>{t('Save')}</button>
+          onClick={() => void save().then(onSaved)}>{t('Save')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !changed}
           title={t('Back to the saved values')}
           onClick={discard}>{t('Discard changes')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={busy || same(draft, DEFAULTS)}
           title={t('Puts the defaults into the fields — Save stores them')}
-          onClick={() => setDraft(DEFAULTS)}>{t('Reset to default')}</button>
+          onClick={() => set(DEFAULTS)}>{t('Reset to default')}</button>
       </div>
     </fieldset>
   )

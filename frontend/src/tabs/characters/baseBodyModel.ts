@@ -163,14 +163,6 @@ export function faceSettingsInvalid(photo: FacePhoto, controls: FaceControls): s
   return null
 }
 
-/** Whether the draft differs from what is saved. */
-export function faceSettingsChanged(saved: { photo: FacePhoto; controls: FaceControls },
-  draft: { photo: FacePhoto; controls: FaceControls }): boolean {
-  const keys = <T extends object>(o: T) => Object.keys(o) as Array<keyof T>
-  return keys(saved.photo).some((k) => saved.photo[k] !== draft.photo[k])
-    || keys(saved.controls).some((k) => saved.controls[k] !== draft.controls[k])
-}
-
 /** Under the face values after a save: what applies them (nothing runs on Save). */
 export const FACE_SETTINGS_NOTE = 'Saving runs nothing. The next face retexture uses these values: the face step '
   + 'of a new base model (with "Improve face before rigging"), Run all — which redoes the face when the saved values '

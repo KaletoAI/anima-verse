@@ -496,7 +496,7 @@ export function TerrainDetail({
     <>
       <DetailToolbar
         title={isNew ? t('New terrain type') : (type?.name || type?.kind)}
-        saveLabel={isNew ? t('Create') : t('Save')}
+        saveKind={isNew ? 'create' : undefined}
         onSave={() => { void save() }}
         disabled={!canSave}
         dirty={dirty}

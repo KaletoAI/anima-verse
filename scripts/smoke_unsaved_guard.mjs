@@ -27,16 +27,10 @@
  *   A scope (drafts inside one container) answers for its own drafts only; what registers there counts for every scope
  *   around it and for the shell:
  *     inner dirty -> inner, outer and shell true, a sibling scope false; unregistered -> all false
- *   The draft of a record reloaded under its editor (lib/recordDraft), record a = {n: 1} loaded as r1:
- *     reload r2 = {n: 2}, clean              -> draft 2, loaded r2
- *     edited to 9, reload r2                 -> draft 9 kept, loaded still r1, dirty
- *     … set back to 1 by hand                -> clean (compared with what it was made from)
- *     edited to 9, record b = {n: 5}         -> draft 5, clean
- *     edited to 9, saved(9), reload r9       -> draft 9, loaded r9, clean
- *     edited to 9, saved(9), typed 10, r9    -> draft 10 kept, dirty
- *     edited to 9, Reload asked for, r2      -> draft 2, clean; the reload after that keeps edits again
  *   Item size ("" = default): "" -> null; "0.25", "0,25" -> 0.25; "0", "-1", "abc", "5.01" -> refused.
- *     edited to 9, Reload asked for, it fails; then r2 -> draft 9 kept, dirty (the wish is over); it succeeds -> draft 2
+ *   The draft of a record that is read again: scripts/smoke_record_draft.mjs. Here only the reload the admin asked for, over
+ *   n = 1 edited to 9: it fails or throws, then n = 2 arrives -> 9 kept, dirty (the wish is over); it succeeds -> 2, clean,
+ *   and the reload after that keeps edits again.
  *   The key press that opened a question (time stamp 5, opened later) does not answer it, nor does its repeat; the next
  *   Esc closes it, once. The old dialog closed at the first one.
  *   Hair settings of a hairstyle (saved: shift 0.01 m, colour #112233, stiffness 1, no cut): nothing dragged -> clean; each
@@ -174,6 +168,7 @@ try {
     'react/jsx-runtime': 'export const jsx = () => null; export const jsxs = jsx;',
     '@anima/player-ui': 'export const ConfirmDialog = null;',
     '../i18n/I18nProvider': 'export const useI18n = () => ({ t: (s) => s });',
+    './Toast': 'export const useToast = () => ({ toast() {} });',
   };
   const stubPlugin = {
     name: 'stubs',
@@ -228,28 +223,7 @@ try {
   offInner();
   eq('scope: inner gone', all(), 'false,false,false,false');
 
-  // ── 6. a reload under an edited draft ─────────────────────────────────────
-  const rec = await load(join(SRC, 'lib/recordDraft.ts'));
-  const copy = (s) => ({ ...s });
-  const r1 = { n: 1 }, r2 = { n: 2 }, r9 = { n: 9 };
-  const edit = (s, n) => ({ ...s, draft: { n } });
-  const says = (s) => s.draft.n + (rec.recordDirty(s) ? ' dirty' : ' clean') + ' of ' + s.loaded.n;
-  const open = rec.openRecord('a', r1, copy);
-  eq('opened', says(open), '1 clean of 1');
-  eq('same source: the same state', rec.syncRecord(open, 'a', r1, copy) === open, true);
-  eq('clean, reload', says(rec.syncRecord(open, 'a', r2, copy)), '2 clean of 2');
-  const kept = rec.syncRecord(edit(open, 9), 'a', r2, copy);
-  eq('edited, reload', says(kept), '9 dirty of 1');
-  eq('… set back by hand', says(edit(kept, 1)), '1 clean of 1');
-  eq('edited, another record', says(rec.syncRecord(edit(open, 9), 'b', { n: 5 }, copy)), '5 clean of 5');
-  const sent = rec.savedRecord(edit(open, 9), { n: 9 });
-  eq('saved, reload', says(rec.syncRecord(sent, 'a', r9, copy)), '9 clean of 9');
-  eq('saved, typed on, reload', says(rec.syncRecord(edit(sent, 10), 'a', r9, copy)), '10 dirty of 1');
-  const taken = rec.syncRecord({ ...edit(open, 9), taking: true }, 'a', r2, copy);
-  eq('edited, Reload asked for', says(taken), '2 clean of 2');
-  eq('… only once', says(rec.syncRecord(edit(taken, 7), 'a', r9, copy)), '7 dirty of 2');
-
-  // ── 6b. components, with a React that keeps state, reruns and remembers effects ──
+  // ── 6. components, with a React that keeps state, reruns and remembers effects ──
   const host = { slots: [], at: 0, again: false, effects: [] };
   globalThis.__host = host;
   const liveReact = `const h = globalThis.__host;
@@ -322,16 +296,20 @@ try {
   const { useRecordDraft } = await load(draftHook, [livePlugin]);
   for (const [name, ok, want] of [['fails', false, '9 dirty'], ['throws', null, '9 dirty'], ['succeeds', true, '2 clean']]) {
     mount();
-    let source = r1;
-    const look = () => render(() => useRecordDraft('a', source, copy));
-    look().setDraft({ n: 9 });
-    await look().takeNext(async () => { if (ok === null) throw new Error('x'); if (ok) source = r2; look(); return ok; });
+    let stored = { n: 1 };
+    const look = () => render(() => useRecordDraft({ id: 'a', stored, save: async () => ({}) }));
+    look().set({ n: 9 });
+    await look().takeNext(async () => { if (ok === null) throw new Error('x'); if (ok) stored = { n: 2 }; look(); return ok; });
     look();
-    source = r2;   // the poll or the next reload
+    if (!ok) stored = { n: 2 };   // the poll or the next reload
     const end = look();
     eq('Reload asked for, it ' + name, end.draft.n + (end.dirty ? ' dirty' : ' clean'), want);
+    look().set({ n: 7 });
+    stored = { n: 3 };
+    eq('… and the reload after it', look().draft.n, 7);
   }
 
+  mount();
   const { HairLiveControls } = await load(join(SRC, 'tabs/characters/HairLiveControls.tsx'), [livePlugin]);
   const nodes = (n) => (Array.isArray(n) ? n.flatMap(nodes) : n && typeof n === 'object' ? [n, ...nodes(n.props?.children)] : []);
   const hd = { placement: { forward_m: 0.01, tilt_deg: null, width_scale: null, up_m: null, default_forward_m: 0,
@@ -384,9 +362,10 @@ try {
   // ── 8. every file with a dirty state ──────────────────────────────────────
   const STATE = /\b(?:const|let) \[?(?:\w*[dD]irty|\w*[cC]hanged|unsaved\w*|edited)\b(?! = (?:async )?(?:useCallback|\())/;
   const DRAFT = /\bconst (?:\[(?:draft|drafts|\w+Drafts?|\w+Edit|spec|form), |\{[^}=]*\bdraft\b[^}=]*\} = use(?:Record)?Draft\b)/;
-  const ASKS = /\b(?:useDiscardGuard|useUnsavedGuard|registerUnsavedGuard)\(|\bon(?:Dirty|Unsaved)\?*\.?\(/;
+  const ASKS = /\b(?:useDiscardGuard|useUnsavedGuard|useRecordDraft|registerUnsavedGuard)(?:<\w+>)?\(|\bon(?:Dirty|Unsaved)\?*\.?\(/;
   /** No draft of their own, each with the reason. */
   const EXEMPT = {
+    'lib/recordDraft.ts': 'the pure rules; useRecordDraft, which runs them, asks',
     'tabs/characters/BodyShapePanel.tsx': 'the draft lives in FieldBaseBody, which asks',
     'tabs/characters/BodyShapePreview.tsx': 'a redraw flag of the viewer',
     'components/MeshBackendDialog.tsx': 'the face counts of one request',

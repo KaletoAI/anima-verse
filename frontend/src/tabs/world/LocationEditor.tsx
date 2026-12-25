@@ -5,7 +5,7 @@ import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { WindowGlowEditor } from './LightEditors'
 import { FacadeSignsEditor } from './FacadeSigns'
 import { useToast } from '../../lib/Toast'
-import { useRecordDraft } from '../../lib/useDraft'
+import { useRecordDraft, type SaveResult } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -103,14 +103,14 @@ export function PromptChangedBadge({
   )
 }
 
-const placeDraft = (location: Location): Location => ({ ...location })
-
 export function LocationEditor({ location, items, allLocations, onChanged, onDirty, onDeleted }: LocationEditorProps) {
   const { t } = useI18n()
   const { toast } = useToast()
-  // Everything edits the ONE draft and only Save persists it. A reload of the places under an edited draft keeps the
-  // draft and the version it was made from (`loaded`), so a save over a foreign change is still refused.
-  const { draft, setDraft, dirty, loaded, saved: draftSaved, takeNext } = useRecordDraft(location.id, location, placeDraft)
+  // Everything edits the ONE draft and only Save persists it. A reload of the places keeps the edited fields; when one
+  // of them was changed elsewhere, `loaded` stays the version before that, so a save over the foreign change is refused.
+  const { draft, set: setDraft, dirty, saving, save, discard, loaded, takeNext } = useRecordDraft<Location>({
+    id: location.id, stored: location, save: (changed, next) => write(changed, next),
+  })
   const revision = usePlaceRevision(loaded)
   /** "Reload" of the stale notice: the next state replaces the edits. */
   const reloadPlace = useCallback(() => { void takeNext(onChanged) }, [onChanged, takeNext])
@@ -182,49 +182,48 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
     })
   }, [setDraft])
 
-  const save = useCallback(async () => {
+  const write = async (changed: Partial<Location>, next: Location): Promise<SaveResult<Location>> => {
     try {
       const base = revision.base()
       const saved = await apiPut<{ revision?: string }>(`/world/locations/${encodeURIComponent(location.id)}`, {
         base_revision: base,
-        name: draft.name,
-        description: draft.description,
-        rooms: roomsToSave(draft.rooms),
-        entry_room: draft.entry_room || '',
+        name: next.name,
+        description: next.description,
+        rooms: roomsToSave(next.rooms),
+        entry_room: next.entry_room || '',
         // Always sent, empty included: that is how the place's default door
         // is taken away again (the server normalizes it through safe_prop_id).
-        default_door_prop_id: draft.default_door_prop_id || '',
-        default_door_style: draft.default_door_style || '',
-        default_window_style: draft.default_window_style || '',
-        danger_level: draft.danger_level,
-        stat_rates: draft.stat_rates || [],
-        indoor: draft.indoor || '',
-        decency: draft.decency,
-        style_hint: draft.style_hint,
-        swim_allowed: draft.swim_allowed,
+        default_door_prop_id: next.default_door_prop_id || '',
+        default_door_style: next.default_door_style || '',
+        default_window_style: next.default_window_style || '',
+        danger_level: next.danger_level,
+        stat_rates: next.stat_rates || [],
+        indoor: next.indoor || '',
+        decency: next.decency,
+        style_hint: next.style_hint,
+        swim_allowed: next.swim_allowed,
         // Always sent, null included: that is how the override is taken away
         // again (the server then drops the key and the world value counts).
-        chattiness: draft.chattiness ?? null,
-        activity_hint: draft.activity_hint,
-        knowledge_item_id: draft.knowledge_item_id,
-        terrain: draft.terrain,
-        map3d: draft.map3d,
-        image_prompt_day: draft.image_prompt_day,
-        image_prompt_night: draft.image_prompt_night,
-        image_prompt_building: draft.image_prompt_building,
-        event_settings: draft.event_settings,
+        chattiness: next.chattiness ?? null,
+        activity_hint: next.activity_hint,
+        knowledge_item_id: next.knowledge_item_id,
+        terrain: next.terrain,
+        map3d: next.map3d,
+        image_prompt_day: next.image_prompt_day,
+        image_prompt_night: next.image_prompt_night,
+        image_prompt_building: next.image_prompt_building,
+        event_settings: next.event_settings,
         // Always sent, even as an empty list: that is how the last slot of a
         // place can be removed (the server drops the key on an empty list).
-        npc_slots: draft.npc_slots || [],
+        npc_slots: next.npc_slots || [],
       })
       revision.written({ revision_before: base, revision: saved.revision })
-      draftSaved(draft)
-      toast(t('Saved'))
-      onChanged()
+      return {}
     } catch (e) {
       revision.failed(e)
+      return { failed: Object.keys(changed) as (keyof Location)[], message: '' }
     }
-  }, [draft, draftSaved, location.id, onChanged, revision, t, toast])
+  }
 
   // The click arms the in-app question, the dialog at the end deletes.
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -759,8 +758,9 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
       <DetailToolbar
         iconOnly
         title={location.name}
-        onSave={save}
-        saveDisabled={!dirty}
+        onSave={() => { void save().then((ok) => { if (ok) void onChanged() }) }}
+        onDiscard={discard}
+        saving={saving}
         dirty={dirty}
         onDelete={remove}
         extra={

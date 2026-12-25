@@ -129,9 +129,8 @@ export function StorytellerTab() {
         title={t('Storyteller')}
         onSave={save}
         dirty={dirty}
-        onCancel={dirty && original ? () => setConfig(original) : undefined}
-        disabled={saving}
-        cancelLabel={t('Revert')}
+        onDiscard={() => setConfig(original)}
+        saving={saving}
       />
       <div className="ga-form" style={{ maxWidth: 1100 }}>
         <div className="ga-form-hint" style={{ marginBottom: 16 }}>

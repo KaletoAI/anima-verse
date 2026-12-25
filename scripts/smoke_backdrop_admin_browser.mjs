@@ -6,18 +6,18 @@
  *
  * Expected, by hand (degrees: 0 = south, 90 = east, 180 = north, 270 = west; 45° a direction; see
  * smoke_backdrop_admin_math.mjs [3]):
- *   1. Gameplay shows neither the switch nor "[object Object]". A fresh world: eight empty segments, no card; Save writes
- *      nothing. The switch on makes one mountain section on all eight; payload `backdrop` with [0, 360]; "Add section"
- *      is off with a reason. Revert takes both back.
+ *   1. Gameplay shows neither the switch nor "[object Object]". A fresh world: eight empty segments, no card; Save
+ *      rests. The switch on makes one mountain section on all eight; payload `backdrop` with [0, 360]; "Add section"
+ *      is off with a reason. Discard changes takes both back.
  *   2. S, SE, SW, E, W freed by click: NW, N, NE stay, payload [112.5, 247.5]. The new section gets E, the first free one
  *      clockwise. As a skyline (keyboard: Enter and Space) with SE, S, SW and without E: `backdrops`, first the
  *      skyline [292.5, 427.5] with its dials, then the mountains; no `backdrop`. A reload shows the same.
  *   3. Section 2 selected takes N from section 1 and gives it back. The last direction of a section stays, by a click of its
- *      own section and of another, with the reason below the compass; Revert takes the reason away with the state it speaks of.
+ *      own section and of another, with the reason below the compass; Discard changes takes the reason away with the state it speaks of.
  *   4. Mountains show height and seed only; back to the skyline its values are all there. Flying cars 0 hide their density.
  *      Palette: one colour more, one less, the last one stays.
  *   5. Nothing left to save: a section added and deleted; a direction freed and given back; a height changed and back.
- *      Revert brings a deleted section back.
+ *      Discard changes brings a deleted section back.
  *   6. Height 301 in section 2, saved from Gameplay: refused, Atmosphere -> Backdrop opens, the reason stands at section 2
  *      and not at 1, an edit clears it. A lowest tower 9 m below the highest is said before the save and refused by it.
  *   7. Another save in between: "Settings changed elsewhere", nothing overwritten.
@@ -78,8 +78,7 @@ await withAdminBrowser({ name: 'backdrop', shots }, async ({ page, base, get, pu
   assert.equal(await segment('NE').getAttribute('aria-label'), 'North-east: empty')
   await shot('01-empty')
   const fresh = file()
-  await page.getByRole('button', { name: 'Save', exact: true }).first().click()
-  await page.getByText('Saved', { exact: true }).first().waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).first().isDisabled(), true, 'nothing to save')
   assert.equal(file(), fresh, 'an untouched page writes nothing')
   await click('N')
   assert.equal(await note.textContent(), 'Add a section first.')
@@ -87,7 +86,7 @@ await withAdminBrowser({ name: 'backdrop', shots }, async ({ page, base, get, pu
   assert.deepEqual([await ring(), await cards.count(), await title(0), await unsaved()], ['11111111', 1, 'Mountains – all around', 1])
   assert.equal(await add.isDisabled(), true)
   assert.equal(await page.getByText('No direction is free: take one away from a section first.').count(), 1)
-  await page.getByRole('button', { name: 'Revert' }).click()
+  await page.getByRole('button', { name: 'Discard changes' }).click()
   await dialog.getByRole('button', { name: 'Discard' }).click()
   assert.deepEqual([await cards.count(), await enable.isChecked(), await unsaved()], [0, false, 0])
   await enable.check()
@@ -147,7 +146,7 @@ await withAdminBrowser({ name: 'backdrop', shots }, async ({ page, base, get, pu
   await select(1)
   await click('N', 'NE', 'NW')
   assert.match(await note.textContent(), /last direction of section 1/)
-  await page.getByRole('button', { name: 'Revert' }).click()
+  await page.getByRole('button', { name: 'Discard changes' }).click()
   await dialog.getByRole('button', { name: 'Discard' }).click()
   assert.deepEqual([await ring(), await note.textContent()], ['11-222-1', ''])
   step('3 a direction changes hands, the last one stays')
@@ -167,7 +166,7 @@ await withAdminBrowser({ name: 'backdrop', shots }, async ({ page, base, get, pu
   assert.deepEqual([await colours.locator('input').count(), await colours.getByRole('button', { name: /Remove/ }).count()], [1, 0])
   const widest = await cards.nth(1).locator('.ga-atm-grid .ga-input').evaluateAll(all => Math.max(...all.map(el => el.getBoundingClientRect().width)))
   assert.ok(widest < 330, `short fields: ${widest}`)
-  await page.getByRole('button', { name: 'Revert' }).click()
+  await page.getByRole('button', { name: 'Discard changes' }).click()
   await dialog.getByRole('button', { name: 'Discard' }).click()
   assert.deepEqual([await colours.locator('input').count(), await unsaved()], [4, 0])
   step('4 the dials of a style')
@@ -188,7 +187,7 @@ await withAdminBrowser({ name: 'backdrop', shots }, async ({ page, base, get, pu
   assert.equal(await unsaved(), 0)
   await remove(0)
   assert.deepEqual([await cards.count(), await ring()], [1, '---111--'])
-  await page.getByRole('button', { name: 'Revert' }).click()
+  await page.getByRole('button', { name: 'Discard changes' }).click()
   await dialog.getByRole('button', { name: 'Discard' }).click()
   assert.deepEqual([await cards.count(), await ring(), await unsaved()], [2, '11-222-1', 0])
   step('5 the way back leaves nothing to save')

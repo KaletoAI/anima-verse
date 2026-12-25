@@ -17,15 +17,10 @@ import { useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { useRecordDraft, useUnsavedGuard } from '../../lib/useDraft'
+import { useRecordDraft } from '../../lib/useDraft'
 import { clockSettings, formatDateTime } from '../../lib/clockFormat'
 import { MAX_HOLE_RANGE, meshRepairBody, meshRepairDot, meshRepairInvalid, meshRepairLine } from './baseBodyModel'
-import type { MeshRepairSettings, MeshRepairState } from './baseBodyModel'
-
-const settingsDraft = (settings: MeshRepairSettings) => settings
-
-const sameSettings = (a: MeshRepairSettings, b: MeshRepairSettings) =>
-  a.enabled === b.enabled && Math.abs(a.max_hole_cm - b.max_hole_cm) < 1e-9
+import type { MeshRepairState } from './baseBodyModel'
 
 export function MeshRepairPanel({ character, state, disabled, onSaved, onStarted }: {
   character: string
@@ -37,25 +32,16 @@ export function MeshRepairPanel({ character, state, disabled, onSaved, onStarted
   const { t } = useI18n()
   const { toast } = useToast()
   const enc = encodeURIComponent(character)
-  const stored = state.settings
-  const { draft, setDraft, dirty, saved, discard } = useRecordDraft(character, stored, settingsDraft)
-  useUnsavedGuard(dirty)
+  const { draft, set, dirty: changed, saving, save, discard } = useRecordDraft({
+    id: character, stored: state.settings,
+    save: async (_, next) => {
+      await apiPost(`/characters/${enc}/model3d/options`, { mesh_repair: meshRepairBody(next) })
+      return { message: t('Saved — Repair again applies it') }
+    },
+  })
   const [busy, setBusy] = useState(false)
-  const changed = !sameSettings(draft, stored)
   const invalid = meshRepairInvalid(draft)
-  const locked = disabled || busy || state.running
-
-  const save = async () => {
-    setBusy(true)
-    try {
-      await apiPost(`/characters/${enc}/model3d/options`, { mesh_repair: meshRepairBody(draft) })
-      toast(t('Saved — Repair again applies it'))
-      saved(draft)
-      await onSaved()
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally { setBusy(false) }
-  }
+  const locked = disabled || busy || saving || state.running
 
   const repair = async () => {
     setBusy(true)
@@ -87,7 +73,7 @@ export function MeshRepairPanel({ character, state, disabled, onSaved, onStarted
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
         <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
           <input type="checkbox" checked={draft.enabled} disabled={locked}
-            onChange={(e) => setDraft((d) => ({ ...d, enabled: e.target.checked }))} />
+            onChange={(e) => set({ enabled: e.target.checked })} />
           <span>{t('Fill holes')}</span>
         </label>
         <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}
@@ -95,7 +81,7 @@ export function MeshRepairPanel({ character, state, disabled, onSaved, onStarted
           <span>{t('Largest hole')}</span>
           <input type="number" min={MAX_HOLE_RANGE[0]} max={MAX_HOLE_RANGE[1]} step={0.5} style={{ width: 56 }}
             value={draft.max_hole_cm} disabled={locked || !draft.enabled}
-            onChange={(e) => setDraft((d) => ({ ...d, max_hole_cm: Number(e.target.value) }))} />
+            onChange={(e) => set({ max_hole_cm: Number(e.target.value) })} />
           <span>cm</span>
         </label>
       </div>
@@ -103,7 +89,7 @@ export function MeshRepairPanel({ character, state, disabled, onSaved, onStarted
       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
         <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={locked || !changed || !!invalid}
           title={t('Saves the settings without running anything')}
-          onClick={() => void save()}>{t('Save')}</button>
+          onClick={() => void save().then(onSaved)}>{t('Save')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={locked || !changed}
           title={t('Back to the saved values')}
           onClick={discard}>{t('Discard changes')}</button>

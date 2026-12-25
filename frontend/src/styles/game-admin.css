@@ -514,7 +514,7 @@ select.ga-input optgroup {
   gap: 4px;
 }
 
-/* Detail-pane sticky toolbar — Save / Cancel / Delete remain anchored at
+/* Detail-pane sticky toolbar — Save / Discard changes / Delete remain anchored at
    the top while the form scrolls below. */
 .ga-detail-toolbar {
   position: sticky;
@@ -529,6 +529,15 @@ select.ga-input optgroup {
   border: 1px solid var(--border, #30363d);
   border-radius: var(--radius, 6px);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+/* The same bar inside a panel or a dialog. */
+.ga-inline-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 4px;
 }
 
 /* A detail header that pins the toolbar AND the sub-tab bar below it

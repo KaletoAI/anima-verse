@@ -388,10 +388,8 @@ export function TemplatesView({ onGuard, onStarted }: {
             <DetailToolbar
               title={draft.id ? draft.title || draft.id : t('New quest template')}
               onSave={save}
-              onCancel={() => {
-                if (draft.id) void open(draft.id)
-                else { loadDraft(null); setIssues([]); setError('') }
-              }}
+              onDiscard={draft.id ? () => { void open(draft.id) } : undefined}
+              onCancel={draft.id ? undefined : () => { loadDraft(null); setIssues([]); setError('') }}
               onDelete={draft.id ? () => setPendingDelete(true) : undefined}
               disabled={saving}
               saveDisabled={!canSave(draft, dirty)}
