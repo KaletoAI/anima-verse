@@ -444,7 +444,8 @@ def base_character(character_name: str, view: str, *,
     if view != "front":
         return None
     profile = _profile_of(character_name, profile)
-    appearance = words or base_appearance(character_name, profile=profile, base_fragments=True)
+    appearance = (base_appearance(character_name, profile=profile, base_fragments=True) if words is None
+                  else words)
     head = hair_text(character_name, profile=profile) or BALD_HEAD
     return ", ".join(p for p in (head, BODY_TEXT, appearance) if p)
 
@@ -631,7 +632,7 @@ def _texts_fingerprint(character_name: str, views, profile: Dict[str, Any], *, s
     ``words``: the appearance words of the front's block instead of today's."""
     payload: Dict[str, Any] = {view: [None if picture else
                                       _fingerprint_form(base_character(character_name, view, profile=profile,
-                                                                       **({"words": words} if words else {}))),
+                                                                       **({} if words is None else {"words": words}))),
                                       *base_prompt(character_name, view, profile=profile, picture=picture)]
                                for view in views}
     if "front" in views:
@@ -740,7 +741,7 @@ def recorded_fingerprint(character_name: str, signature: str, view: str, meta: D
     if not recorded or recorded == current:
         return recorded
     front = meta if view == "front" else _front_sidecar(character_name, signature)
-    if front.get(MADE_WITH_WORDS) and recorded == _texts_fingerprint(
+    if MADE_WITH_WORDS in front and recorded == _texts_fingerprint(
             character_name, BASE_VIEWS, _profile_of(character_name, profile), source=_front_source_of(front),
             picture=False, words=front[MADE_WITH_WORDS]):
         return current
@@ -839,6 +840,14 @@ def _stored_base_for(character_name: str, identity: str) -> Optional[str]:
 _stored_base_memo: Dict[str, Tuple[Any, Optional[str]]] = {}
 
 
+def _named_base(character_name: str, identity: str) -> bool:
+    """Whether the stored set NAMED ``identity`` is that body: its front sidecar records this identity, or none (a set
+    from before the record). A refresh keeps the name and records the identity of what it made."""
+    from app.core.model_refs import find_ref_image
+    return (find_ref_image(character_name, "tpose", identity) is not None
+            and _front_sidecar(character_name, identity).get("base_identity") in (None, "", identity))
+
+
 def stored_base_of_head(character_name: str, head: Optional[str], *,
                         profile: Optional[Dict[str, Any]] = None) -> Optional[str]:
     """The signature of the stored base set whose identity is
@@ -846,10 +855,10 @@ def stored_base_of_head(character_name: str, head: Optional[str], *,
     body a hairstyle with this head (None = the head worn now) stands on, when it is built; None when none
     is stored."""
     from app.core import body_shape, full_body_reference
-    from app.core.model_refs import current_profile_image, find_ref_image
+    from app.core.model_refs import current_profile_image
     profile = _profile_of(character_name, profile)
     identity = base_identity(character_name, profile=profile, head=head)
-    if find_ref_image(character_name, "tpose", identity) is not None:
+    if _named_base(character_name, identity):
         return identity
     stored = _stored_base_for(character_name, identity)
     if (stored or body_shape.uses_sliders(profile)
@@ -859,7 +868,7 @@ def stored_base_of_head(character_name: str, head: Optional[str], *,
     # and is outdated by its reference (``front_reference_state``), which only a person refreshes.
     picked = full_body_reference.base_image(character_name, profile=profile) is not None
     before = _identity_of(character_name, profile, head, reference=not picked)
-    if find_ref_image(character_name, "tpose", before) is not None:
+    if _named_base(character_name, before):
         return before
     return _stored_base_for(character_name, before)
 
@@ -886,10 +895,19 @@ def base_signature(character_name: str, *, profile: Optional[Dict[str, Any]] = N
     its files (``model_refs/tpose*_<sig>``, ``model3d/<sig>.glb``, the outfit
     models' ``base_signature``): the stored set that belongs to the current
     ``base_identity`` (``stored_base_of_head`` with the head worn now), else the identity itself (the
-    name the next render gets). Prompt wording is NOT part of it."""
+    name the next render gets) — or, while that name holds another body (``_named_base``), a free name made from
+    it. Prompt wording is NOT part of it."""
+    from app.core.model_refs import find_ref_image
     profile = _profile_of(character_name, profile)
-    return (stored_base_of_head(character_name, None, profile=profile)
-            or base_identity(character_name, profile=profile))
+    stored = stored_base_of_head(character_name, None, profile=profile)
+    if stored:
+        return stored
+    name = identity = base_identity(character_name, profile=profile)
+    n = 1
+    while find_ref_image(character_name, "tpose", name) is not None:
+        n += 1
+        name = "base" + hashlib.md5(f"{identity}:{n}".encode("utf-8")).hexdigest()[:8]
+    return name
 
 
 def prompts_current(character_name: str, signature: str, *, profile: Optional[Dict[str, Any]] = None) -> bool:

@@ -53,6 +53,11 @@ mesh + rig (shape) = 6 + 5 = 11 orders (I = image, M = mesh, R = rig; p = plain,
        [image name, size], no ``front_reference``): after the stamp the same body, the three answers, prompts current —
        also after age 30 -> 62. The words are no reason any more; a reworded text of the program is one as ever
        (``BODY_TEXT`` with one more clause: "older_prompts").
+    A refresh keeps the file name of a set and records whose body it is now, so a name alone finds no body:
+    T6 ``Turns``: built from a reference (6 orders), the reference taken away, a manual Build (6, from text, age 30,
+       the same name). Age 62: another body, missing for the Build, no candidate, and the automatic Build makes it (6).
+    T7 ``Back``: built from text at 30, refreshed from a reference, 62, refreshed from text under the first name. Age 30
+       again: that body is the 62 one, so it is missing and built (6) under a name of its own, and then nothing is due.
 [O] Old code, pinned to d2ceaea6e: the shape key reads the caller's variant alone; the identity always hashes the words.
 """
 import hashlib
@@ -443,6 +448,44 @@ def main() -> int:
         base_body.BODY_TEXT += ", light freckles"
         check("[T5] another text of the program counts", base_body.base_refresh_plan(name)["reason"], "older_prompts")
         base_body.BODY_TEXT = body_text
+
+        def fresh(who):
+            """A naked character without a profile image, with a picture for a full-body reference."""
+            check(f"create {who}", save_character_profile(
+                who, {"template": "human-roleplay", "gender": "female", "age": 30, "height": 168}, create_new=True), True)
+            folder = get_character_images_dir(who)
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "full.png").write_bytes(png((70, 80, 90)))
+            return who, folder
+
+        def due():
+            return (base_body.base_refresh_plan(name, missing=True)["reason"],
+                    base_refresh._judge(name, get_character_profile(name)))
+
+        six = ["I"] * 4 + ["Mp", "Rp"]
+        name, gallery = fresh("Turns")
+        pick("full.png")
+        check("[T6] built from the reference", build(), six)
+        first = ids()[0]
+        change(full_body_reference={})
+        check("[T6] a manual Build from text, the same name", (build(automatic=False), ids()[0]), (six, first))
+        check("[T6] nothing due", answers(), ("", None, []))
+        change(age=62)
+        check("[T6] another age, another body", ids()[0] != first, True)
+        check("[T6] missing, no candidate, built", (due(), build()), (("missing", None), six))
+
+        name, gallery = fresh("Back")
+        check("[T7] built from text", build(), six)
+        first = ids()[0]
+        pick("full.png")
+        check("[T7] refreshed from the reference", (build(automatic=False), ids()[0]), (six, first))
+        change(age=62)
+        change(full_body_reference={})
+        check("[T7] refreshed from text at 62", (build(automatic=False), ids()[0]), (six, first))
+        change(age=30)
+        check("[T7] at 30 again, not the body of 62", ids()[0] != first, True)
+        check("[T7] missing, no candidate, built", (due(), build()), (("missing", None), six))
+        check("[T7] a name of its own, current", (ids()[0] != first, answers()), (True, ("", None, [])))
 
         print(f"[O] old code {OLD_COMMIT}")
 

@@ -1564,8 +1564,8 @@ def _stamp_base_set(name: str, refs: Path, signature: str, profile: Dict[str, An
         earlier = {old, _fingerprint_with_words(name, profile, "")}
         new = base_body.prompt_fingerprint(name, profile=profile, source=source, picture=True)
     elif base_body.profile_image_id(name, profile)[0]:
-        made_with = {base_body.MADE_WITH_WORDS: front.get(base_body.MADE_WITH_WORDS)
-                     or base_body.base_appearance(name, profile=profile, base_fragments=True)}
+        made_with = {} if base_body.MADE_WITH_WORDS in front else {
+            base_body.MADE_WITH_WORDS: base_body.base_appearance(name, profile=profile, base_fragments=True)}
     else:
         identity = _identity_with_words(name, profile)
     paths = {front_path: front, **{p: _read_sidecar_dict(p) for p in sorted(refs.glob(f"tpose*_{signature}.json"))}}
