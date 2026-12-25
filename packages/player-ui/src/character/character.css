@@ -307,6 +307,12 @@
   min-width: 0;
 }
 
+/* The inside of one message (Toast.tsx); the box itself is the host's. */
+.ga-toast-text { min-width: 0; max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; user-select: text; }
+.ga-toast-count { flex: none; opacity: 0.85; font-variant-numeric: tabular-nums; }
+.ga-toast-close { flex: none; margin: -2px -4px -2px 0; padding: 0 6px; border: 0; background: none; color: inherit; font: inherit; line-height: 1.5; cursor: pointer; }
+.ga-toast-close:hover { text-decoration: underline; }
+
 /* Sub-tab bar inside a detail panel (e.g. Characters detail: General / Soul /
    Behavior / …). A simple wrapping row of pill buttons. */
 .ga-subtabs {

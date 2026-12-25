@@ -2490,8 +2490,6 @@ def _build_settings_html() -> str:
     </div>
 </div>
 
-<div class="toast" id="toast"></div>
-
 <script src="/static/admin/admin-core.js"></script>
 <script src="/static/admin/model-combobox.js"></script>
 <script src="/static/admin/settings.js"></script>
@@ -2586,8 +2584,6 @@ def _build_users_html() -> str:
         </div>
     </div>
 </div>
-
-<div class="toast" id="toast"></div>
 
 <script src="/static/admin/admin-core.js"></script>
 <script src="/static/admin/users.js"></script>

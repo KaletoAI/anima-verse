@@ -321,10 +321,7 @@ function escapeHtml(s) {
 }
 
 function toast(msg, type) {
-    const t = document.getElementById('toast');
-    t.textContent = msg;
-    t.className = 'toast ' + (type === 'error' ? 'error' : '') + ' show';
-    setTimeout(() => t.classList.remove('show'), 2500);
+    window.AdminCore.toast(msg, type);
 }
 
 loadAll();

@@ -2432,10 +2432,7 @@ function esc(s) {
 }
 
 function toast(msg, type) {
-    const t = document.getElementById('toast');
-    t.textContent = msg;
-    t.className = 'toast ' + type + ' show';
-    setTimeout(() => t.classList.remove('show'), 3000);
+    window.AdminCore.toast(msg, type);
 }
 
 // Start

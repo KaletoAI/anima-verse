@@ -1,12 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-
-type ToastKind = 'info' | 'error' | 'success'
-
-interface ToastState {
-  msg: string
-  kind: ToastKind
-  nonce: number
-}
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useI18n } from './I18nProvider'
+import { NOTE_MS, addToast, visibleToasts, type ToastEntry, type ToastKind } from './toastStack'
 
 interface ToastValue {
   toast: (msg: string, kind?: ToastKind) => void
@@ -14,25 +8,48 @@ interface ToastValue {
 
 const ToastContext = createContext<ToastValue | null>(null)
 
+/**
+ * The messages at the edge of the screen. They stack; an error stays until it is closed (it often carries the reason
+ * of a refusal, which must be readable and copyable), a note or a success goes by itself. Rules: `toastStack.ts`.
+ */
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<ToastState | null>(null)
+  const { t } = useI18n()
+  const [list, setList] = useState<ToastEntry[]>([])
+  const nextId = useRef(0)
 
-  const toast = useCallback((msg: string, kind: ToastKind = 'info') => {
-    setState({ msg, kind, nonce: Date.now() })
+  const close = useCallback((id: number) => {
+    setList((prev) => prev.filter((entry) => entry.id !== id))
   }, [])
 
-  useEffect(() => {
-    if (!state) return
-    const id = window.setTimeout(() => setState(null), 2200)
-    return () => window.clearTimeout(id)
-  }, [state])
+  const toast = useCallback((msg: string, kind: ToastKind = 'info') => {
+    const id = ++nextId.current
+    setList((prev) => addToast(prev, msg, kind, id))
+    if (kind !== 'error') window.setTimeout(() => close(id), NOTE_MS)
+  }, [close])
 
+  const value = useMemo(() => ({ toast }), [toast])
+  const { shown, waiting } = visibleToasts(list)
   return (
-    <ToastContext.Provider value={{ toast }}>
+    <ToastContext.Provider value={value}>
       {children}
-      {state ? (
-        <div className={`ga-toast ga-toast-${state.kind}`} role="status">
-          {state.msg}
+      {shown.length ? (
+        <div className="ga-toasts">
+          {waiting ? (
+            <div className="ga-toast">
+              <span>{t('{n} more').replace('{n}', String(waiting))}</span>
+              <button type="button" className="ga-toast-close" onClick={() => setList([])}>{t('Close all')}</button>
+            </div>
+          ) : null}
+          {shown.map((entry) => (
+            <div key={entry.id} className={`ga-toast ga-toast-${entry.kind}`} role={entry.kind === 'error' ? 'alert' : 'status'}>
+              <span className="ga-toast-text">{entry.msg}</span>
+              {entry.count > 1 ? <span className="ga-toast-count">×{entry.count}</span> : null}
+              {entry.kind === 'error' ? (
+                <button type="button" className="ga-toast-close" aria-label={t('Close')} title={t('Close')}
+                  onClick={() => close(entry.id)}>×</button>
+              ) : null}
+            </div>
+          ))}
         </div>
       ) : null}
     </ToastContext.Provider>

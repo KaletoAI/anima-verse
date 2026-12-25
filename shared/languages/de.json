@@ -736,6 +736,8 @@
     "Clicking a row previews that mesh; the tier buttons decide which file the 3D clients get.": "Ein Klick auf eine Zeile zeigt das Mesh in der Vorschau; die Stufen-Buttons entscheiden, welche Datei die 3D-Clients bekommen.",
     "Clip model to room bounds": "Modell an der Raum-Hülle abschneiden",
     "Close": "Schließen",
+    "Close all": "Alle schließen",
+    "{n} more": "{n} weitere",
     "Close the ring; the map’s Save stores the height area": "Den Ring schließen; das Speichern der Karte legt die Höhenfläche ab",
     "Close the ring; the map’s Save stores the area": "Den Ring schließen; das Speichern der Karte legt die Fläche ab",
     "Turn the line into an area; the map’s Save stores it": "Aus der Linie eine Fläche machen; das Speichern der Karte legt sie ab",

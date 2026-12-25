@@ -129,24 +129,39 @@ html, * {
   padding: 24px;
 }
 
-/* Toast — bottom-right ephemeral status. */
-.ga-toast {
+/* Messages — a stack at the bottom right (packages/player-ui/src/Toast.tsx). The stack itself lets clicks through. */
+.ga-toasts {
   position: fixed;
   bottom: 20px;
   right: 20px;
-  padding: 10px 16px;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(460px, calc(100vw - 40px));
+  pointer-events: none;
+}
+
+.ga-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border: 1px solid var(--border, #30363d);
   border-radius: 6px;
   font-size: 13px;
-  color: #fff;
-  background: var(--secondary, #238636);
+  color: var(--text, #e6edf3);
+  background: var(--bg-container, #161b22);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
-  z-index: 2000;
+  pointer-events: auto;
   animation: ga-toast-fade 0.2s ease-out;
 }
 
-.ga-toast-error {
-  background: var(--danger, #da3633);
-}
+.ga-toast-success { background: var(--secondary, #238636); border-color: #2ea043; color: #fff; }
+.ga-toast-error { background: var(--danger, #da3633); border-color: #f85149; color: #fff; }
 
 @keyframes ga-toast-fade {
   from { opacity: 0; transform: translateY(6px); }

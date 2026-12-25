@@ -64,9 +64,6 @@ td .actions { display: flex; gap: 6px; }
 }
 .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; border-top: 1px solid #30363d; padding-top: 12px; }
 .error-msg { color: #f85149; font-size: 12px; margin-bottom: 8px; display: none; }
-.toast { position: fixed; bottom: 20px; right: 20px; background: #238636; color: #fff; padding: 10px 16px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 2000; }
-.toast.show { opacity: 1; }
-.toast.error { background: #da3633; }
 
 /* Inline note under the toolbar — used after a password reset to say how many
    sessions of the target user were signed out. Not a toast: it has to stay

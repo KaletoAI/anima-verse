@@ -1112,13 +1112,26 @@
 .ga-btn-sm { padding: 3px 8px; font-size: 12px; }
 .ga-hint { color: var(--text-muted, #8b949e); font-size: 12px; }
 
-.ga-toast {
+.ga-toasts {
   position: fixed;
   bottom: 16px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 2100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   max-width: min(420px, 80vw);
+  pointer-events: none;
+}
+.ga-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+  box-sizing: border-box;
+  pointer-events: auto;
   padding: 8px 14px;
   border-radius: 8px;
   border: 1px solid var(--border, #30363d);

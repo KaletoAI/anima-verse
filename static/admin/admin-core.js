@@ -1,5 +1,5 @@
 // Shared server-admin UI helpers (HTML/JS escaping, URL guard, 401 redirect,
-// debounce, accessible modal dialog, and the draft of a record with its Save bar).
+// debounce, messages, accessible modal dialog, and the draft of a record with its Save bar).
 
 function escapeHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -35,6 +35,63 @@ function debounce(fn, delayMs) {
         if (timer !== null) clearTimeout(timer);
         timer = setTimeout(() => { timer = null; fn.apply(this, args); }, delayMs);
     };
+}
+
+const TOASTS_VISIBLE = 4;
+const NOTE_MS = 3000;
+const TOAST_LOOKS = {
+    error: 'background:#da3633;border:1px solid #f85149;color:#fff;',
+    success: 'background:#238636;border:1px solid #2ea043;color:#fff;',
+    info: 'background:#161b22;border:1px solid #30363d;color:#e6edf3;',
+};
+let toasts = []; // { message, kind, count, box }, the newest last
+
+function toastBox(text, kind, label, onClose) {
+    const box = document.createElement('div');
+    box.style.cssText = 'display:flex;gap:10px;align-items:flex-start;max-width:100%;box-sizing:border-box;padding:10px 14px;'
+        + 'border-radius:6px;pointer-events:auto;box-shadow:0 6px 18px rgba(0,0,0,0.4);' + TOAST_LOOKS[kind];
+    const words = document.createElement('span');
+    words.textContent = text;
+    words.style.cssText = 'min-width:0;max-height:30vh;overflow-y:auto;overflow-wrap:anywhere;';
+    box.appendChild(words);
+    if (label) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        if (label === '×') button.setAttribute('aria-label', 'Close');
+        button.style.cssText = 'flex:none;border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0 4px;';
+        button.addEventListener('click', onClose);
+        box.appendChild(button);
+    }
+    return box;
+}
+
+function showToasts(next) {
+    toasts = next;
+    let stack = document.getElementById('admin-toasts');
+    if (!stack) {
+        stack = document.createElement('div');
+        stack.id = 'admin-toasts';
+        stack.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:2000;display:flex;flex-direction:column;'
+            + 'align-items:flex-end;gap:8px;max-width:min(460px,calc(100vw - 40px));pointer-events:none;font-size:13px;';
+        document.body.appendChild(stack);
+    }
+    const boxes = toasts.slice(-TOASTS_VISIBLE).map(entry => entry.box);
+    const waiting = toasts.length - TOASTS_VISIBLE;
+    if (waiting > 0) boxes.unshift(toastBox(waiting + ' more', 'info', 'Close all', () => showToasts([])));
+    stack.replaceChildren(...boxes);
+}
+
+/** A message at the bottom right, by the rules of packages/player-ui/src/toastStack.ts: they stack (4 are shown, equal
+ *  ones counted), an error stays until it is closed, a note goes after 3 s. `kind`: 'info' | 'success' | 'error'. */
+function toast(message, kind = 'info') {
+    const same = toasts.find(entry => entry.message === message && entry.kind === kind);
+    const entry = { message, kind, count: (same ? same.count : 0) + 1 };
+    const close = () => showToasts(toasts.filter(other => other !== entry));
+    entry.box = toastBox(message + (entry.count > 1 ? ' ×' + entry.count : ''), kind, kind === 'error' ? '×' : '', close);
+    entry.box.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    showToasts([...toasts.filter(other => other !== same), entry]);
+    if (kind !== 'error') setTimeout(close, NOTE_MS);
 }
 
 function askDialog(build, cancelValue = null) {
@@ -275,6 +332,7 @@ if (typeof window !== 'undefined') {
         askDialog,
         askDiscard,
         tell,
+        toast,
         recordDraft,
     };
 }
