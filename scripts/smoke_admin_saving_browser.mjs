@@ -1195,7 +1195,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     const frame = page.locator('#content iframe')
     await frame.waitFor()
     for (const again of [false, true]) {
-      if (again) { await page.reload(); await frame.waitFor() }
+      if (again) { await settle(); await page.reload(); await frame.waitFor() } // settled: a reload in the middle of its first request logs an error
       assert.deepEqual([new URL(page.url()).pathname + new URL(page.url()).hash, await frame.getAttribute('src')], ['/admin/settings#_agent_loop', '/admin/agent-loop'])
     }
     await settle()
