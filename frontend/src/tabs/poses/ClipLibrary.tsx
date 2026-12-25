@@ -71,6 +71,7 @@ import { generatedBadge, isStudioClip } from './generatedClip'
 import { clipLamp, finaleKinds as finaleKindsOf, kindLamp, runSaveWrites, saveSteps, setLetter } from './clipStatus'
 import type { SaveWrite } from './clipStatus'
 import { LampDot } from './StatusLamp'
+import { useConfirm } from '../../lib/useConfirm'
 
 interface ApiClipRow extends BaseApiClipRow {
   generator?: string
@@ -223,7 +224,7 @@ interface Row {
   missing: boolean
 }
 
-type ActionKind = 'kind' | 'set' | 'library' | 'delete'
+type ActionKind = 'kind' | 'set' | 'library'
 
 interface PoseRef {
   key: string
@@ -311,6 +312,7 @@ export function ClipLibrary({
   // "Move to set" with a set that does not exist yet — the select then hands
   // over to a free text field instead of snapping back on every keystroke.
   const [customSet, setCustomSet] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
   const [error, setError] = useState('')
   // The body of a rename/move the server refused with 409 (the name is taken).
   // It is kept so the "Replace" button can send exactly that call again, this
@@ -1276,7 +1278,12 @@ export function ClipLibrary({
           <button
             type="button"
             className="ga-btn ga-btn-sm ga-btn-danger"
-            onClick={() => openAction(clip, 'delete')}
+            disabled={busy}
+            onClick={() => ask({ title: t('Delete clip'), run: () => run(clip, null),
+              message: [
+                `${clip.filename || relOf(clip)}\n${clip.role ? t('Delete this file? It is one half of a pair — both halves go together.') : t('Delete this file?')}`,
+                usage[clip.kind]?.length ? `${t('Poses that play this kind')}: ${usage[clip.kind].join(', ')}` : '',
+              ].filter(Boolean).join('\n') })}
           >
             {t('Delete')}
           </button>
@@ -1375,30 +1382,6 @@ export function ClipLibrary({
               {t('Cancel')}
             </button>
             {replaceNode(clip)}
-          </div>
-        ) : null}
-
-        {open === 'delete' ? (
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.82em' }}>
-              {clip.role
-                ? t('Delete this file? It is one half of a pair — both halves go together.')
-                : t('Delete this file?')}
-              {usage[clip.kind]?.length
-                ? ` ${t('Poses that play this kind')}: ${usage[clip.kind].join(', ')}`
-                : ''}
-            </span>
-            <button
-              type="button"
-              className="ga-btn ga-btn-sm ga-btn-danger"
-              disabled={busy}
-              onClick={() => run(clip, null)}
-            >
-              {t('Delete')}
-            </button>
-            <button type="button" className="ga-btn ga-btn-sm" onClick={() => setAction(null)}>
-              {t('Cancel')}
-            </button>
           </div>
         ) : null}
       </li>
@@ -2008,6 +1991,7 @@ export function ClipLibrary({
           </div>
         )}
       </section>
+      {confirmDialog}
       <ConfirmDialog open={pendingSwitch !== null} title={t('Discard unsaved changes?')}
         message={t('The open clip has edits that were never saved (dials, heights, contacts, bend limits or root angle). Opening another clip or set discards them.')}
         confirmLabel={t('Discard')} danger

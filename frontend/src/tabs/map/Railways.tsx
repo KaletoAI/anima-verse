@@ -17,6 +17,7 @@ import { markOf, useVariantMarks } from '../../lib/variantMarks'
 import { useMapView } from './MapCanvas'
 import { blockerBoxCorners, worldPolyToPath, worldToScreen } from './mapMath'
 import { PolygonHandles } from './PolygonHandles'
+import { useConfirm } from '../../lib/useConfirm'
 
 type Pt = [number, number]
 
@@ -93,7 +94,6 @@ export interface RailwaysApi {
   dirty: boolean
   busy: boolean
   error: string
-  confirmDelete: string
   reload: () => Promise<void>
   startNew: () => void
   edit: (row: SceneryRow) => void
@@ -104,7 +104,6 @@ export interface RailwaysApi {
   finishPath: () => void
   discard: () => void
   save: () => Promise<void>
-  askDelete: (id: string) => void
   remove: (id: string) => Promise<void>
   /** A click on the map while the railway tool is in hand. */
   mapClick: (x: number, z: number) => void
@@ -122,7 +121,6 @@ export function useRailways({ onSaved }: {
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState('')
 
   const reload = useCallback(async () => {
     try {
@@ -139,7 +137,6 @@ export function useRailways({ onSaved }: {
     setDrawing(false)
     setDirty(false)
     setError('')
-    setConfirmDelete('')
   }, [])
   const startNew = useCallback(() => {
     discard()
@@ -209,9 +206,9 @@ export function useRailways({ onSaved }: {
   }, [write])
 
   return {
-    rows: data.scenery, viaducts: data.viaducts, draft, drawing, train, dirty, busy, error, confirmDelete,
+    rows: data.scenery, viaducts: data.viaducts, draft, drawing, train, dirty, busy, error,
     reload, startNew, edit, startTrain, patchDraft, patchTrain, setLabel, finishPath, discard, save,
-    askDelete: setConfirmDelete, remove, mapClick,
+    remove, mapClick,
   }
 }
 
@@ -303,20 +300,13 @@ export function RailwayPanel({ rail, onFocus }: {
   onFocus: (x: number, z: number) => void
 }) {
   const { t } = useI18n()
+  const { ask, dialog: confirmDialog } = useConfirm()
   const { draft, train } = rail
   const marks = useVariantMarks()
   const viaducts = rail.rows.filter((r) => r.kind === 'viaduct')
   const linesOf = (id: string) => rail.rows.filter((r) => r.kind === 'train_line' && (r.spec as TrainSpec).viaduct_id === id)
 
-  const actions = (row: SceneryRow) => (rail.confirmDelete === row.id ? (
-    <>
-      <button type="button" className="ga-btn ga-btn-sm ga-btn-danger" disabled={rail.busy}
-        onClick={() => { void rail.remove(row.id) }}>
-        {row.kind === 'viaduct' && linesOf(row.id).length ? t('Really delete, with its trains') : t('Really delete')}
-      </button>
-      <button type="button" className="ga-btn ga-btn-sm" onClick={() => rail.askDelete('')}>{t('Cancel')}</button>
-    </>
-  ) : (
+  const actions = (row: SceneryRow) => (
     <>
       <button type="button" className="ga-btn ga-btn-sm" onClick={() => {
         rail.edit(row)
@@ -326,9 +316,14 @@ export function RailwayPanel({ rail, onFocus }: {
           onFocus((p[0][0] + mid[0]) / 2, (p[0][1] + mid[1]) / 2)
         }
       }}>{t('Edit')}</button>
-      <button type="button" className="ga-btn ga-btn-sm" onClick={() => rail.askDelete(row.id)}>{t('Delete')}</button>
+      <button type="button" className="ga-btn ga-btn-sm" disabled={rail.busy} onClick={() => ask({
+        title: row.kind === 'viaduct' ? t('Delete viaduct') : t('Delete train line'),
+        message: (row.kind === 'viaduct' && linesOf(row.id).length
+          ? t('“{name}” is deleted for good, with its train lines.') : t('“{name}” is deleted for good.'))
+          .replace('{name}', row.label || row.id),
+        run: () => rail.remove(row.id) })}>{t('Delete')}</button>
     </>
-  ))
+  )
 
   const saveBar = (ready: boolean) => (
     <>
@@ -460,6 +455,7 @@ export function RailwayPanel({ rail, onFocus }: {
       })}
       {rail.error ? <div className="ga-map-tray-hint ga-map-chip-warn" role="alert">{rail.error}</div> : null}
       <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" onClick={rail.startNew}>{t('Draw a viaduct')}</button>
+      {confirmDialog}
     </div>
   )
 }

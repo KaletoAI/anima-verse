@@ -40,6 +40,7 @@ import { RootMotionField } from './RootMotionField'
 import { rootMotionBlocksLoop, type RootMotionMode } from './rootMotion'
 import { inboxLamp } from './clipStatus'
 import { LampDot } from './StatusLamp'
+import { useConfirm } from '../../lib/useConfirm'
 
 /** The inbox path from the repository root (shared/models/…) — the absolute server path only in the mouse-over. */
 function relativeDir(dir: string): string {
@@ -255,6 +256,7 @@ export function ClipInbox({ onCreatePose, rootDropOf }: {
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
+  const { ask, dialog: confirmDialog } = useConfirm()
   const fileInput = useRef<HTMLInputElement | null>(null)
 
   const [data, setData] = useState<InboxData | null>(null)
@@ -1052,7 +1054,8 @@ export function ClipInbox({ onCreatePose, rootDropOf }: {
                     </button>
                   ) : null}
                   <button type="button" className="ga-btn ga-btn-sm ga-btn-danger"
-                    onClick={() => removeFiles(imported.files)}>
+                    onClick={() => ask({ title: t('Delete inbox file(s)'), run: () => removeFiles(imported.files),
+                      message: t('Deleted for good: {names}. The imported clip stays.').replace('{names}', imported.files.join(', ')) })}>
                     {t('Delete inbox file(s)')}
                   </button>
                 </>
@@ -1160,6 +1163,7 @@ export function ClipInbox({ onCreatePose, rootDropOf }: {
           </div>
         )}
       </section>
+      {confirmDialog}
     </div>
   )
 }

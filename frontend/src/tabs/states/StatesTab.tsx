@@ -10,6 +10,7 @@ import { ListPane } from '../../components/ListPane'
 import { IconPicker } from '../../components/IconPicker'
 import { ExportButton, ImportButton, PublishButton } from '../../components/ImportExport'
 import { UnsavedScopeProvider, useDiscardGuard, useDraft, useUnsavedScope } from '../../lib/useDraft'
+import { useConfirm } from '../../lib/useConfirm'
 
 /** A state names one pose per extension group (`{group id: pose id}`); the values are the package's (`rigs[].poses`). */
 type BonePose = Record<string, string>
@@ -144,7 +145,7 @@ function StatesPane() {
   const { guard, dialog: discardDialog } = useDiscardGuard(dirty)
   const [loading, setLoading] = useState(true)
   // In-app confirmation for the two destructive actions (no window.confirm).
-  const [confirmAction, setConfirmAction] = useState<'delete' | 'reset' | null>(null)
+  const { ask, dialog: confirmDialog } = useConfirm()
 
   const reload = useCallback(async () => {
     setLoading(true)
@@ -168,17 +169,14 @@ function StatesPane() {
   }, [data])
 
   const newFilter = useCallback(() => guard(() => {
-    setConfirmAction(null)
     loadDraft({ ...EMPTY_DRAFT })
   }), [guard, loadDraft])
 
   const editFilter = useCallback((f: PromptFilter) => guard(() => {
-    setConfirmAction(null)
     loadDraft(asDraft(f))
   }), [guard, loadDraft])
 
   const copyFilter = useCallback(() => {
-    setConfirmAction(null)
     setDraft((prev) => (prev
       ? { ...prev, id: '', isNew: true, source: '', originalId: '', maskedFields: [] }
       : prev))
@@ -245,22 +243,20 @@ function StatesPane() {
    *  for an override it uncovers the shared entry again. */
   const applyRemoval = useCallback(async () => {
     if (!draft || draft.isNew) return
-    const wasReset = confirmAction === 'reset'
+    const wasReset = draft.source === OVERRIDE
     try {
       await apiDelete(`/admin/prompt-filters/${encodeURIComponent(draft.originalId)}`)
       toast(wasReset ? t('Reset to the shared state') : t('Deleted'))
       await reload()
-      setConfirmAction(null)
       loadDraft(null)
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
-  }, [confirmAction, draft, loadDraft, reload, t, toast])
+  }, [draft, loadDraft, reload, t, toast])
 
   const move = useCallback(
     async (target: 'world' | 'shared') => {
       if (!draft || draft.isNew) return
-      setConfirmAction(null)
       try {
         await apiPost(`/admin/prompt-filters/${encodeURIComponent(draft.originalId)}/move`, { target })
         toast(target === 'shared' ? t('Moved to shared') : t('Moved to world'))
@@ -356,11 +352,14 @@ function StatesPane() {
             <DetailToolbar
               title={draft.id || t('New state')}
               onSave={save}
-              onCancel={() => { setConfirmAction(null); loadDraft(null) }}
+              onCancel={() => loadDraft(null)}
               dirty={dirty}
               onDelete={draft.isNew
                 ? undefined
-                : () => setConfirmAction(draft.source === OVERRIDE ? 'reset' : 'delete')}
+                : () => ask(draft.source === OVERRIDE
+                  ? { title: t('Reset to shared'), confirmLabel: t('Reset to shared'), run: applyRemoval,
+                    message: t('Drop the world entry "{id}" so the shared state applies again?').replace('{id}', draft.originalId) }
+                  : { title: t('Delete'), run: applyRemoval, message: t('Delete state "{id}"?').replace('{id}', draft.originalId) })}
               deleteLabel={draft.source === OVERRIDE ? t('Reset to shared') : undefined}
               onMove={draft.isNew ? undefined : move}
               storage={
@@ -371,28 +370,7 @@ function StatesPane() {
                     : 'world'
               }
             />
-            {confirmAction ? (
-              <div
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
-                  margin: '8px 0', padding: '8px 10px', borderRadius: 6,
-                  border: '1px solid #d29922', background: 'rgba(210, 153, 34, 0.12)',
-                }}
-              >
-                <span style={{ flex: '1 1 240px' }}>
-                  {confirmAction === 'reset'
-                    ? t('Drop the world entry "{id}" so the shared state applies again?')
-                      .replace('{id}', draft.originalId)
-                    : t('Delete state "{id}"?').replace('{id}', draft.originalId)}
-                </span>
-                <button className="ga-btn ga-btn-danger ga-btn-sm" onClick={applyRemoval}>
-                  {confirmAction === 'reset' ? t('Reset to shared') : t('Delete')}
-                </button>
-                <button className="ga-btn ga-btn-sm" onClick={() => setConfirmAction(null)}>
-                  {t('Cancel')}
-                </button>
-              </div>
-            ) : null}
+            {confirmDialog}
             {draft.source === OVERRIDE ? (
               <p className="ga-sched-muted">
                 {draft.maskedFields.length > 0

@@ -18,13 +18,14 @@
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiGet, apiPost, apiDelete } from '../../lib/api'
+import { ApiError, apiGet, apiPost, apiDelete } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { openLightbox } from '../../components/Lightbox'
 import { clockSettings, formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import { ExpressionCleanupButton, ExpressionCleanupPreview } from './ExpressionCleanupPreview'
 import { useExpressionCleanup } from './useExpressionCleanup'
 import { useExpressionAttempt } from '@anima/player-ui'
+import { useConfirm } from '../../lib/useConfirm'
 
 interface Expression {
   file: string
@@ -124,8 +125,7 @@ export function ExpressionsTab({ character, settings }: {
   const { t } = useI18n()
   const { toast } = useToast()
   const [items, setItems] = useState<Expression[] | null>(null)
-  const [confirmDel, setConfirmDel] = useState<string | null>(null)
-  const [confirmClear, setConfirmClear] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
   const [promptOf, setPromptOf] = useState<Expression | null>(null)
   const [busy, setBusy] = useState(false)
   /** Files whose Regenerate runs (file → attempt id). */
@@ -144,11 +144,11 @@ export function ExpressionsTab({ character, settings }: {
   }
 
   const load = useCallback(async () => {
-    if (!character) { setItems(null); return }
+    if (!character) return
     try { setItems((await apiGet<ExpressionsResp>(`/characters/${encodeURIComponent(character)}/expressions`)).expressions) }
-    catch { setItems([]) }
+    catch { setItems((shown) => shown ?? []) }   // what is shown stays
   }, [character])
-  useEffect(() => { load(); setConfirmDel(null); setConfirmClear(false) }, [load])
+  useEffect(() => { setItems(null); void load() }, [load])
   const cleanup = useExpressionCleanup(character, load)
 
   const imgUrl = (f: string) => `/characters/${encodeURIComponent(character)}/expressions/${encodeURIComponent(f)}`
@@ -159,7 +159,6 @@ export function ExpressionsTab({ character, settings }: {
     try {
       await apiDelete(`/characters/${encodeURIComponent(character)}/expressions/${encodeURIComponent(f)}`)
       setItems((d) => (d ? d.filter((e) => e.file !== f) : d))
-      setConfirmDel(null)
     } catch (e) { toast(t('Error') + ': ' + (e as Error).message, 'error') } finally { setBusy(false) }
   }
 
@@ -177,7 +176,9 @@ export function ExpressionsTab({ character, settings }: {
           if (a.state === 'pending' || a.state === 'running') continue
           if (a.state !== 'ready') toast(`${t('Regenerate failed')}: ${a.error || a.state}`, 'error')
         } catch (e) {
-          toast(t('Error') + ': ' + (e as Error).message, 'error')
+          // Only the server's "unknown attempt" ends it; without an answer the next round asks again.
+          if (!(e instanceof ApiError && e.status === 404)) continue
+          toast(t('Error') + ': ' + e.message, 'error')
         }
         delete next[file]
         ended = true
@@ -211,7 +212,6 @@ export function ExpressionsTab({ character, settings }: {
         `/characters/${encodeURIComponent(character)}/clear-expression-cache`, {})
       const n = typeof r?.deleted === 'number' ? r.deleted : 0
       toast(t('Expression cache cleared') + ` (${n})`)
-      setConfirmClear(false)
       await load()
     } catch (e) { toast(t('Error') + ': ' + (e as Error).message, 'error') } finally { setBusy(false) }
   }
@@ -223,6 +223,7 @@ export function ExpressionsTab({ character, settings }: {
 
   return (
     <>
+      {confirmDialog}
       <div className="ga-form" style={{ padding: 0 }}>
         {/* Header row: the template settings (expression set), then the actions */}
         <div className="ga-expr-header" style={{
@@ -234,20 +235,12 @@ export function ExpressionsTab({ character, settings }: {
               onClick={() => void generation.start({ default_expression: true, force: true })}>
               {generation.busy ? t('Rendering…') : t('Generate default expression')}
             </button>
-            {confirmClear ? (
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <span style={{ fontSize: '0.82em' }}>{t('Clear ALL cached expressions?')}</span>
-                <button type="button" className="ga-btn ga-btn-sm ga-btn-danger" disabled={busy} onClick={clearCache}>
-                  {busy ? t('Clearing…') : t('Clear')}
-                </button>
-                <button type="button" className="ga-btn ga-btn-sm" onClick={() => setConfirmClear(false)}>{t('Cancel')}</button>
-              </div>
-            ) : (
-              <button type="button" className="ga-btn ga-btn-sm ga-btn-danger"
-                disabled={!files.length && items !== null} onClick={() => setConfirmClear(true)}>
-                {t('Clear expression cache')}
-              </button>
-            )}
+            <button type="button" className="ga-btn ga-btn-sm ga-btn-danger"
+              disabled={busy || (!files.length && items !== null)}
+              onClick={() => ask({ title: t('Clear expression cache'), confirmLabel: t('Clear'), run: clearCache,
+                message: t('Clear ALL cached expressions?') })}>
+              {t('Clear expression cache')}
+            </button>
             <ExpressionCleanupButton cleanup={cleanup} />
           </div>
           {/* The counts close the same row instead of taking one of their own. */}
@@ -274,7 +267,6 @@ export function ExpressionsTab({ character, settings }: {
                 </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
             {g.items.map((e) => {
-              const confirming = confirmDel === e.file
               const pieces = piecesText(e.equipped_pieces)
               const tip = [
                 `expression: ${e.expression_key || '—'}`, `set: ${e.expression_set || '—'}`, `mood: ${e.mood || '—'}`,
@@ -293,29 +285,15 @@ export function ExpressionsTab({ character, settings }: {
                     <img src={imgUrl(e.file)} alt={e.file} loading="lazy" title={tip}
                       onClick={() => openLightbox({ src: imgUrl(e.file), alt: e.file })}
                       style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', cursor: 'zoom-in' }} />
-                    {confirming ? (
-                      <div style={{
-                        position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
-                        alignItems: 'center', justifyContent: 'center', gap: 8, padding: 8,
-                        background: 'rgba(10,12,16,0.86)', textAlign: 'center',
-                      }}>
-                        <span style={{ fontSize: '0.82em' }}>{t('Delete this expression?')}</span>
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button type="button" className="ga-btn ga-btn-sm ga-btn-danger" disabled={busy} onClick={() => del(e.file)}>
-                            {busy ? t('Deleting…') : t('Delete')}
-                          </button>
-                          <button type="button" className="ga-btn ga-btn-sm" onClick={() => setConfirmDel(null)}>{t('Cancel')}</button>
-                        </div>
-                      </div>
-                    ) : (
-                      <button type="button" title={t('Delete expression')} aria-label={t('Delete expression')}
-                        onClick={() => setConfirmDel(e.file)}
-                        style={{
-                          position: 'absolute', top: 4, right: 4, width: 26, height: 26, borderRadius: 6,
-                          border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(20,22,28,0.7)',
-                          color: '#fff', cursor: 'pointer', lineHeight: 1, fontSize: '0.9em',
-                        }}>🗑</button>
-                    )}
+                    <button type="button" title={t('Delete expression')} aria-label={t('Delete expression')}
+                      disabled={busy}
+                      onClick={() => ask({ title: t('Delete expression'), run: () => del(e.file),
+                        message: t('“{name}” is deleted for good.').replace('{name}', e.expression_label || e.file) })}
+                      style={{
+                        position: 'absolute', top: 4, right: 4, width: 26, height: 26, borderRadius: 6,
+                        border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(20,22,28,0.7)',
+                        color: '#fff', cursor: 'pointer', lineHeight: 1, fontSize: '0.9em',
+                      }}>🗑</button>
                   </div>
                   {/* Parameter caption */}
                   <div style={{ padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: 2 }}>

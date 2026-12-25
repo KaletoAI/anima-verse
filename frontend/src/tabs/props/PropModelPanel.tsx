@@ -93,7 +93,6 @@ export function PropModelPanel({ propId, variant, variantUid, reloadKey, preview
     return target ? `/world/props/${enc}/variants/${target.index}` : null
   }, [enc, variantUid, prepareVariantOperation])
   const [info, setInfo] = useState<PropModelInfo | null>(null)
-  const [armedDel, setArmedDel] = useState<string | null>(null)
   const [uploadTier, setUploadTier] = useState<ModelTier>(DEFAULT_MODEL_TIER)
   const uploadRef = useRef<HTMLInputElement>(null)
   // What is being TYPED into a budget field, keyed `high`/`low`. An entry
@@ -113,7 +112,6 @@ export function PropModelPanel({ propId, variant, variantUid, reloadKey, preview
   }, [base])
 
   useEffect(() => {
-    setArmedDel(null)
     void load()
   }, [load, reloadKey])
 
@@ -132,7 +130,6 @@ export function PropModelPanel({ propId, variant, variantUid, reloadKey, preview
   const remove = useCallback(async (filename: string) => {
     const targetBase = await prepareBase(t('Delete model file'))
     if (!targetBase) return
-    setArmedDel(null)
     try {
       await apiDelete(`${targetBase}/models?file=${encodeURIComponent(filename)}`)
       if (preview === filename) onPreview('')
@@ -317,10 +314,8 @@ export function PropModelPanel({ propId, variant, variantUid, reloadKey, preview
               key={m.filename}
               model={m}
               shown={m.filename === shownFile}
-              armedDelete={armedDel === m.filename}
               onPreview={() => onPreview(m.filename)}
               onSelect={(tier) => { void select(m.filename, tier) }}
-              onArmDelete={setArmedDel}
               onDelete={() => { void remove(m.filename) }}
               onShrink={() => setShrinkFile({ file: m.filename, uid: variantUid })}
               shrinkAvailable={shrinkBackends.length > 0}

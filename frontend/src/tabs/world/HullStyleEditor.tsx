@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiPut } from '../../lib/api'
+import { useConfirm } from '../../lib/useConfirm'
 import { useDiscardGuard } from '../../lib/useDraft'
 
 export interface HullStyle {
@@ -41,6 +42,7 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
     return () => previous?.focus()
   }, [])
 
+  const { ask, dialog: confirmDialog } = useConfirm()
   const leave = () => { if (!busy) guard(onClose) }
 
   const save = async (reset: boolean) => {
@@ -103,11 +105,13 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
         <div className="ga-modal-footer" style={{ display: 'flex', gap: 8 }}>
           <button className="ga-btn ga-btn-sm" disabled={busy} onClick={() => { void save(false) }}>{t('Save as world override')}</button>
           {style.origin === 'world' ? <button className="ga-btn ga-btn-sm" disabled={busy}
-            onClick={() => { void save(true) }}>{t('Reset to shipped')}</button> : null}
+            onClick={() => ask({ title: t('Reset to shipped'), confirmLabel: t('Reset to shipped'), run: () => save(true),
+              message: t('The version of “{name}” of this world is deleted; the shipped one applies again.').replace('{name}', style.name) })}>{t('Reset to shipped')}</button> : null}
           <button className="ga-btn ga-btn-sm" disabled={busy} onClick={leave}>{t('Cancel')}</button>
         </div>
       </div>
     </div>
+    {confirmDialog}
     {discardDialog}
   </>, document.body,
   )

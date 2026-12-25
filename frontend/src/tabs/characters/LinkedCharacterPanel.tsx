@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { useUnsavedGuard } from '../../lib/useDraft'
+import { useConfirm } from '../../lib/useConfirm'
 
 /**
  * The core block `linked_characters` of a package panel section
@@ -61,6 +62,7 @@ export function LinkedCharacterPanel({
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
+  const { ask, dialog: confirmDialog } = useConfirm()
   const statusLabel = (status: string) =>
     status === 'dormant' ? t('dormant') : status === 'retired' ? t('retired') : t('present')
   const [state, setState] = useState<LinkState | null>(null)
@@ -168,7 +170,10 @@ export function LinkedCharacterPanel({
             {linked ? (
               <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
                 title={state.status !== 'present' ? '' : t('Stands in the world right now — revert first.')}
-                onClick={() => run(() => apiDelete(`/characters/${enc}/link`), 'Unlinked')}>
+                onClick={() => ask({ title: t('Unlink'), confirmLabel: t('Unlink'),
+                  message: t('{name} is no longer a body of {leader} and gets its own mind again: its own memories, thoughts and secrets.')
+                    .replace('{name}', character).replace('{leader}', state.leader),
+                  run: () => run(() => apiDelete(`/characters/${enc}/link`), 'Unlinked') })}>
                 {t('Unlink')}
               </button>
             ) : (
@@ -266,6 +271,7 @@ export function LinkedCharacterPanel({
         }}
         onClose={() => setConfirmBody(false)}
       />
+      {confirmDialog}
     </div>
   )
 }

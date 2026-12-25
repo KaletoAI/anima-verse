@@ -55,6 +55,7 @@ import {
   toSaveBody,
   type PendingFields,
 } from './pendingFields'
+import { useConfirm } from '../../lib/useConfirm'
 
 /**
  * Game-Admin "Characters" tab — list-detail like Activities / Rules /
@@ -226,7 +227,7 @@ export function CharactersTab() {
   const [creating, setCreating] = useState(false)
   // "New NPC" dialog — same deal; it runs the temporary-NPC pipeline itself.
   const [creatingNpc, setCreatingNpc] = useState(false)
-  const [confirmDel, setConfirmDel] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
   const [deleting, setDeleting] = useState(false)
   const [confirmWipe, setConfirmWipe] = useState(false)
   const [wiping, setWiping] = useState(false)
@@ -413,7 +414,6 @@ export function CharactersTab() {
   const goTo = useCallback(
     (name: string) => {
       setLeaveTo(null)
-      setConfirmDel(false)
       setSelected(name)
       reloadCurrent(name)
       if (leaveToSubTab.current) setSubTab(leaveToSubTab.current)
@@ -527,7 +527,6 @@ export function CharactersTab() {
     try {
       await apiDelete(`/characters/${encodeURIComponent(selected)}`)
       toast(t('Character deleted'))
-      setConfirmDel(false)
       setSelected('')
       setCurrent(null)
       setDraft(null)
@@ -1130,23 +1129,12 @@ export function CharactersTab() {
                     </div>,
                     document.body,
                   ) : null}
-                  {confirmDel ? (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: '0.82em', color: '#e0a356' }}>
-                        {t('Delete {name}? DB, images, memories — irreversible.').replace('{name}', selected)}
-                      </span>
-                      <button className="ga-btn ga-btn-sm ga-btn-danger" disabled={deleting} onClick={deleteCharacter}>
-                        {deleting ? t('Deleting…') : t('Delete')}
-                      </button>
-                      <button className="ga-btn ga-btn-sm" disabled={deleting} onClick={() => setConfirmDel(false)}>
-                        {t('Cancel')}
-                      </button>
-                    </span>
-                  ) : (
-                    <button className="ga-btn ga-btn-sm ga-btn-danger" onClick={() => setConfirmDel(true)}>
-                      {t('Delete character')}
-                    </button>
-                  )}
+                  <button className="ga-btn ga-btn-sm ga-btn-danger" disabled={deleting}
+                    onClick={() => ask({ title: t('Delete character'), run: deleteCharacter,
+                      message: t('Delete {name}? DB, images, memories — irreversible.').replace('{name}', selected) })}>
+                    {deleting ? t('Deleting…') : t('Delete character')}
+                  </button>
+                  {confirmDialog}
                 </>
               }
             />

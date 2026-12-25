@@ -33,6 +33,7 @@ import { closableDisabled, hairstyleLabel, isOwnMeshMode, meshModeOf } from './f
 import { useWardrobeGarments } from './useGarment'
 import { ConfirmDialog, PromptPreview } from '@anima/player-ui'
 import { thumbUrl, thumbWidth } from '@anima/player-ui'
+import { useConfirm } from '../../lib/useConfirm'
 
 // Anchor positions (x%, y%) in the image coordinate system (silhouette.svg).
 const SLOT_ANCHOR: Record<string, [number, number]> = {
@@ -283,6 +284,7 @@ export function WardrobeTab({ character, onOpenFigure }: {
   const [previewLoading, setPreviewLoading] = useState(false)
   const [previewError, setPreviewError] = useState('')
   const [confirmOutfitDelete, setConfirmOutfitDelete] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
   const selectedOutfit = data.outfit_sets.find((o) => o.id === selectedOutfitId)
 
   useEffect(() => {
@@ -525,7 +527,9 @@ export function WardrobeTab({ character, onOpenFigure }: {
                   ? <span style={{ fontSize: '0.72em', opacity: 0.6 }}>{t('worn')}</span>
                   : <button disabled={busy} style={btn()} onClick={() => act(`/inventory/characters/${enc}/equip`, { item_id: it.item_id })}>{t('Wear')}</button>}
                 <button disabled={busy} title={t('Remove from inventory')} style={{ ...btn(), borderColor: 'rgba(224,86,86,0.4)' }}
-                  onClick={() => removeItem(it.item_id)}>✕</button>
+                  onClick={() => ask({ title: t('Remove from inventory'), confirmLabel: t('Remove'), run: () => removeItem(it.item_id),
+                    message: t('“{name}” leaves the inventory of {character}. The item itself stays in the item library.')
+                      .replace('{name}', it.name).replace('{character}', character) })}>✕</button>
               </div>
               {garments ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingLeft: 50, minWidth: 0,
@@ -712,6 +716,7 @@ export function WardrobeTab({ character, onOpenFigure }: {
         onConfirm={() => { void deleteOutfit() }}
         onClose={() => setConfirmOutfitDelete(false)}
       />
+      {confirmDialog}
     </div>
   )
 }

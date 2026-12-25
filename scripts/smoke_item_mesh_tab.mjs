@@ -93,8 +93,6 @@ const requiredStrings = [
   'Use mesh of another item',
   'Delete mesh',
   'Delete mesh?',
-  'Confirm',
-  'Cancel',
 ];
 for (const str of requiredStrings) {
   const escaped = str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

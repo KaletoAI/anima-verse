@@ -98,6 +98,8 @@ INVENTORY["app/models/chat_stat_evaluations.py"] = ["commit_evaluation"]
 INVENTORY["app/core/motion_orders.py"] = ["publish"]
 # World Dev media lane (plan 2026-11-25-world-dev-free-media, Task 8): row state changes push "generation" to the admins.
 INVENTORY["app/core/world_dev_media.py"] = ["_notify_generation"]
+# An item picture that ended (made or failed) pushes "generation" to the admins (Items tab).
+INVENTORY["app/core/item_images.py"] = ["_finish"]
 INVENTORY["app/models/character.py"] += ["record_state_change", "adjust_status_effects", "set_state_flag", "write_placement"]
 # Plan E7 Task 7: a free avatar leader's settle pushes one "presence" (sync_topics.party_settled).
 INVENTORY["app/core/party_trail.py"] = ["note_report"]

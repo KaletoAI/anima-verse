@@ -144,6 +144,19 @@ def start_task(item: Dict[str, Any], *, alone: bool = False) -> str:
                                         makes=_makes(item["id"]), alone=alone)
 
 
+def _finish(task_id: str, error: str = "") -> None:
+    """Close the task and push "generation" to the admins — AFTER the close, so that a tab which reads the queue on
+    the push finds the outcome there."""
+    from app.core import sync_topics
+    if task_id:
+        try:
+            from app.core.task_queue import get_task_queue
+            get_task_queue().track_finish(task_id, error=error)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Item image: track_finish %s failed: %s", task_id, exc)
+    sync_topics.notify("generation", to=sync_topics.Admins())
+
+
 def generate_item_image_sync(
     item_id: str,
     overrides: Dict[str, Any] | None = None, *,
@@ -190,9 +203,7 @@ def _generate_item_image(item_id: str, overrides: Dict[str, Any] | None, *,
     overrides = overrides or {}
     item = get_item(item_id)
     if not item:
-        if task_id:
-            from app.core.task_queue import get_task_queue
-            get_task_queue().track_finish(task_id, error="the item is gone")
+        _finish(task_id, "the item is gone")
         return False
 
     if track and not task_id:
@@ -351,10 +362,4 @@ def _generate_item_image(item_id: str, overrides: Dict[str, Any] | None, *,
             track_error = str(exc) or type(exc).__name__
         raise
     finally:
-        if task_id:
-            err = "" if ok else (track_error or "no image produced")
-            try:
-                from app.core.task_queue import get_task_queue
-                get_task_queue().track_finish(task_id, error=err)
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("Item image [%s]: track_finish failed: %s", item_id, exc)
+        _finish(task_id, "" if ok else (track_error or "no image produced"))

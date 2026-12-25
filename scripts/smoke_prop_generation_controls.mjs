@@ -34,6 +34,7 @@ const { PropAssets } = await compile('PropAssets.tsx', {
   './PropWorkspaceDialog': { PropWorkspaceDialog: child },
   './propTypes': { PROP_EXTRA_VIEWS: ['back', 'left', 'right'], PROP_VARIANT_GENERATORS: [{ id: 'img2mesh', label: 'img2mesh' }] },
   '../../components/SliderInput': { SliderInput: child },
+  '../../lib/useConfirm': { useConfirm: () => ({ ask() {}, dialog: null }) },
   './variantFields': { DESC_ROWS_OPEN: 5, DESC_ROWS_REST: 2, DIM_FIELDS: [], SINK_LIMIT_M: 5 },
   './usePropWorkspace': { VIEW_LABEL: { back: 'Back view', left: 'Left view', right: 'Right view' } },
 });

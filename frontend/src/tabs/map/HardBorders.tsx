@@ -19,6 +19,7 @@ import { useMapView } from './MapCanvas'
 import { pointsBounds, worldPolyToPath, worldToScreen, type MapBounds } from './mapMath'
 import type { EnclosureResult } from './mapTypes'
 import { PolygonHandles } from './PolygonHandles'
+import { useConfirm } from '../../lib/useConfirm'
 
 type Pt = [number, number]
 
@@ -46,7 +47,6 @@ export interface HardBordersState {
   edgeDirty: boolean
   edgeError: string
   edgeSaving: boolean
-  removeArmed: boolean
   picking: boolean
   checking: boolean
   check: EnclosureResult | null
@@ -61,7 +61,6 @@ export interface HardBordersApi extends HardBordersState {
   closeDraft: () => void
   discardDraft: () => void
   saveEdge: () => Promise<void>
-  armRemove: (on: boolean) => void
   removeEdge: () => Promise<void>
   moveVertex: (i: number, x: number, z: number) => void
   deleteVertex: (i: number) => void
@@ -89,7 +88,6 @@ export function useHardBorders({ onSaved, viewBox }: {
   const [edgeClosed, setEdgeClosed] = useState(false)
   const [edgeError, setEdgeError] = useState('')
   const [edgeSaving, setEdgeSaving] = useState(false)
-  const [removeArmed, setRemoveArmed] = useState(false)
   const [picking, setPicking] = useState(false)
   const [checking, setChecking] = useState(false)
   const [check, setCheck] = useState<EnclosureResult | null>(null)
@@ -125,7 +123,6 @@ export function useHardBorders({ onSaved, viewBox }: {
     setEdgeDraft([])
     setEdgeClosed(false)
     setEdgeError('')
-    setRemoveArmed(false)
     setPicking(false)
   }, [])
   const startEdit = useCallback(() => {
@@ -133,7 +130,6 @@ export function useHardBorders({ onSaved, viewBox }: {
     setEdgeDraft(savedEdge.map((p) => [p[0], p[1]] as Pt))
     setEdgeClosed(true)
     setEdgeError('')
-    setRemoveArmed(false)
     setPicking(false)
   }, [savedEdge])
   const closeDraft = useCallback(() => {
@@ -160,7 +156,6 @@ export function useHardBorders({ onSaved, viewBox }: {
       setSavedEdge(r?.walk_bounds || null)
       setEdgeDraft(null)
       setEdgeClosed(false)
-      setRemoveArmed(false)
       // A check of the old edge says nothing about the new one.
       setCheck(null)
       setCheckError('')
@@ -177,7 +172,6 @@ export function useHardBorders({ onSaved, viewBox }: {
     await put(edgeDraft)
   }, [edgeClosed, edgeDraft, put])
   const removeEdge = useCallback(async () => {
-    setRemoveArmed(false)
     await put(null)
   }, [put])
 
@@ -262,9 +256,9 @@ export function useHardBorders({ onSaved, viewBox }: {
 
   return {
     savedEdge, edgeDraft, edgeClosed, edgeDirty, edgeError, edgeSaving,
-    removeArmed, picking, checking, check, checkError, useBounds, limitView,
+    picking, checking, check, checkError, useBounds, limitView,
     startDraw, startEdit, closeDraft, discardDraft, saveEdge,
-    armRemove: setRemoveArmed, removeEdge, moveVertex, deleteVertex,
+    removeEdge, moveVertex, deleteVertex,
     insertVertex, reloadEdge, mapClick, startPick, cancelPick, clearCheck,
     setUseBounds, setLimitView,
   }
@@ -321,6 +315,7 @@ interface HardBordersPanelProps {
 /** The tray of the Borders tool: world edge, then the enclosure check. */
 export function HardBordersPanel({ hb, mapDirty, onFocus }: HardBordersPanelProps) {
   const { t } = useI18n()
+  const { ask, dialog: confirmDialog } = useConfirm()
   const drawing = hb.edgeDraft !== null && !hb.edgeClosed
   const shown = hb.edgeDraft ?? hb.savedEdge
   const unsaved = mapDirty || hb.edgeDirty
@@ -377,24 +372,12 @@ export function HardBordersPanel({ hb, mapDirty, onFocus }: HardBordersPanelProp
             </button>
           ) : null}
           {hb.savedEdge && !drawing ? (
-            hb.removeArmed ? (
-              <>
-                <button type="button" className="ga-btn ga-btn-sm ga-btn-danger"
-                  disabled={hb.edgeSaving} onClick={() => { void hb.removeEdge() }}>
-                  {t('Really remove the edge')}
-                </button>
-                <button type="button" className="ga-btn ga-btn-sm"
-                  onClick={() => hb.armRemove(false)}>
-                  {t('Cancel')}
-                </button>
-              </>
-            ) : (
-              <button type="button" className="ga-btn ga-btn-sm"
-                disabled={hb.edgeSaving} onClick={() => hb.armRemove(true)}
-                title={t('Open the world on every side again')}>
-                {t('Remove edge')}
-              </button>
-            )
+            <button type="button" className="ga-btn ga-btn-sm"
+              disabled={hb.edgeSaving} onClick={() => ask({ title: t('Remove edge'), confirmLabel: t('Remove edge'), run: hb.removeEdge,
+                message: t('The drawn world edge is deleted for good; the world is open on every side again.') })}
+              title={t('Open the world on every side again')}>
+              {t('Remove edge')}
+            </button>
           ) : null}
         </div>
         {hb.edgeError ? (
@@ -491,6 +474,7 @@ export function HardBordersPanel({ hb, mapDirty, onFocus }: HardBordersPanelProp
           )
         ) : null}
       </div>
+      {confirmDialog}
     </>
   )
 }

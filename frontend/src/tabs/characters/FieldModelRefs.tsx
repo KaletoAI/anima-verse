@@ -41,6 +41,7 @@ import type { Freshness } from './FreshnessBadge'
 import { ViewMirrorButton } from './ViewMirrorButton'
 import { MIRROR_DONE, MIRROR_UNDONE, facingLine } from './viewFacingModel'
 import type { FacingPair, FacingTile, MirrorFollowup, Side } from './viewFacingModel'
+import { pollGoesOn } from '../../lib/guardedPoll'
 
 interface RefInfo {
   filename?: string
@@ -238,8 +239,7 @@ export function FieldModelRefs({
       setInfo(d)
       return d
     } catch {
-      setInfo({})
-      return null
+      return null   // what is shown stays; the poll asks again
     }
   }, [character, enc])
 
@@ -264,8 +264,8 @@ export function FieldModelRefs({
         timerRef.current = null
         const d = await load()
         if (pollIdRef.current !== id) return
-        const active = anyRunning(d, kindList) || anyScheduled(d, kindList) || buildRunning(d, kindList)
-        const fp = renderFingerprint(d, kindList)
+        const active = pollGoesOn(d, (a) => anyRunning(a, kindList) || anyScheduled(a, kindList) || buildRunning(a, kindList))
+        const fp = d ? renderFingerprint(d, kindList) : fingerprintRef.current
         // Cache-bust when the shown files changed — or when a render just
         // ended (a re-render keeps the filename; the sidecar stamp may lag).
         if (fp !== fingerprintRef.current || (wasActive && !active)) {
@@ -284,6 +284,9 @@ export function FieldModelRefs({
     },
     [load, kindList, stopPoll],
   )
+
+  // Another character's views never stay on screen, whatever the first read answers.
+  useEffect(() => { setInfo({}) }, [enc])
 
   // Reload whenever the character OR the outfit (refreshKey) changes, so a
   // switch to a different combination shows THAT combination's render. A

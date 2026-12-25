@@ -39,6 +39,10 @@ B5 explicit backend "Cloud" -> rendered on Cloud, meta without "routing".
 B6 time variant of a gallery image, no backend, rules timevariant ["Cloud"]
    -> new image, meta routing {"occasion":"timevariant","position":1,
    "spec":"Cloud"}, the reference slot carries the source image.
+B6b the image dialog of the same variant: compose_preview_core(variant_of="src.png", night) shows
+   "A mill by the river., at night, dark sky, …, evening mood" + the weather (the image has no room, the place is
+   open air); rendered with that text as the dialog's prompt, Cloud receives the very prompt it got in B6. A LoRA the
+   library does not associate with Cloud: 400 on an explicit pick (Cloud not asked), dropped on a routed render.
 B7 location background, rules location ["Cloud"] -> exactly one new
    gallery image; its meta has backend "Cloud" and routing
    {"occasion":"location","position":1,"spec":"Cloud"} (checked on the NEW
@@ -142,6 +146,9 @@ P12 (fix round 1) back view of a prop WITHOUT a front image, front_reference
    without a reference -> the cheaper Q-txt renders, Q-ref is never asked,
    and Q-txt gets no reference_images. (With has_ref=True — the old
    bool(front_reference) — the img2img preference would have picked Q-ref.)
+P13 POST generate-image with explicit backend "Cloud": the answer names the queue row (track_id). When the render
+   ends, the row is completed without an error, or - Cloud dead - failed with one, and exactly one "generation" push
+   goes to the admins AFTER the row is closed: the newest finished row at the push is that one.
 
 PART D — scene view + event image (occasions "scene_view", "event"; plan
 Task 14 + binding review note B2). Same fake pool as part B.
@@ -665,6 +672,21 @@ def part_b():
           cloud.calls[0]["params"].get("reference_images"),
           {"input_reference_image_1": str(src)})
 
+    shown = world_ops.compose_preview_core({"location_id": loc, "prompt_type": "night",
+                                            "variant_of": "src.png", "subject_only": True})["prompt"]
+    check("B6b the dialog shows the subject", shown.startswith(
+        "A mill by the river., at night, dark sky, moonlight, stars, dim lighting, evening mood"), True)
+    foreign = [{"name": "foreign.safetensors", "strength": 1.0}]
+    time.sleep(1.1)
+    asyncio.run(world_ops.generate_time_variant_core(loc, "src.png", "night", "", shown, loras=foreign))
+    check("B6b the same prompt from the dialog", cloud.calls[1]["prompt"], cloud.calls[0]["prompt"])
+    check("B6b routed: foreign LoRA dropped", "lora_inputs" in cloud.calls[1]["params"], False)
+    try:
+        asyncio.run(world_ops.generate_time_variant_core(loc, "src.png", "night", "Cloud", shown, loras=foreign))
+        check("B6b explicit: foreign LoRA", "no exception", "HTTPException 400")
+    except HTTPException as e:
+        check("B6b explicit: foreign LoRA", (e.status_code, len(cloud.calls)), (400, 2))
+
     set_routing({"location": ["Cloud"]})
     before = {p.name for p in world.get_gallery_dir(loc).glob("*.png")}
     time.sleep(1.1)
@@ -873,7 +895,33 @@ def part_p():
     check("P9 no thread, nobody asked", (started, len(gw.calls), len(cloud.calls)),
           ([], 0, 0))
 
+    from app.core import sync_topics
     from app.core.task_queue import get_task_queue
+    pushes = []
+    _notify = sync_topics.notify
+    sync_topics.notify = lambda topic, **kw: pushes.append(
+        (topic, type(kw["to"]).__name__,
+         [(t["status"], t["error"] or "") for t in get_task_queue().get_tracked_recent(1)]))
+    try:
+        class _Pick(_Req):
+            async def json(self):
+                return {"backend": "Cloud", "prompt": "x"}
+        for dead, name in ((False, "P13 picture"), (True, "P13 failure")):
+            pushes.clear()
+            install_pool(FakeBackend("Cloud", 5, "keywords", dead=dead))
+            answer = json.loads(asyncio.run(inventory_routes.generate_item_image_route(iid, _Pick())).body)
+            for t in threading.enumerate():
+                if t.name.startswith("item-img-"):
+                    t.join(timeout=30)
+            row = next((t for t in get_task_queue().get_tracked_recent() if t["task_id"] == answer.get("track_id")), {})
+            check(name + ": the queue row", (row.get("status"), bool(row.get("error"))),
+                  ("failed", True) if dead else ("completed", False))
+            check(name + ": one push, after the close",
+                  [p for p in pushes if p[0] == "generation"],
+                  [("generation", "Admins", [(row.get("status"), row.get("error") or "")])])
+    finally:
+        sync_topics.notify = _notify
+
     from app.imagegen.base import BackendBusyError
     track_errors = []
     _tq = get_task_queue()

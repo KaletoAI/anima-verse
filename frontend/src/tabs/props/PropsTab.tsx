@@ -28,6 +28,7 @@ import { propGenerationTarget, propGenerationAuthor, resolveVariantAfterBarrier,
 import type {
   ImageBackendInfo, MeshBackendInfo, PropFull, PropSourceImage, PropVariant, PropView, PropWorkspaceArea,
 } from './propTypes'
+import { pollGoesOn } from '../../lib/guardedPoll'
 
 export type { ImageBackendInfo, MeshBackendInfo, PropFull, PropMarker } from './propTypes'
 
@@ -51,7 +52,6 @@ export function PropsTab() {
   const [loaded, setLoaded] = useState(false)
   const [selected, setSelected] = useState('')
   const [area, setArea] = useState<PropWorkspaceArea>('overview')
-  const [armedDel, setArmedDel] = useState('')
   const [cacheBump, setCacheBump] = useState(0)
   const [creating, setCreating] = useState(false)
   const [libraryOpen, setLibraryOpen] = useState(false)
@@ -194,7 +194,7 @@ export function PropsTab() {
     const tick = async () => {
       n += 1
       const d = await load()
-      if (!d?.pending?.length) {
+      if (!pollGoesOn(d, (a) => !!a.pending?.length)) {
         if (pollRef.current) clearInterval(pollRef.current)
         pollRef.current = null
         setCacheBump((b) => b + 1)
@@ -211,20 +211,16 @@ export function PropsTab() {
   }, [load])
 
   useEffect(() => {
-    load().then((d) => { if (d?.pending?.length) startPoll() })
-    return () => { if (pollRef.current) clearInterval(pollRef.current) }
+    let gone = false
+    load().then((d) => { if (!gone && pollGoesOn(d, (a) => !!a.pending?.length)) startPoll() })
+    return () => { gone = true; if (pollRef.current) clearInterval(pollRef.current) }
   }, [load, startPoll])
 
   const remove = useCallback((id: string) => {
-    if (armedDel !== id) {
-      setArmedDel(id)
-      return
-    }
-    setArmedDel('')
     void apiDelete(`/world/props/${encodeURIComponent(id)}`)
       .then(() => { if (selected === id) setSelected(''); void load() })
       .catch((e) => toast(t('Error') + ': ' + (e as Error).message, 'error'))
-  }, [armedDel, selected, load, t, toast])
+  }, [selected, load, t, toast])
 
   const categories = useMemo(() => {
     const set = new Set<string>()
@@ -429,7 +425,6 @@ export function PropsTab() {
             cacheBump={cacheBump}
             onChanged={load}
             onDelete={() => remove(selectedProp.id)}
-            armedDelete={armedDel === selectedProp.id}
             onRegenerate={(plan, author) => setRegen({ id: selectedProp.id, meshOnly: plan.kind === 'existing' && author.has_source, plan, author,
               views: (['back', 'left', 'right'] as PropView[]).filter(view => !!author.images?.[view]),
               ...(plan.kind === 'existing' ? { variant: plan.index, uid: plan.uid } : {}) })}

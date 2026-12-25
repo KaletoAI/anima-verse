@@ -707,7 +707,9 @@ async def generate_item_image_route(item_id: str, request: Request) -> Dict[str,
     """Generates an item image — fire-and-forget.
 
     Returns 202 right away; the render runs in a background thread over the
-    GPU queue, so the user can click several items in a row.
+    GPU queue, so the user can click several items in a row. Its end is
+    pushed as "generation"; ``track_id`` names the row of ``/queue/status``
+    that says how it went.
 
     Optional overrides from the Game-Admin regenerate dialog:
         backend, model_override, loras, prompt, negative_prompt, magic_prompt
@@ -756,7 +758,7 @@ async def generate_item_image_route(item_id: str, request: Request) -> Dict[str,
     from fastapi.responses import JSONResponse
     return JSONResponse(
         status_code=202,
-        content={"status": "queued", "item_id": item_id,
+        content={"status": "queued", "item_id": item_id, "track_id": task_id,
                  "item_name": item.get("name", item_id),
                  "overrides_applied": list(overrides.keys())})
 

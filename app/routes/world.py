@@ -3725,7 +3725,8 @@ def compose_cache_clear(_u=Depends(require_admin)) -> Dict[str, Any]:
 async def compose_preview(request: Request) -> Dict[str, Any]:
     """Composes the final render prompt WITHOUT generating anything.
 
-    Body: { use_case?, prompt_type?, subject?, location_id, room_id?, backend }
+    Body: { use_case?, prompt_type?, subject?, location_id, room_id?, backend,
+            variant_of? } — variant_of names the gallery image of a day/night variant
     Returns: { prompt, negative, warnings, use_case }
 
     The render dialog prefills from here, so its prompt and the batch path
@@ -3980,7 +3981,8 @@ async def generate_time_variant(
     Uses a reference-capable image backend with the original image as reference:
     the body's 'backend' (explicit, no fallback) or else the "timevariant"
     chain of the image routing. Body parameter 'target_type': 'night'
-    (default) or 'day'.
+    (default) or 'day'; optional 'prompt' (absent = the one
+    ``/world/compose-preview`` shows for ``variant_of``) and 'loras'.
     """
     try:
         body = await request.json()
@@ -3994,7 +3996,10 @@ async def generate_time_variant(
 
         return await world_ops.generate_time_variant_core(
             location_name, image_name, target_type=target_type,
-            backend_name=backend_name, custom_prompt=custom_prompt)
+            backend_name=backend_name, custom_prompt=custom_prompt,
+            loras=[{"name": l["name"].strip(), "strength": float(l.get("strength") or 1.0)}
+                   for l in (body.get("loras") or [])
+                   if isinstance(l, dict) and str(l.get("name") or "").strip() not in ("", "None")])
     except (HTTPException, MediaGenerationDisabled):
         # The media master switch reaches the server's 409 handler untouched.
         raise

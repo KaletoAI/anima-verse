@@ -16,6 +16,7 @@ import { useMapView } from './MapCanvas'
 import { worldPolyToPath, worldToScreen } from './mapMath'
 import { PolygonHandles } from './PolygonHandles'
 import { Num, Row } from './Railways'
+import { useConfirm } from '../../lib/useConfirm'
 
 type Pt3 = [number, number, number]
 
@@ -73,7 +74,6 @@ export interface FlightsApi {
   dirty: boolean
   busy: boolean
   error: string
-  confirmDelete: string
   reload: () => Promise<void>
   startNew: () => void
   edit: (row: FlightRow) => void
@@ -85,7 +85,6 @@ export interface FlightsApi {
   finish: () => void
   discard: () => void
   save: () => Promise<void>
-  askDelete: (id: string) => void
   remove: (id: string) => Promise<void>
   /** A click on the map while the air-traffic tool is in hand. */
   mapClick: (x: number, z: number) => void
@@ -100,7 +99,6 @@ export function useFlights(): FlightsApi {
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState('')
 
   const reload = useCallback(async () => {
     try {
@@ -117,7 +115,6 @@ export function useFlights(): FlightsApi {
     setDrawing(false)
     setDirty(false)
     setError('')
-    setConfirmDelete('')
   }, [])
   const startNew = useCallback(() => {
     discard()
@@ -228,9 +225,9 @@ export function useFlights(): FlightsApi {
   }, [write])
 
   return {
-    rows: data.rows, lines: data.lines, draft, drawing, height, dirty, busy, error, confirmDelete,
+    rows: data.rows, lines: data.lines, draft, drawing, height, dirty, busy, error,
     reload, startNew, edit, patch, setKind, setShape, setHeight, setLabel, finish, discard, save,
-    askDelete: setConfirmDelete, remove, mapClick,
+    remove, mapClick,
   }
 }
 
@@ -291,6 +288,7 @@ export function FlightPanel({ air, onFocus }: {
   onFocus: (x: number, z: number) => void
 }) {
   const { t } = useI18n()
+  const { ask, dialog: confirmDialog } = useConfirm()
   const marks = useVariantMarks()
   const [screens, setScreens] = useState<Array<{ id: string; name?: string }>>([])
   const blimp = air.draft?.spec.kind === 'blimp'
@@ -427,28 +425,21 @@ export function FlightPanel({ air, onFocus }: {
           <strong style={{ fontSize: 12 }}>{row.label || row.id} <VariantMark mark={markOf(marks, 'scenery', row.id)} /></strong>
           <div className="ga-map-tray-hint">{row.text}</div>
           <div className="ga-map-chip-actions">
-            {air.confirmDelete === row.id ? (
-              <>
-                <button type="button" className="ga-btn ga-btn-sm ga-btn-danger" disabled={air.busy}
-                  onClick={() => { void air.remove(row.id) }}>{t('Really delete')}</button>
-                <button type="button" className="ga-btn ga-btn-sm" onClick={() => air.askDelete('')}>{t('Cancel')}</button>
-              </>
-            ) : (
-              <>
-                <button type="button" className="ga-btn ga-btn-sm" onClick={() => {
-                  air.edit(row)
-                  const p = row.spec.points?.[0]
-                  if (row.spec.orbit) onFocus(row.spec.orbit.center[0], row.spec.orbit.center[1])
-                  else if (p) onFocus(p[0], p[2])
-                }}>{t('Edit')}</button>
-                <button type="button" className="ga-btn ga-btn-sm" onClick={() => air.askDelete(row.id)}>{t('Delete')}</button>
-              </>
-            )}
+            <button type="button" className="ga-btn ga-btn-sm" onClick={() => {
+              air.edit(row)
+              const p = row.spec.points?.[0]
+              if (row.spec.orbit) onFocus(row.spec.orbit.center[0], row.spec.orbit.center[1])
+              else if (p) onFocus(p[0], p[2])
+            }}>{t('Edit')}</button>
+            <button type="button" className="ga-btn ga-btn-sm" disabled={air.busy} onClick={() => ask({ title: t('Delete flight path'),
+              message: t('“{name}” is deleted for good.').replace('{name}', row.label || row.id),
+              run: () => air.remove(row.id) })}>{t('Delete')}</button>
           </div>
         </div>
       ))}
       {air.error ? <div className="ga-map-tray-hint ga-map-chip-warn" role="alert">{air.error}</div> : null}
       <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" onClick={air.startNew}>{t('Draw a flight path')}</button>
+      {confirmDialog}
     </div>
   )
 }

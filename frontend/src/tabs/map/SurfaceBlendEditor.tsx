@@ -15,7 +15,6 @@ interface SurfaceBlendEditorProps {
   onCancel: () => void
   /** Absent for a composition that was never saved. */
   onDelete?: () => void
-  armedDelete: boolean
   /** Active-texture thumbnail url for a kind ('' = none) — shown next to
    *  each zone so the gradient is readable at a glance. */
   kindThumb?: (kind: string) => string
@@ -26,7 +25,7 @@ interface SurfaceBlendEditorProps {
 }
 
 export function SurfaceBlendEditor({
-  value, onChange, onSave, onCancel, onDelete, armedDelete, kindThumb, kinds,
+  value, onChange, onSave, onCancel, onDelete, kindThumb, kinds,
 }: SurfaceBlendEditorProps) {
   const { t } = useI18n()
   const enlarge = useEnlarge()
@@ -46,7 +45,6 @@ export function SurfaceBlendEditor({
         onSave={onSave}
         onCancel={onCancel}
         onDelete={onDelete}
-        deleteLabel={armedDelete ? t('Really delete?') : t('Delete')}
       />
       <div className="ga-form">
         <span className="ga-hint">

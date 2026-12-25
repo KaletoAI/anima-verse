@@ -37,7 +37,8 @@
  *     edited to 9, Reload asked for, r2      -> draft 2, clean; the reload after that keeps edits again
  *   Item size ("" = default): "" -> null; "0.25", "0,25" -> 0.25; "0", "-1", "abc", "5.01" -> refused.
  *   Every file that keeps a dirty state asks through the hook or hands the state up; an exception is listed with its
- *   reason. The two server pages ask the browser's question exactly while dirty; Templates also asks before another
+ *   reason. A dialog with fields asks in its own component, or is listed with its reason (three were found that way).
+ *   The two server pages ask the browser's question exactly while dirty; Templates also asks before another
  *   template replaces unsaved text (staying puts the select back) and before the override is deleted.
  *
  * On the old code (pinned: d2ceaea6e) there was one slot: a clean editor that
@@ -286,6 +287,49 @@ try {
     eq(f + ' asks', ASKS.test(text), true);
     eq(f + ' has no listener of its own', text.includes('beforeunload'), false);
     eq(f + ' did not ask through the shared guard', /UnsavedGuard\(|useDiscardGuard\(/.test(oldText(path)), false);
+  }
+  /** The components of a source that open a modal with fields and never ask: a dirty state is not needed to be found. */
+  const silentDialogs = (path, text) => text.split(/^(?=(?:export )?(?:default )?function |(?:export )?const [A-Z]\w* = )/m)
+    .filter((part) => part.includes('ga-modal-backdrop') && /<(?:textarea|input|select)\b/.test(part) && !ASKS.test(part))
+    .map((part) => path + '#' + /(?:function|const) (\w+)/.exec(part)[1]);
+  const JOB = 'the choices of one request; nothing stored is edited';
+  const PICK = 'picks or filters; nothing is typed that could be lost';
+  const DIALOGS = {
+    'App.tsx#App': PICK,
+    'components/AnimateDialog.tsx#AnimateDialog': JOB,
+    'components/ImageGenDialog.tsx#ImageGenDialog': JOB,
+    'components/MeshBackendDialog.tsx#MeshBackendDialog': JOB,
+    'components/PromptDialog.tsx#PromptDialog': 'one line',
+    'tabs/characters/GarmentMeshView.tsx#GarmentMeshViewer': PICK,
+    'tabs/characters/MeshRegenerateDialog.tsx#MeshRegenerateDialog': JOB,
+    'tabs/characters/ModelFaceActions.tsx#ModelFaceActions': JOB,
+    'tabs/characters/NewCharacterDialog.tsx#NewCharacterDialog': 'a name and a template',
+    'tabs/characters/NewNpcDialog.tsx#NewNpcDialog': JOB,
+    'tabs/characters/OutfitBatchDialog.tsx#OutfitBatchDialog': JOB,
+    'tabs/characters/PackagePanelFields.tsx#ItemPickerDialog': PICK,
+    'tabs/characters/TemplateSelector.tsx#TemplateSelector': PICK,
+    'tabs/characters/WardrobeGarment.tsx#GarmentPieceDialog': JOB,
+    'tabs/improvements/NewImprovementDialog.tsx#NewImprovementDialog': JOB,
+    'tabs/intents/CleanupDialog.tsx#CleanupDialog': PICK,
+    'tabs/marketplace/CollectionBuilder.tsx#CollectionBuilder': JOB,
+    'tabs/poses/PoseAnimationDialog.tsx#PoseAnimationDialog': JOB,
+    'tabs/poses/PoseTransitionChoice.tsx#PoseTransitionChoice': PICK,
+    'tabs/poses/PoseTransitionDialog.tsx#PoseTransitionDialog': JOB,
+    'tabs/props/PictureVariantDialog.tsx#PictureVariantDialog': JOB,
+    'tabs/props/PropImageDialog.tsx#PropImageDialog': JOB,
+    'tabs/quests/GenerateDialog.tsx#GenerateDialog': JOB,
+    'tabs/quests/StartRunDialog.tsx#StartRunDialog': JOB,
+    'tabs/world/FurnishDialog.tsx#FurnishDialog': JOB,
+    'tabs/world/ImageSetDialog.tsx#ImageSetDialog': JOB,
+    'tabs/world/LocationGallery.tsx#LocationGallery': PICK,
+  };
+  const mute = files.filter((f) => f.endsWith('.tsx')).flatMap((f) => silentDialogs(relative(SRC, f), readFileSync(f, 'utf8')));
+  eq('dialogs with fields that never ask', mute.filter((k) => !(k in DIALOGS)).join('\n'), '');
+  eq('listed dialogs that are none any more', Object.keys(DIALOGS).filter((k) => !mute.includes(k)).join('\n'), '');
+  for (const k of ['tabs/characters/TemplateParamsDialog.tsx#TemplateParamsDialog', 'tabs/map/BuildingDialog.tsx#BuildingDialog',
+    'tabs/characters/FieldHairstyles.tsx#NewHairstyleDialog']) {
+    const f = k.split('#')[0];
+    eq(k + ' never asked in the old code', silentDialogs(f, oldText('frontend/src/' + f)).includes(k), true);
   }
   const soul = readFileSync(join(ROOT, 'packages/player-ui/src/character/SoulEditor.tsx'), 'utf8');
   eq('SoulEditor hands its state up', /onDirty\?\.\(dirty\)/.test(soul), true);

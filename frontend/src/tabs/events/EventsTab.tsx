@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useConfirm } from '../../lib/useConfirm'
 import { useUnsavedGuard } from '../../lib/useDraft'
 import { loadLocations, type LocationRef } from '../../lib/refs'
 
@@ -56,6 +57,7 @@ const NEWS_STYLES: Array<{ value: NewsStyle; label: string; hint: string }> = [
 export function EventsTab() {
   const { t, lang } = useI18n()
   const { toast } = useToast()
+  const { ask, dialog: confirmDialog } = useConfirm()
   const [events, setEvents] = useState<WorldEvent[] | null>(null)
   const [locations, setLocations] = useState<LocationRef[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -265,7 +267,8 @@ export function EventsTab() {
                     <td className="ga-or-actions-col">
                       <button
                         className="ga-btn ga-btn-sm ga-btn-danger"
-                        onClick={() => handleDelete(e.id)}
+                        onClick={() => ask({ title: t('Delete event'), run: () => handleDelete(e.id),
+                          message: t('“{name}” is deleted for good.').replace('{name}', e.text) })}
                       >
                         {t('Delete')}
                       </button>
@@ -335,6 +338,7 @@ export function EventsTab() {
           </div>
         </form>
       </section>
+      {confirmDialog}
     </div>
   )
 }

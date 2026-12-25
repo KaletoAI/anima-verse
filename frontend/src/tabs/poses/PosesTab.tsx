@@ -49,6 +49,7 @@ import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { CommaListInput } from '../../components/CommaListInput'
 import { PromptDialog } from '../../components/PromptDialog'
+import { useConfirm } from '../../lib/useConfirm'
 
 type Axis = 'pose' | 'expression'
 interface AnimationJob {
@@ -317,8 +318,7 @@ export function PosesTab() {
   // The place-type editor is collapsed by default: it lives above the catalog
   // list in the narrow left column and would otherwise squeeze the list.
   const [showGroups, setShowGroups] = useState(false)
-  const [confirmDismiss, setConfirmDismiss] = useState<string | null>(null)
-  const [confirmDismissAll, setConfirmDismissAll] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
   const [confirmClear, setConfirmClear] = useState(false)
   const [busy, setBusy] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -641,8 +641,6 @@ export function PosesTab() {
     setSelected('')
     setIsNew(false)
     setApproveOf('')
-    setConfirmDismiss(null)
-    setConfirmDismissAll(false)
     setGroupFilter('')
   }, [axis, expressionSet])
 
@@ -883,7 +881,6 @@ export function PosesTab() {
       try {
         await apiPost('/poses/candidates/dismiss', { axis, set_id: isPose ? '' : expressionSet, raw_text: c.raw_text })
         setCandidates((prev) => prev.filter((x) => x.raw_text !== c.raw_text))
-        setConfirmDismiss(null)
       } catch (e) {
         toast(t('Error') + ': ' + (e as Error).message, 'error')
       } finally {
@@ -899,7 +896,6 @@ export function PosesTab() {
     try {
       const r = await apiPost<{ dismissed: number }>('/poses/candidates/dismiss_all', { axis, set_id: isPose ? '' : expressionSet })
       setCandidates([])
-      setConfirmDismissAll(false)
       toast(t('Dismissed {n} candidates').replace('{n}', String(r.dismissed)))
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
@@ -1511,44 +1507,18 @@ export function PosesTab() {
               <h4 style={{ margin: 0 }}>
                 {t('Candidates')} ({candidates.length})
               </h4>
-              {candidates.length > 0 && !confirmDismissAll && (
+              {candidates.length > 0 && (
                 <button
                   type="button"
                   className="ga-btn ga-btn-sm"
                   disabled={busy}
-                  onClick={() => setConfirmDismissAll(true)}
+                  onClick={() => ask({ title: t('Dismiss all'), confirmLabel: t('Yes, dismiss'), run: dismissAll,
+                    message: t('Dismiss all {n} open candidates?').replace('{n}', String(candidates.length)) })}
                 >
                   {t('Dismiss all')}
                 </button>
               )}
             </div>
-            {confirmDismissAll && candidates.length > 0 && (
-              <div
-                style={{
-                  display: 'flex', gap: 6, alignItems: 'center',
-                  flexWrap: 'wrap', marginBottom: 6,
-                }}
-              >
-                <span style={{ fontSize: '0.82em' }}>
-                  {t('Dismiss all {n} open candidates?').replace('{n}', String(candidates.length))}
-                </span>
-                <button
-                  type="button"
-                  className="ga-btn ga-btn-sm ga-btn-danger"
-                  disabled={busy}
-                  onClick={dismissAll}
-                >
-                  {t('Yes, dismiss')}
-                </button>
-                <button
-                  type="button"
-                  className="ga-btn ga-btn-sm"
-                  onClick={() => setConfirmDismissAll(false)}
-                >
-                  {t('Cancel')}
-                </button>
-              </div>
-            )}
             <p className="ga-hint" style={{ marginTop: 0 }}>
               {t('Free text that landed on the default key. Approve it as its own entry, attach it as a synonym, or dismiss it. "Seen" counts first sightings per server run.')}
             </p>
@@ -1574,57 +1544,37 @@ export function PosesTab() {
                         {t('seen')} {c.count}× · {t('nearest')}: {c.nearest_key || '–'}
                       </span>
                     </div>
-                    {confirmDismiss === c.raw_text ? (
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                        <span style={{ fontSize: '0.82em' }}>{t('Dismiss this candidate?')}</span>
-                        <button
-                          type="button"
-                          className="ga-btn ga-btn-sm ga-btn-danger"
-                          disabled={busy}
-                          onClick={() => dismiss(c)}
-                        >
-                          {t('Dismiss')}
-                        </button>
-                        <button
-                          type="button"
-                          className="ga-btn ga-btn-sm"
-                          onClick={() => setConfirmDismiss(null)}
-                        >
-                          {t('Cancel')}
-                        </button>
-                      </div>
-                    ) : (
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                        <button
-                          type="button"
-                          className="ga-btn ga-btn-sm"
-                          onClick={() => guardEntry(() => startApprove(c))}
-                        >
-                          {t('Approve')}
-                        </button>
-                        <select
-                          className="ga-input"
-                          style={{ maxWidth: 180 }}
-                          value=""
-                          disabled={busy}
-                          onChange={(e) => asSynonym(c, e.target.value)}
-                        >
-                          <option value="">{t('As synonym of…')}</option>
-                          {data.entries.map((p) => (
-                            <option key={p.key} value={p.key}>
-                              {p.key}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          className="ga-btn ga-btn-sm"
-                          onClick={() => setConfirmDismiss(c.raw_text)}
-                        >
-                          {t('Dismiss')}
-                        </button>
-                      </div>
-                    )}
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="ga-btn ga-btn-sm"
+                        onClick={() => guardEntry(() => startApprove(c))}
+                      >
+                        {t('Approve')}
+                      </button>
+                      <select
+                        className="ga-input"
+                        style={{ maxWidth: 180 }}
+                        value=""
+                        disabled={busy}
+                        onChange={(e) => asSynonym(c, e.target.value)}
+                      >
+                        <option value="">{t('As synonym of…')}</option>
+                        {data.entries.map((p) => (
+                          <option key={p.key} value={p.key}>
+                            {p.key}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="ga-btn ga-btn-sm"
+                        onClick={() => ask({ title: t('Dismiss'), confirmLabel: t('Dismiss'), run: () => dismiss(c),
+                          message: `${t('Dismiss this candidate?')} “${c.raw_text}”` })}
+                      >
+                        {t('Dismiss')}
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -2048,6 +1998,7 @@ export function PosesTab() {
           )}
         </section>
       </div>
+      {confirmDialog}
       <ConfirmDialog open={confirmClear} title={t('Clear rendered expression images')} danger
         confirmLabel={t('Clear {n} images').replace('{n}', String(exprImages ?? 0))}
         message={t('Deletes {n} rendered expression images of every character. They are rendered again on demand (image jobs then).')

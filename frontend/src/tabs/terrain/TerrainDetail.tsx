@@ -50,6 +50,7 @@ import type { SurfaceKind } from '../world/worldTypes'
 // held in `TerrainLayer` because that is where an unknown kind is drawn. A
 // second literal here would be a second opinion about the same server value.
 import { UNKNOWN_COLOR as DEFAULT_COLOR } from '../map/TerrainLayer'
+import { useConfirm } from '../../lib/useConfirm'
 
 /** Server mirrors — `_KIND_RE`, `SPEED_MIN/MAX` and the water/vegetation
  *  clamps of `terrain_types.py`. */
@@ -392,10 +393,8 @@ export function TerrainDetail({
   const [shoreRamp, setShoreRamp] = useState(metaNumOf(type, 'shore_ramp_m'))
   const [overlay, setOverlay] = useState(metaBoolOf(type, 'overlay'))
   const [insidePlaces, setInsidePlaces] = useState(metaBoolOf(type, 'applies_inside_places'))
-  /** The reset button is armed by the first click and fires on the second —
-   *  no `window.confirm` in this UI, and the entry it removes may be the only
-   *  copy of a hand-made ground. */
-  const [armedReset, setArmedReset] = useState(false)
+  /** The reset asks first: the entry it removes may be the only copy of a hand-made ground. */
+  const { ask, dialog: confirmDialog } = useConfirm()
 
   const kindClean = kind.trim().toLowerCase()
   const kindBad = kindClean !== '' && !KIND_RE.test(kindClean)
@@ -514,35 +513,16 @@ export function TerrainDetail({
             {t('Cancel')}
           </button>
         ) : onReset ? (
-          armedReset ? (
-            <>
-              <button
-                type="button"
-                className="ga-btn ga-btn-sm ga-btn-danger"
-                disabled={busy}
-                onClick={() => { setArmedReset(false); onReset() }}
-              >
-                {t('Really reset')}
-              </button>
-              <button
-                type="button"
-                className="ga-btn ga-btn-sm"
-                onClick={() => setArmedReset(false)}
-              >
-                {t('Cancel')}
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="ga-btn ga-btn-sm"
-              disabled={busy}
-              title={t('Remove the world override — the shared default comes back. A kind that exists only in this world is deleted.')}
-              onClick={() => setArmedReset(true)}
-            >
-              {t('Reset to seed')}
-            </button>
-          )
+          <button
+            type="button"
+            className="ga-btn ga-btn-sm"
+            disabled={busy}
+            title={t('Remove the world override — the shared default comes back. A kind that exists only in this world is deleted.')}
+            onClick={() => ask({ title: t('Reset to seed'), confirmLabel: t('Reset to seed'), run: onReset,
+              message: t('Remove the world override — the shared default comes back. A kind that exists only in this world is deleted.') })}
+          >
+            {t('Reset to seed')}
+          </button>
         ) : undefined}
       />
       <div className="ga-form">
@@ -918,6 +898,7 @@ export function TerrainDetail({
           </div>
         </div>
       </div>
+      {confirmDialog}
     </>
   )
 }

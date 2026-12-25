@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom'
 import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { FacadeSignsEditor, type FacadeSign } from '../world/FacadeSigns'
 import { WindowGlowEditor, type WindowGlow } from '../world/LightEditors'
 
@@ -78,6 +79,11 @@ export function BuildingDialog({ id, at, options, onClose, onSaved }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
+  const shown = JSON.stringify([spec, place, signs, glow])
+  /** What is stored (or what a new building opens with): the fields differ from it = unsaved. */
+  const [base, setBase] = useState(shown)
+  const { guard, dialog: discardDialog } = useDiscardGuard(shown !== base)
+  const leave = () => { if (!busy) guard(onClose) }
 
   useEffect(() => {
     if (!id) return
@@ -85,6 +91,7 @@ export function BuildingDialog({ id, at, options, onClose, onSaved }: {
     void apiGet<Loaded>(`/world/buildings/${encodeURIComponent(id)}`).then((data) => {
       if (cancelled) return
       setSpec(data.spec); setPlace(data.row); setSigns(data.signs || []); setGlow(data.window_glow); setReady(true)
+      setBase(JSON.stringify([data.spec, data.row, data.signs || [], data.window_glow]))
     }).catch((e: Error) => { if (!cancelled) setError(e.message) })
     return () => { cancelled = true }
   }, [id, revision])
@@ -95,6 +102,7 @@ export function BuildingDialog({ id, at, options, onClose, onSaved }: {
     try {
       const done = id ? await apiPut<{ world_prop: { id: string } }>(`/world/buildings/${encodeURIComponent(id)}`, body)
         : await apiPost<{ world_prop: { id: string } }>('/world/buildings', body)
+      setBase(shown)
       onSaved(done.world_prop.id)
       if (close) onClose()
       else setRevision((n) => n + 1)
@@ -112,10 +120,10 @@ export function BuildingDialog({ id, at, options, onClose, onSaved }: {
   const party = hull?.overrides.party_edges || []
   const edgeNames = [t('Back'), t('Right'), t('Front'), t('Left')]
 
-  return createPortal(<div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose() }}>
+  return createPortal(<><div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) leave() }}>
     <div className="ga-modal" role="dialog" aria-modal="true" aria-label={t('Backdrop building')} style={{ maxWidth: 760, width: '92vw' }}>
       <div className="ga-modal-header"><strong>{id ? t('Backdrop building') : t('New backdrop building')}</strong>
-        <button type="button" className="ga-modal-close" onClick={onClose}>×</button></div>
+        <button type="button" className="ga-modal-close" onClick={leave}>×</button></div>
       <div className="ga-modal-body ga-form" style={{ maxHeight: '70vh', overflowY: 'auto', gap: 8 }}>
         <p className="ga-hint">{t('A building nobody can enter: only its outside. It stands at once as a plain box; Blender builds the full hull in the background.')}</p>
         {!id ? <div className="ga-form-row">
@@ -174,11 +182,11 @@ export function BuildingDialog({ id, at, options, onClose, onSaved }: {
         {error ? <p className="ga-field-warn" role="alert">{error}</p> : null}
       </div>
       <div className="ga-modal-footer">
-        <button type="button" className="ga-btn" disabled={busy} onClick={onClose}>{t('Cancel')}</button>
+        <button type="button" className="ga-btn" disabled={busy} onClick={leave}>{t('Cancel')}</button>
         {id ? <button type="button" className="ga-btn" disabled={busy || !ready} onClick={() => { void save(false) }}>{t('Apply')}</button> : null}
         <button type="button" className="ga-btn ga-btn-primary" disabled={busy || !ready} onClick={() => { void save(true) }}>
           {busy ? t('Building…') : id ? t('Save') : t('Put it up')}</button>
       </div>
     </div>
-  </div>, document.body)
+  </div>{discardDialog}</>, document.body)
 }

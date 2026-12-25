@@ -358,7 +358,8 @@ function capPredecessor(value) {
     return value === true ? 'null' : value === false ? 'true' : 'false';
 }
 
-function toggleCap(el) {
+async function toggleCap(el) {
+    const before = { cls: el.className, label: el.textContent, value: el.getAttribute('data-value'), title: el.getAttribute('title') };
     const current = el.getAttribute('data-value');
     let next;
     if (current === 'true') next = false;
@@ -371,13 +372,52 @@ function toggleCap(el) {
     else if (next === false) { el.className = 'cap-toggle cap-no'; el.textContent = 'No'; }
     else { el.className = 'cap-toggle cap-unknown'; el.textContent = '?'; }
 
-    saveFromElement(el);
+    if (await saveFromElement(el)) return;
+    // Refused: the switch shows what is stored.
+    el.className = before.cls;
+    el.textContent = before.label;
+    el.setAttribute('data-value', before.value);
+    if (before.title !== null) el.setAttribute('title', before.title);
+}
+
+// Sends one change of the capability store: '' = done, otherwise why not
+// (the server's message, or that there was no answer).
+async function sendCapability(method, body) {
+    try {
+        const resp = await fetch('/admin/models/capabilities', {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        if (resp.ok) return '';
+        const said = (await resp.json().catch(() => ({}))).detail;
+        const text = Array.isArray(said) ? said.map(d => d.msg || '').filter(Boolean).join('; ') : said;
+        return text || 'HTTP ' + resp.status;
+    } catch (error) {
+        return error.message || 'no answer from the server';
+    }
+}
+
+// One line above the page's content; '' takes it away. textContent only: the
+// message names patterns, which are arbitrary text.
+function showCapError(message) {
+    let line = document.getElementById('capError');
+    if (!line) {
+        line = document.createElement('div');
+        line.id = 'capError';
+        line.setAttribute('role', 'alert');
+        line.className = 'cap-error';
+        document.querySelector('.toolbar').after(line);
+    }
+    line.textContent = message;
+    line.hidden = !message;
 }
 
 function saveRow(inputEl) {
     saveFromElement(inputEl);
 }
 
+// True when it was stored; a refusal is shown and nothing on the page changes.
 async function saveFromElement(el) {
     // Model name from the element or its row.
     const modelName = el.getAttribute('data-model') || el.closest('tr').querySelector('[data-model]').getAttribute('data-model');
@@ -398,13 +438,10 @@ async function saveFromElement(el) {
         if (e.classList.contains('instruction-textarea')) tool_instruction = e.value;
     });
 
-    const resp = await fetch('/admin/models/capabilities', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pattern: modelName, tool_calling, vision, uncensored, notes_de, tool_instruction }),
-    });
+    const refused = await sendCapability('POST', { pattern: modelName, tool_calling, vision, uncensored, notes_de, tool_instruction });
+    showCapError(refused && modelName + ' was not saved: ' + refused);
 
-    if (resp.ok) {
+    if (!refused) {
         const indicator = document.getElementById('save-' + cssId(modelName));
         if (indicator) {
             indicator.classList.add('show');
@@ -424,6 +461,7 @@ async function saveFromElement(el) {
             if (btn) btn.classList.toggle('has-instruction', !!tool_instruction);
         }
     }
+    return !refused;
 }
 
 async function addPattern() {
@@ -431,11 +469,9 @@ async function addPattern() {
     const pattern = input.value.trim();
     if (!pattern) return;
 
-    await fetch('/admin/models/capabilities', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pattern, tool_calling: null, vision: null, uncensored: null, notes_de: '' }),
-    });
+    const refused = await sendCapability('POST', { pattern, tool_calling: null, vision: null, uncensored: null, notes_de: '' });
+    showCapError(refused && pattern + ' was not added: ' + refused);
+    if (refused) return;
     input.value = '';
     loadData();
 }
@@ -478,11 +514,9 @@ function _smallButton(label, cls) {
 
 // Only reachable from the armed strip above, so the question has been answered.
 async function deletePattern(pattern) {
-    await fetch('/admin/models/capabilities', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pattern }),
-    });
+    const refused = await sendCapability('DELETE', { pattern });
+    showCapError(refused && pattern + ' was not deleted: ' + refused);
+    if (refused) return;
     loadData();
 }
 

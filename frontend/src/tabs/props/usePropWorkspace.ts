@@ -104,7 +104,7 @@ function authorSnapshot(prop: PropFull, variants: PropVariant[]): AuthorFields {
 }
 
 export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
-  onChanged, onDelete, armedDelete, onRegenerate, onRegenerateMesh,
+  onChanged, onDelete, onRegenerate, onRegenerateMesh,
   onRegenerateImage, onRefresh, onGenerating, backendFaces = 0,
   onDirtyChange, area, onAreaChange }: {
   prop: PropFull
@@ -121,7 +121,6 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   cacheBump: number
   onChanged: () => Promise<unknown>
   onDelete: () => void
-  armedDelete: boolean
   /** Re-mesh the EXISTING source image (skips the image render) INTO the
    *  variant the admin currently has open — the index travels with the call,
    *  because the dialog that runs it lives in the container. `existingViews`
@@ -786,16 +785,9 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
   }, [enc, shownVariant?.uid, meshesChanged, t, toast, prepareVariantOperation])
-  // Which tile's × is armed (the two-click delete of this admin, never a
-  // window.confirm), and which view the shared file input is filling.
-  const [armedView, setArmedView] = useState<PropView | null>(null)
+  // Which view the shared file input is filling.
   const viewUploadRef = useRef<HTMLInputElement>(null)
   const [uploadView, setUploadView] = useState<PropView>('back')
-  // An armed × belongs to the tile it was clicked on — switching the variant
-  // (or the prop) shows OTHER pictures, and a still-armed button would delete
-  // one of those on a single click.
-  useEffect(() => { setArmedView(null) }, [prop.id, variant])
-
 
   // ── THE SELECTED VARIANT'S OWN FIELDS (2026-08-29) ─────────────────────
   // Size, sink, description and the two triangle budgets belong to the
@@ -931,12 +923,6 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
     }
   }, [enc, shownVariant?.uid, onChanged, t, toast, prepareVariantOperation])
 
-  /** The Remove button's second click (no `window.confirm` in this UI). */
-  const [removeArmed, setRemoveArmed] = useState(false)
-  // Disarmed by every variant switch: the button speaks about the variant the
-  // viewer has open, and an arming carried over would delete another mesh's
-  // lattice on a click meant for this one.
-  useEffect(() => { setRemoveArmed(false) }, [prop.id, variant])
   // Throwing the lattice away — the counterpart of the bake, and the only way
   // back to "this prop is not walkable" once one has been baked. It happens on
   // the spot (no Blender), so the status line has to be right afterwards:
@@ -945,7 +931,6 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   const removeSurface = useCallback(async () => {
     const target = await prepareVariantOperation(shownVariant?.uid || '', t('Remove surface'))
     if (!target) return
-    setRemoveArmed(false)
     try {
       const d = await apiDelete<{ deleted?: boolean }>(
         `/world/props/${enc}/surface?variant=${target.index}`)
@@ -1288,11 +1273,11 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
     pending, shownImage, srcOk, enc, variant, reloadKey, setSrcOk, enlarge,
     imageTip, variants, openImageGeneration, shownVariant,
     sourceUploadRef, uploadSource, onRefresh, setUploadView, viewUploadRef,
-    armedView, setArmedView, deleteView, uploadView, openMeshGeneration,
+    deleteView, uploadView, openMeshGeneration,
     dimDraft, editDim, commitDim, commitSink, descOpen, descDraft,
     setDescOpen, setDescDraft, commitDesc, variantAreas, rotate,
     variantRotation, setRotationAxis, areasFailed, surfaceLabel, bakeSurface,
-    shownSurface, removeArmed, removeSurface, setRemoveArmed, showStoredFile,
+    shownSurface, removeSurface, showStoredFile,
     meshesChanged, commitFaces, backendFaces, onGenerating, lightPreset,
     queueVariant, light, editLight, waterController, setDrawKind, viewerRef,
     serverVariants, variantMax, areaTools, loadVariants, areaFrontal,
@@ -1300,7 +1285,7 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
     setShownBbox, poseCatalog, previewPose, shownBbox, scaleFigure, onPickPoint,
     setScaleFigure, dirtyCount, saving, save, discard, discardArmed,
     setDiscardArmed, setVariant, generatingVariants, worldSeasons,
-    currentSeason, onDelete, armedDelete, openRegeneration, buf, baseRevision,
+    currentSeason, onDelete, openRegeneration, buf, baseRevision,
     actions, conflicts, saveError, resolveConflict, beforeImmediate,
     operation, finishOperation,
     onVariantDeleted,

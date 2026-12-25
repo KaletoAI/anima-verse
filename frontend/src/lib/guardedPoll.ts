@@ -7,6 +7,7 @@
  *   collects one more request per period. A rejected load releases the guard like a resolved one.
  * - `debounced`: trailing edge — a burst of calls becomes one run `ms` after the last call.
  * - `throttled`: leading edge — a call within `ms` of the last run is dropped.
+ * - `pollGoesOn`: whether a status poll asks again.
  */
 
 export interface Timers {
@@ -21,6 +22,15 @@ const realTimers: Timers = {
   clearTimeout: (id) => globalThis.clearTimeout(id as ReturnType<typeof globalThis.setTimeout>),
   setInterval: (fn, ms) => globalThis.setInterval(fn, ms),
   clearInterval: (id) => globalThis.clearInterval(id as ReturnType<typeof globalThis.setInterval>),
+}
+
+/**
+ * Whether a status poll asks again after this answer. `null`/`undefined` is NO answer (the request failed): the run
+ * on the server may still go, so the poll goes on and the caller keeps what it showed — the same rule as
+ * `garmentPollAnswer`. Only an answer that says "nothing runs" ends it.
+ */
+export function pollGoesOn<T>(answer: T | null | undefined, running: (answer: T) => boolean): boolean {
+  return answer === null || answer === undefined || running(answer)
 }
 
 /** Call `load` every `ms`, skipping a tick while the previous call has not settled. Returns the stop function. */

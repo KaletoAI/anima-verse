@@ -3,6 +3,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { useUnsavedGuard } from '../../lib/useDraft'
+import { useConfirm } from '../../lib/useConfirm'
 
 type Store = 'shared' | 'world'
 interface ExpressionSet {
@@ -36,7 +37,7 @@ export function ExpressionSetsEditor({ selected, reloadKey, labels, worldOnlyMem
   const [initialPrompt, setInitialPrompt] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [confirmRemove, setConfirmRemove] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
   const [importOpen, setImportOpen] = useState(false)
   const [importText, setImportText] = useState('')
   const edited = useRef(false)
@@ -59,7 +60,6 @@ export function ExpressionSetsEditor({ selected, reloadKey, labels, worldOnlyMem
     if (!edited.current || previousSelection.current !== selected) {
       setDraft(sets[selected] ? { ...sets[selected], members: [...sets[selected].members] } : null)
       setCreating(false)
-      setConfirmRemove(false)
       edited.current = false
     }
     previousSelection.current = selected
@@ -121,7 +121,6 @@ export function ExpressionSetsEditor({ selected, reloadKey, labels, worldOnlyMem
     setBusy(true)
     try {
       await apiDelete(`/poses/expression-sets/${encodeURIComponent(draft.id)}?store=${draft.store}`)
-      setConfirmRemove(false)
       edited.current = false
       const remaining = await load()
       if (remaining?.[selected]) await onSaved()
@@ -170,7 +169,8 @@ export function ExpressionSetsEditor({ selected, reloadKey, labels, worldOnlyMem
         <button type="button" className="ga-btn" disabled={busy} onClick={() => { edited.current = false; setDraft(sets[selected] || null); setCreating(false); setError('') }}>{t('Discard')}</button>
         {!creating && <button type="button" className="ga-btn" disabled={busy || !!changed} onClick={() => setImportOpen(v => !v)}>{t('Import expressions')}</button>}
         <span className="ga-field-hint" style={{ alignSelf: 'center' }}>{t('Saving starts no jobs; images already rendered stay until they are cleared.')}</span>
-        {!creating && <button type="button" className="ga-btn ga-btn-danger" disabled={busy || (draft.store === 'shared' && ['humanoid', 'animal'].includes(draft.id))} onClick={() => setConfirmRemove(true)}>
+        {!creating && <button type="button" className="ga-btn ga-btn-danger" disabled={busy || (draft.store === 'shared' && ['humanoid', 'animal'].includes(draft.id))} onClick={() => ask({ title: draft.store === 'world' ? t('Remove World definition') : t('Delete set'), confirmLabel: t('Remove'), run: remove,
+          message: t('Remove this set definition and its exclusive members? A Shared definition, if present, becomes visible again. Characters using a custom set prevent its deletion.') })}>
           {draft.store === 'world' ? t('Remove World definition') : t('Delete set')}
         </button>}
       </div>
@@ -180,11 +180,7 @@ export function ExpressionSetsEditor({ selected, reloadKey, labels, worldOnlyMem
           placeholder={'0 | Frustrated | make the woman frustrated'} />
         <button type="button" className="ga-btn ga-btn-primary" disabled={busy || !importText.trim()} onClick={() => void runImport()}>{t('Import')}</button>
       </div>}
-      {confirmRemove && <div style={{ gridColumn: '1 / -1' }}>
-        <p>{t('Remove this set definition and its exclusive members? A Shared definition, if present, becomes visible again. Characters using a custom set prevent its deletion.')}</p>
-        <button type="button" className="ga-btn ga-btn-danger" disabled={busy} onClick={() => void remove()}>{t('Confirm')}</button>
-        <button type="button" className="ga-btn" onClick={() => setConfirmRemove(false)}>{t('Cancel')}</button>
-      </div>}
+      {confirmDialog}
     </div>}
   </section>
 }

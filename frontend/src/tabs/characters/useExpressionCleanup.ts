@@ -14,7 +14,6 @@ interface CleanupPreview { revision: string; counts: Record<CleanupFile['action'
 export function useExpressionCleanup(character: string, onChanged: () => Promise<void>) {
   const { t } = useI18n()
   const [preview, setPreview] = useState<CleanupPreview | null>(null)
-  const [armed, setArmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState('')
@@ -22,12 +21,12 @@ export function useExpressionCleanup(character: string, onChanged: () => Promise
   const base = `/characters/${encodeURIComponent(character)}`
   useEffect(() => {
     generation.current += 1
-    setPreview(null); setArmed(false); setBusy(false); setError(''); setResult('')
+    setPreview(null); setBusy(false); setError(''); setResult('')
     return () => { generation.current += 1 }
   }, [character])
   const load = async () => {
     const current = generation.current
-    setBusy(true); setArmed(false); setError(''); setResult('')
+    setBusy(true); setError(''); setResult('')
     try {
       const response = await apiGet<CleanupPreview>(`${base}/expression-cleanup`)
       if (current === generation.current) setPreview(response)
@@ -42,11 +41,10 @@ export function useExpressionCleanup(character: string, onChanged: () => Promise
       const response = await apiPost<Record<string, number>>(`${base}/expression-cleanup`, { revision: preview.revision })
       if (current !== generation.current) return
       setResult(`${t('Cleanup applied')}: ${t('Adopted')} ${response.adopted}, ${t('Removed')} ${response.removed}`)
-      setPreview(null); setArmed(false)
+      setPreview(null)
       await onChanged()
     } catch (e) {
       if (current !== generation.current) return
-      setArmed(false)
       if (e instanceof ApiError && e.status === 409) {
         try {
           const refreshed = await apiGet<CleanupPreview>(`${base}/expression-cleanup`)
@@ -68,7 +66,7 @@ export function useExpressionCleanup(character: string, onChanged: () => Promise
       } else setError((e as Error).message)
     } finally { if (current === generation.current) setBusy(false) }
   }
-  return { base, preview, setPreview, armed, setArmed, busy, error, result, load, apply }
+  return { base, preview, setPreview, busy, error, result, load, apply }
 }
 
 export type ExpressionCleanup = ReturnType<typeof useExpressionCleanup>

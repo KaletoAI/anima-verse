@@ -4,7 +4,7 @@
  * UUID-resolved save barrier. The full list still determines active limits
  * and generation/deletion safety, including background variants.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -12,6 +12,7 @@ import { VariantMark } from '../../components/VariantMark'
 import { markOf, useVariantMarks } from '../../lib/variantMarks'
 import type { PropVariant } from './propTypes'
 import type { PreparePropVariantOperation } from './propOperations'
+import { useConfirm } from '../../lib/useConfirm'
 
 export function PropVariantStrip({ propId, variants, max, selected,
   onChanged, onEditVariant, onDeleted, generating = [], worldSeasons = [],
@@ -54,14 +55,8 @@ export function PropVariantStrip({ propId, variants, max, selected,
   const { toast } = useToast()
   const enc = encodeURIComponent(propId)
   const marks = useVariantMarks()
-  // Two-step delete like the mesh rows: the first click arms the chip, the
-  // second one deletes. Same reason as everywhere in this admin — no
-  // window.confirm.
-  const [armedDel, setArmedDel] = useState<number | null>(null)
+  const { ask, dialog: confirmDialog } = useConfirm()
   const [busy, setBusy] = useState(false)
-  // Arming is bound to an INDEX, and a delete renumbers everything behind it —
-  // so any change of the list disarms rather than pointing at another variant.
-  useEffect(() => { setArmedDel(null) }, [propId, variants.length])
 
   const activeCount = variants.filter((v) => v.active).length
 
@@ -100,7 +95,6 @@ export function PropVariantStrip({ propId, variants, max, selected,
   // with it and renumbers everything behind it) — so the detail is told which
   // index went, and it renumbers its pending fields the same way.
   const remove = useCallback(async (uid: string) => {
-    setArmedDel(null)
     const target = await prepareVariantOperation(uid, t("Delete variant"))
     if (!target) return
     setBusy(true)
@@ -219,12 +213,11 @@ export function PropVariantStrip({ propId, variants, max, selected,
                 </button>
                 <button
                   type="button"
-                  className={`ga-btn ga-btn-sm${armedDel === v.index ? ' ga-btn-danger' : ''}`}
+                  className="ga-btn ga-btn-sm"
                   disabled={busy || isBusy || behindBusy || variants.length < 2}
-                  onClick={() => {
-                    if (armedDel === v.index) void remove(v.uid)
-                    else setArmedDel(v.index)
-                  }}
+                  onClick={() => ask({ title: t('Delete variant'), run: () => remove(v.uid),
+                    message: t('“{name}” is deleted for good, with its picture and all its stored meshes.')
+                      .replace('{name}', v.label || `${t('Variant')} ${v.index + 1}`) })}
                   title={isBusy
                     ? t('This variant is generating right now — the run is about to write the very files a delete would remove.')
                     : behindBusy
@@ -233,7 +226,7 @@ export function PropVariantStrip({ propId, variants, max, selected,
                       ? t('A prop always keeps one variant.')
                       : t('Delete this variant with all its stored meshes.')}
                 >
-                  {armedDel === v.index ? t('Really?') : '×'}
+                  ×
                 </button>
               </div>
             </div>
@@ -248,6 +241,7 @@ export function PropVariantStrip({ propId, variants, max, selected,
         {' '}
         {`${t('Active:')} ${activeCount}/${max}`}
       </span>
+      {confirmDialog}
     </>
   )
 }

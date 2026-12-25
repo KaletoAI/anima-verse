@@ -1,7 +1,7 @@
 /**
  * SurfaceKindDetail — every stored version of ONE texture kind: thumbnail,
  * provenance, physical edge length, the ⭐ activation (what the 3D client
- * gets) and the armed two-step delete.
+ * gets) and the delete.
  *
  * The generator (backend + prompts + actions) is slotted in by the container
  * (`generateForm`) and sits WITH the properties, not as an island below the
@@ -26,8 +26,6 @@ interface SurfaceKindDetailProps {
   mapsPending?: string[]
   /** Cache buster for the thumbnails — bumped after a generation/upload. */
   cacheBump: number
-  /** Filename armed for deletion ('' = none). */
-  armedDel: string
   onSize: (filename: string, raw: string) => void
   /** Select a version — for the seasonless default, or for ONE season slot
    *  (E2c). An empty filename with a season clears that slot again. */
@@ -48,7 +46,7 @@ interface SurfaceKindDetailProps {
 }
 
 export function SurfaceKindDetail({
-  group, pending, mapsPending = [], cacheBump, armedDel, onSize, onSelect,
+  group, pending, mapsPending = [], cacheBump, onSize, onSelect,
   onGenerateMaps, onRemove, onZoom, onUpload, onMeta, worldSeasons = [],
   currentSeason = '', generateForm,
 }: SurfaceKindDetailProps) {
@@ -280,9 +278,10 @@ export function SurfaceKindDetail({
                   type="button"
                   className="ga-btn ga-btn-sm ga-btn-danger"
                   style={{ marginLeft: 'auto' }}
+                  title={t('Delete texture version')}
                   onClick={() => onRemove(v.filename)}
                 >
-                  {armedDel === v.filename ? t('Really delete?') : '🗑'}
+                  🗑
                 </button>
               </div>
               <div className="ga-tex-card-row">

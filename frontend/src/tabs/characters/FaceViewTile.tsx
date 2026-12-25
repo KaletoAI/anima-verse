@@ -49,7 +49,7 @@ export function FaceViewTile({ character, onRendered, initial }: {
       if (alive.current) setFace(d.face_view ?? null)
       return d.face_view ?? null
     } catch {
-      return null
+      return undefined   // no answer: the poll asks again
     }
   }, [enc])
 
@@ -64,6 +64,7 @@ export function FaceViewTile({ character, onRendered, initial }: {
     timer.current = setTimeout(async () => {
       const f = await load()
       if (!alive.current) return
+      if (f === undefined) { poll(before, seen, tick + 1); return }
       const running = !!f?.rendering
       const done = !running && (seen || (f?.created_at || '') !== before || tick > 20)
       if (done) {

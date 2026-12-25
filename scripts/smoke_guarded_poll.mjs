@@ -24,7 +24,13 @@
  * [G6] Source guard: the six touched files under frontend/src/tabs/characters/ contain no `setInterval(`, and
  *      every `onTopics(['generation'], X)` in them passes an identifier X that the same file assigns from
  *      `debounced(`.
+ * [G7] pollGoesOn(answer, running): no answer (null, undefined) → goes on; "running" → goes on; "nothing runs" →
+ *      ends. A poll of 1 s whose reads give error, running, error, done, (running) asks 4 times, and shows the
+ *      last ANSWER throughout: nothing, running, running, done.
+ * [G8] Source guard: the status polls below ask through pollGoesOn, and none of them ends on a missing answer
+ *      (`!d?.pending`). On the old code (pinned: d2ceaea6e) none did.
  */
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -109,7 +115,7 @@ try {
   console.log(`  [FAIL] bundle ${src}: ${(e && e.message) || e}`);
   process.exit(1);
 }
-const { guardedInterval, debounced, throttled } = mod;
+const { guardedInterval, debounced, throttled, pollGoesOn } = mod;
 
 // [G1]
 {
@@ -185,6 +191,42 @@ const { guardedInterval, debounced, throttled } = mod;
   }
   check('[G6] no setInterval, every generation push debounced', bad, []);
   check('[G6] generation pushes found (>= 4)', pushes >= 4, true);
+}
+// [G7]
+{
+  const running = (a) => a.pending;
+  check('[G7] null, undefined, running, done',
+    [null, undefined, { pending: true }, { pending: false }].map((a) => pollGoesOn(a, running)), [true, true, true, false]);
+  const ft = fakeTimers();
+  const answers = [null, { pending: true, n: 1 }, null, { pending: false, n: 2 }, { pending: true, n: 3 }];
+  const shown = [];
+  let data = null;
+  let asked = 0;
+  const tick = async () => {
+    const a = answers[asked];
+    asked += 1;
+    if (a) data = a;
+    shown.push(data && data.n);
+    if (pollGoesOn(a, running)) ft.timers.setTimeout(tick, 1000);
+  };
+  ft.timers.setTimeout(tick, 1000);
+  await ft.advance(30000);
+  check('[G7] reads, and what was shown', [asked, shown], [4, [null, 1, 1, 2]]);
+}
+// [G8]
+{
+  const POLLS = ['characters/useBaseBody.ts', 'characters/useModel3DStatus.ts', 'characters/useFigure.ts',
+    'characters/FieldModelRefs.tsx', 'characters/FieldModel3D.tsx', 'world/BuildingModelPanel.tsx',
+    'props/PropsTab.tsx', 'map/SurfaceTexturesTab.tsx'].map((f) => 'frontend/src/tabs/' + f);
+  const bad = [];
+  const old = [];
+  for (const f of POLLS) {
+    const text = await readFile(join(ROOT, f), 'utf8');
+    if (!text.includes('pollGoesOn(') || /if \(!d\?\.\w*pending/.test(text)) bad.push(f);
+    if (execFileSync('git', ['show', 'd2ceaea6e:' + f], { cwd: ROOT }).toString().includes('pollGoesOn(')) old.push(f);
+  }
+  check('[G8] polls that end on a missing answer', bad, []);
+  check('[G8] old code asked on', old, []);
 }
 
 if (failures.length) {

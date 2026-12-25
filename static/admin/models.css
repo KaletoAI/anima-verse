@@ -327,3 +327,5 @@ tr:hover { background: #161b22; }
 .rp-history table { margin-top:8px; }
 .rp-hero-text > .rp-pill { align-self:flex-start; }
 .rp-table td:last-child { white-space:nowrap; }
+.cap-error { margin:8px; padding:8px 12px; border:1px solid #f8514966; border-radius:6px; color:#ffa198; background:#2d1518; }
+.cap-error[hidden] { display:none; }

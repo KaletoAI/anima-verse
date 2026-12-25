@@ -164,7 +164,7 @@ export function CollisionChannels({ character, collision, overrides, declaration
   const setTeeth = (patch: Partial<TeethOptions>) => setEdited(previous => ({ ...previous, teeth: { ...previous.teeth, ...patch } }))
   const placed = (collision?.channels ?? []).length
   const defaults = Object.fromEntries(declarations.map(d => [d.id, overrideOf(null, d.id, d.cone_deg, d.tilt_deg)]))
-  const atDefaults = declarations.every(d => sameOverride(stored[d.id], defaults[d.id])) && sameTeeth(storedTeeth, TEETH_DEFAULTS)
+  const atDefaults = declarations.every(d => sameOverride(drafts[d.id], defaults[d.id])) && sameTeeth(teethDraft, TEETH_DEFAULTS)
 
   return (
     <fieldset className="ga-fieldset ga-model3d-group"
@@ -276,8 +276,8 @@ export function CollisionChannels({ character, collision, overrides, declaration
             <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !changed}
               title={t('Back to the saved values')} onClick={discard}>{t('Discard changes')}</button>
             <button type="button" className="ga-btn ga-btn-sm" disabled={busy || atDefaults}
-              title={t('Stores the declared values for every channel')}
-              onClick={() => void save(defaults, TEETH_DEFAULTS)}>{t('Reset to default')}</button>
+              title={t('Puts the defaults into the fields — Save stores them')}
+              onClick={() => setEdited({ channels: defaults, teeth: TEETH_DEFAULTS })}>{t('Reset to default')}</button>
           </div>
           <div className="ga-hint" style={{ fontSize: 10 }}>{t('Saving stores only — no jobs. What becomes due shows here.')}</div>
         </>

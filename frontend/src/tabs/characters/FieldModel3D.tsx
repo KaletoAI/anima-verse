@@ -47,6 +47,8 @@ import { clockSettings, formatDateTime, useClockSettings } from '../../lib/clock
 import { staleModelText } from './figureModel'
 import { ViewerSelect } from './StatePreviewRow'
 import type { ModelStaleReason } from './figureModel'
+import { useConfirm } from '../../lib/useConfirm'
+import { pollGoesOn } from '../../lib/guardedPoll'
 
 /** What Blender measured in the actual geometry — as opposed to what the
  *  file's header claims. Absent until the model has been measured. */
@@ -262,7 +264,7 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
   const enc = encodeURIComponent(character)
   const [st, setSt] = useState<Model3DStatus>({})
   const [busy, setBusy] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
   const [analysisResults, setAnalysisResults] = useState<Array<{ message: string; error: boolean }>>([])
   const panel = useModel3DPanel(character)
   const targets = useModel3DTargets(character)
@@ -320,9 +322,7 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
       if (context !== previewContextRef.current) return
       setSt(d)
       return d
-    } catch {
-      if (context === previewContextRef.current) setSt({})
-    }
+    } catch { /* what is shown stays; the poll asks again */ }
   }, [character, enc])
 
   // Meshing takes minutes — poll until the backend reports it finished.
@@ -332,7 +332,7 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
     pollRef.current = setInterval(async () => {
       n += 1
       const d = await load()
-      if (!d?.pending || n >= 200) {
+      if (!pollGoesOn(d, (a) => !!a.pending) || n >= 200) {
         if (pollRef.current) clearInterval(pollRef.current)
         setBusy(false)
       }
@@ -341,7 +341,6 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
 
   useEffect(() => {
     let cancelled = false
-    setConfirmDelete(false)
     analysisRunRef.current += 1
     setAnalysisResults([])
     setJobOpen(false)
@@ -351,10 +350,11 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
     // local busy flag must not bleed across the switch (it would otherwise pin
     // "Generating…" on every character). The authoritative state is st.pending.
     setBusy(false)
+    setSt({})
     load().then((d) => {
       // Backend still meshing (switched in / reloaded mid-run)? Track it to
       // completion so the display clears on its own.
-      if (!cancelled && d?.pending) startPoll()
+      if (!cancelled && pollGoesOn(d, (a) => !!a.pending)) startPoll()
     })
     return () => {
       cancelled = true
@@ -675,11 +675,6 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
   }, [enc, load, st.extension_groups, st.options?.extension_motion, t, toast])
 
   const remove = useCallback(async () => {
-    if (!confirmDelete) {
-      setConfirmDelete(true)
-      return
-    }
-    setConfirmDelete(false)
     try {
       await apiDelete(`/characters/${enc}/model3d`)
       await load()
@@ -687,7 +682,7 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
-  }, [confirmDelete, enc, load, t, toast])
+  }, [enc, load, t, toast])
 
   const model = st.model
   const pipeline = st.pipeline || null
@@ -1071,8 +1066,9 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
             stand-in belongs to another combination and has none to delete. */}
         {owned ? (
           <button type="button" className="ga-btn ga-btn-sm" style={{ marginInlineStart: 12 }} disabled={pending}
-            onClick={remove} onBlur={() => setConfirmDelete(false)}>
-            {confirmDelete ? t('Really delete?') : t('Delete')}
+            onClick={() => ask({ title: t('Delete 3D model'), run: remove,
+              message: t('The stored 3D model of this outfit is deleted for good. Making it again costs hub jobs.') })}>
+            {t('Delete')}
           </button>
         ) : null}
       </div>
@@ -1365,6 +1361,7 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
         onClose={() => setBatchOpen(false)}
         onDone={load}
       />
+      {confirmDialog}
     </div>
   )
 }

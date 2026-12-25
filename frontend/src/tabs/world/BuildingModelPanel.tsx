@@ -28,6 +28,7 @@ import { notifyModel3dChanged } from './topDownSnapshot'
 import type { GalleryResponse, Map3D, ScenePayload } from './worldTypes'
 import { useActiveMeasure } from './measureKit'
 import { HullBuilder, type HullStarted } from './HullBuilder'
+import { pollGoesOn } from '../../lib/guardedPoll'
 
 export interface ModelEntry extends GalleryModel {
   /** Persisted 90°-step orientation fix — the 3D client applies it too. */
@@ -148,8 +149,6 @@ export function BuildingModelPanel({
   const [model3d, setModel3d] = useState<BuildingModelStatus | null>(null)
   // Which stored model the viewer shows ('' = follow the active one).
   const [preview, setPreview] = useState('')
-  // Two-step delete per list entry (no window.confirm).
-  const [armedDel, setArmedDel] = useState<string | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const load = useCallback(async () => {
@@ -158,8 +157,7 @@ export function BuildingModelPanel({
       setModel3d(d)
       return d
     } catch {
-      setModel3d(null)
-      return null
+      return null   // what is shown stays; the poll asks again
     }
   }, [enc])
 
@@ -174,13 +172,13 @@ export function BuildingModelPanel({
     const tick = async () => {
       n += 1
       const d = await load()
-      if (!d?.pending) {
+      if (!pollGoesOn(d, (a) => !!a.pending)) {
         if (pollRef.current) clearInterval(pollRef.current)
         pollRef.current = null
         // A generation just finished. Only this panel knew — the adjust
         // strip, the floor-plan preview and the scene payload kept their
         // stale "no model yet" state until a full reload (user finding
-        // 2026-07-28: "es wird dargestellt, aber einstellen kann man nicht").
+        // 2026-07-28: it is shown, but nothing can be set).
         notifyModel3dChanged({ locationId, roomId })
         return
       }
@@ -193,12 +191,14 @@ export function BuildingModelPanel({
   }, [load, locationId, roomId])
 
   useEffect(() => {
-    setArmedDel(null)
+    let gone = false
     setPreview('')
+    setModel3d(null)
     load().then((d) => {
-      if (d?.pending) startPoll()
+      if (!gone && pollGoesOn(d, (a) => !!a.pending)) startPoll()
     })
     return () => {
+      gone = true
       if (pollRef.current) clearInterval(pollRef.current)
     }
   }, [load, startPoll])
@@ -440,7 +440,6 @@ export function BuildingModelPanel({
   }, [enc, load, locationId, roomId, t, toast])
 
   const deleteModel = useCallback(async (filename: string) => {
-    setArmedDel(null)
     try {
       await apiDelete(`/world/locations/${enc}/model3d?file=${encodeURIComponent(filename)}`)
       if (preview === filename) setPreview('')
@@ -780,10 +779,8 @@ export function BuildingModelPanel({
             key={m.filename}
             model={m}
             shown={m.filename === current.filename}
-            armedDelete={armedDel === m.filename}
             onPreview={() => setPreview(m.filename)}
             onSelect={(tier) => { void select(m.filename, tier) }}
-            onArmDelete={setArmedDel}
             onDelete={() => { void deleteModel(m.filename) }}
             onShrink={() => setShrinkFile(m.filename)}
             shrinkAvailable={shrinkBackends.length > 0}

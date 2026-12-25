@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
@@ -10,7 +10,7 @@ import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { ExportButton, ImportButton, PublishButton } from '../../components/ImportExport'
 import { Silhouette } from '../../components/Silhouette'
-import { ConfirmDialog } from '@anima/player-ui'
+import { ConfirmDialog, syncHub } from '@anima/player-ui'
 import { FilterChipRow } from '../../components/FilterChipRow'
 import { ImageGenDialog, type ImageGenSubmit } from '../../components/ImageGenDialog'
 import { useEnlarge } from '../../components/ZoomButton'
@@ -33,6 +33,9 @@ import {
   type Rarity,
 } from './itemsModel'
 import { useDiscardGuard, useDraft } from '../../lib/useDraft'
+import { useConfirm } from '../../lib/useConfirm'
+import { debounced } from '../../lib/guardedPoll'
+import { trackResult } from '../../lib/trackResult'
 
 interface ItemRowProps {
   item: Item
@@ -73,6 +76,7 @@ export function ItemsTab() {
   const { t } = useI18n()
   const enlarge = useEnlarge()
   const { toast } = useToast()
+  const { ask, dialog: confirmDialog } = useConfirm()
   const [items, setItems] = useState<Item[] | null>(null)
   const { draft, setDraft, load: loadDraft, dirty } = useDraft<DraftItem>()
   // The mesh tab keeps the world placement as its own draft.
@@ -392,6 +396,24 @@ export function ItemsTab() {
     return `${base}, isolated object on green background, product photography, sharp focus, realistic`
   }, [])
 
+  /** The picture renders this tab started and has not seen the end of: queue row → item name. */
+  const renders = useRef(new Map<string, string>())
+  // A render that ended pushes "generation": the list re-reads the picture's caption (the draft stays as it is), and a
+  // failed render is named.
+  useEffect(() => {
+    const onPush = debounced(() => {
+      void reload()
+      for (const [id, name] of renders.current) {
+        trackResult(id).then((error) => {
+          if (error === undefined || !renders.current.delete(id) || !error) return
+          toast(t('No image for {name}: {error}').replace('{name}', () => name).replace('{error}', () => error), 'error')
+        }).catch(() => { /* no answer: the next push asks again */ })
+      }
+    }, 300)
+    const off = syncHub().onTopics(['generation'], onPush)
+    return () => { off(); onPush.cancel() }
+  }, [reload, t, toast])
+
   // Submit handler the ImageGenDialog calls on Generate. The dialog
   // payload uses LoRA name+strength; the items endpoint expects
   // {file, strength}, so map across.
@@ -406,17 +428,16 @@ export function ItemsTab() {
       if (payload.negative_prompt) body.negative_prompt = payload.negative_prompt
       if (typeof payload.magic_prompt === 'boolean') body.magic_prompt = payload.magic_prompt
       try {
-        await apiPost(`/inventory/items/${encodeURIComponent(draft.id)}/generate-image`, body)
+        const r = await apiPost<{ track_id?: string }>(`/inventory/items/${encodeURIComponent(draft.id)}/generate-image`, body)
         toast(t('Image queued'))
-        // The endpoint enqueues in a background thread; refresh shortly so
-        // the new image + caption meta have a chance to land.
-        window.setTimeout(reload, 1500)
+        // The push below shows the picture, or says why there is none.
+        if (r?.track_id) renders.current.set(r.track_id, draft.name || draft.id)
       } catch (e) {
         toast(t('Error') + ': ' + (e as Error).message, 'error')
         throw e
       }
     },
-    [draft, reload, t, toast],
+    [draft, t, toast],
   )
 
   const addOwner = useCallback(
@@ -732,7 +753,10 @@ export function ItemsTab() {
                       </span>
                       <button
                         className="ga-btn ga-btn-sm ga-btn-danger"
-                        onClick={() => removeOwner(o.character)}
+                        aria-label={t('Remove')}
+                        onClick={() => ask({ title: t('Remove from inventory'), confirmLabel: t('Remove'), run: () => removeOwner(o.character),
+                          message: t('“{name}” leaves the inventory of {character}. The item itself stays in the item library.')
+                            .replace('{name}', draft.name || draft.id).replace('{character}', o.character) })}
                       >
                         ×
                       </button>
@@ -780,6 +804,7 @@ export function ItemsTab() {
             </div>
           </div>
         </div>, document.body) : null}
+      {confirmDialog}
       {discardDialog}
     </div>
   )

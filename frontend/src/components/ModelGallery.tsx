@@ -14,6 +14,7 @@ import { useI18n } from '../i18n/I18nProvider'
 import { apiPost } from '../lib/api'
 import { useToast } from '../lib/Toast'
 import { clockSettings, formatDateTime, useClockSettings } from '../lib/clockFormat'
+import { useConfirm } from '../lib/useConfirm'
 
 /** The named resolution tiers, in fallback order (app/core/model_store.TIERS).
  *  `full` is the modelled quality and the default for everything that exists,
@@ -315,20 +316,18 @@ export function NoModelRow({ noneSelected, onSelect }: {
 /**
  * One gallery row: click previews the file, the tier buttons make it the
  * active model of that tier, ⤵ reduces it to a low variant, × deletes it
- * (armed two-step, no window.confirm).
+ * after the question.
  */
 export function ModelGalleryRow({
-  model, shown, armedDelete, onPreview, onSelect, onArmDelete, onDelete,
+  model, shown, onPreview, onSelect, onDelete,
   onShrink, shrinkAvailable = false, shrinkPending = false,
 }: {
   model: GalleryModel
   /** The file the viewer currently shows. */
   shown: boolean
-  armedDelete: boolean
   onPreview: () => void
   onSelect: (tier: ModelTier) => void
-  /** null disarms. */
-  onArmDelete: (filename: string | null) => void
+  /** Runs after the question. */
   onDelete: () => void
   /** Reduce THIS file to a low variant (mesh→mesh). Omitted = no such action
    *  in this gallery. */
@@ -343,6 +342,7 @@ export function ModelGalleryRow({
   // once the server-configured format and timezone arrive.
   useClockSettings()
   const { t } = useI18n()
+  const { ask, dialog: confirmDialog } = useConfirm()
   const selectedFor = model.selected_for || []
   const madeFor = model.tier || DEFAULT_MODEL_TIER
   const hint = runHint(model, t)
@@ -358,7 +358,7 @@ export function ModelGalleryRow({
     shrinkBlocked.push(
       `${t('This mesh cannot be reduced')}: ${model.shrink_reason || t('the mesh brings no UVs/texture to re-bake.')}`)
   }
-  return (
+  return (<>
     <div
       onClick={onPreview}
       style={{
@@ -415,36 +415,26 @@ export function ModelGalleryRow({
             ⤵ {t('low variant')}
           </button>
         ) : null}
-        {armedDelete ? (
-          <>
-            <button
-              type="button"
-              className="ga-btn ga-btn-sm ga-btn-danger"
-              onClick={(e) => { e.stopPropagation(); onDelete() }}
-            >
-              {t('Sure?')}
-            </button>
-            <button
-              type="button"
-              className="ga-btn ga-btn-sm"
-              onClick={(e) => { e.stopPropagation(); onArmDelete(null) }}
-            >
-              {t('Cancel')}
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            className="ga-btn ga-btn-sm ga-btn-danger"
-            onClick={(e) => { e.stopPropagation(); onArmDelete(model.filename) }}
-            title={t('Delete this model')}
-          >
-            ×
-          </button>
-        )}
+        <button
+          type="button"
+          className="ga-btn ga-btn-sm ga-btn-danger"
+          onClick={(e) => {
+            e.stopPropagation()
+            ask({ title: t('Delete this model'), run: onDelete,
+              message: selectedFor.length
+                ? t('The model file “{name}” is deleted for good. It is the active one for: {tiers}.')
+                  .replace('{name}', model.filename).replace('{tiers}', selectedFor.join(', '))
+                : t('The model file “{name}” is deleted for good.').replace('{name}', model.filename) })
+          }}
+          title={t('Delete this model')}
+        >
+          ×
+        </button>
       </span>
     </div>
-  )
+    {/* Beside the row: a click in the question must not reach the row's own click. */}
+    {confirmDialog}
+  </>)
 }
 
 /** Target tier of an UPLOAD — the file is stored as a new gallery entry of

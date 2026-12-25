@@ -4009,9 +4009,18 @@ def compose_preview_core(data: Dict[str, Any]) -> Dict[str, Any]:
     location = resolve_location(location_id)
     if not location:
         raise HTTPException(status_code=404,
-                            detail=f"Ort '{location_id}' nicht gefunden")
+                            detail=f"Location '{location_id}' not found")
     room_id = (data.get("room_id") or "").strip()
     prompt_type = (data.get("prompt_type") or "building-front").strip()
+    # A day/night variant of a gallery image: the subject the variant renders without a prompt of its own.
+    variant_of = (data.get("variant_of") or "").strip()
+    if variant_of:
+        if prompt_type not in ("day", "night"):
+            raise HTTPException(status_code=400, detail="A variant is of type 'day' or 'night'")
+        return {"prompt": time_variant_subject(location, variant_of, prompt_type), "negative": "",
+                "warnings": [], "use_case": "location", "llm_composed": False,
+                "cache_hit": False, "supports_negative_prompt": True,
+                "negative_folded": []}
     use_case = ((data.get("use_case") or "").strip()
                 or gallery_use_case(location, room_id, prompt_type))
     subject = (data.get("subject") or "").strip() or resolve_gallery_subject(
@@ -4530,9 +4539,43 @@ TIME_VARIANT_KEEP = ("Keep the layout, every building and object, and the camera
                      "they are; change only the time of day and the light.")
 
 
+def time_variant_subject(location: Dict[str, Any], image_name: str, target_type: str) -> str:
+    """What a day/night variant of a gallery image renders by itself: the day/night prompt (or the description) of the
+    image's room, else of the place, plus the time-of-day clause and, in the open air, the weather."""
+    prompt_field = f"image_prompt_{target_type}"
+    # Check the room assignment of the source image
+    source_room_id = get_gallery_image_rooms(location.get("id", "")).get(image_name, "")
+    description = ""
+    is_room = False
+    if source_room_id:
+        room = get_room_by_id(location, source_room_id)
+        if room:
+            is_room = True
+            description = room.get(prompt_field, "") or room.get("description", "")
+    if not description:
+        description = location.get(prompt_field, "") or location.get("description", location.get("name", ""))
+
+    # SUBJECT + time-of-day clause only. Framing, "no people" and the
+    # photographic tail come from the location use-case style (composed
+    # by the render) — repeating them here doubled the frame, and the literal
+    # "16:9 aspect ratio" fought the real canvas from params.width/height.
+    prompt = f"{description}, {_TIME_VARIANT_CLAUSES[(is_room, target_type == 'night')]}"
+
+    # Weather of the current season on top — but ONLY outdoors and ONLY
+    # the weather. The time of day is the one thing the user picked here
+    # (target_type), so the clock's own day bucket must stay out of it or
+    # a "night" variant would arrive carrying "morning".
+    if is_outdoor_room(location, source_room_id):
+        from app.core.atmosphere_zones import location_point
+        from app.core.timeutils import game_time as _gt
+        prompt += f", {_gt().atmosphere(at=location_point(location))['label']}"
+    return prompt
+
+
 async def generate_time_variant_core(location_name: str, image_name: str,
                                      target_type: str, backend_name: str,
-                                     custom_prompt: str) -> Dict[str, Any]:
+                                     custom_prompt: str,
+                                     loras: List[Dict[str, Any]] | None = None) -> Dict[str, Any]:
     """Logic core of the day/night time variant (img2img with the source
     image as the reference). The route keeps parsing/traversal/HTTP mapping;
     the 404 guards for location/source image sit mid-logic here.
@@ -4540,7 +4583,8 @@ async def generate_time_variant_core(location_name: str, image_name: str,
     No ``backend_name`` = the "timevariant" occasion of the image routing
     (backends with at least one reference slot; a failure re-runs on the
     next chain entry). An explicit pick renders on exactly that backend —
-    no routing, no fallback.
+    no routing, no fallback. ``loras`` (the dialog's pick): one the explicit
+    backend must not use is a 400, a routed render drops it with a warning.
     """
     import time
 
@@ -4555,40 +4599,7 @@ async def generate_time_variant_core(location_name: str, image_name: str,
         raise HTTPException(status_code=404, detail="Source image not found")
 
     # Prompt: custom or automatically from the day/night prompt / description
-    prompt_field = f"image_prompt_{target_type}"
-    if custom_prompt:
-        prompt = custom_prompt
-    else:
-        # Check the room assignment of the source image
-        image_rooms = get_gallery_image_rooms(loc_id)
-        source_room_id = image_rooms.get(image_name, "")
-        description = ""
-        is_room = False
-        if source_room_id:
-            room = get_room_by_id(location, source_room_id)
-            if room:
-                is_room = True
-                description = (room.get(prompt_field, "") or
-                               room.get("description", ""))
-        if not description:
-            description = (location.get(prompt_field, "") or
-                           location.get("description", location.get("name", location_name)))
-
-        # SUBJECT + time-of-day clause only. Framing, "no people" and the
-        # photographic tail come from the location use-case style (composed
-        # below) — repeating them here doubled the frame, and the literal
-        # "16:9 aspect ratio" fought the real canvas from params.width/height.
-        prompt = f"{description}, {_TIME_VARIANT_CLAUSES[(is_room, target_type == 'night')]}"
-
-        # Weather of the current season on top — but ONLY outdoors and ONLY
-        # the weather. The time of day is the one thing the user picked here
-        # (target_type), so the clock's own day bucket must stay out of it or
-        # a "night" variant would arrive carrying "morning".
-        if is_outdoor_room(location, source_room_id):
-            from app.core.atmosphere_zones import location_point
-            from app.core.timeutils import game_time as _gt
-            prompt += f", {_gt().atmosphere(at=location_point(location))['label']}"
-
+    prompt = custom_prompt or time_variant_subject(location, image_name, target_type)
 
     # Core image SERVICE (wave-6 split) — NOT the skill-manager lookup: the
     # TakePhoto VERB kept SKILL_ID "image_generation" for its per-character
@@ -4619,6 +4630,12 @@ async def generate_time_variant_core(location_name: str, image_name: str,
                 status_code=400,
                 detail=(f"Backend '{backend.name}' cannot render day/night variants "
                         "(inpaint, or no reference-image slot)."))
+        if loras:
+            from app.core.lora_library import LoraNotAllowedError, assert_loras_allowed
+            try:
+                assert_loras_allowed(backend, loras)
+            except LoraNotAllowedError as _lora_err:
+                raise HTTPException(status_code=400, detail=str(_lora_err))
 
     from app.core.prompt_compose import compose as _compose
     from app.imagegen.routing import NoRouteError, route_meta, run_routed
@@ -4647,6 +4664,13 @@ async def generate_time_variant_core(location_name: str, image_name: str,
                   "reference_images": {"input_reference_image_1": str(source_path)}}
         params["reference_roles"] = {"input_reference_image_1": {"role": "canvas",
                                                                  "label": "the place"}}
+        if loras:
+            from app.core.lora_library import filter_allowed_loras, warn_dropped_loras
+            kept, dropped = filter_allowed_loras(b, loras)
+            if dropped:
+                warn_dropped_loras(b.name, dropped, "")
+            if kept:
+                params["lora_inputs"] = kept
         # The source image's role sentence (edit-prompt C25) — on the SENT
         # prompt only; the stored gallery prompt stays without it.
         sent_prompt = with_role_sentence(composed.prompt, TIME_VARIANT_KEEP)

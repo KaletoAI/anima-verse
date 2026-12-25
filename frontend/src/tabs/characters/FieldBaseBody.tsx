@@ -341,23 +341,27 @@ function BaseFullBodyReference({ character, jobs, refreshKey, onChanged, onOpenG
   const [info, setInfo] = useState<BaseFullBodyInfo | null>(null)
   const [busy, setBusy] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  /** Reads without an answer: what is shown stays, and each one arms the next try. */
+  const [missed, setMissed] = useState(0)
   const load = useCallback(async () => {
     try {
       setInfo(await apiGet<BaseFullBodyInfo>(`/characters/${enc}/base-body/full-body-reference`))
+      setMissed(0)
     } catch {
-      setInfo(null)
+      setMissed((n) => n + 1)
     }
   }, [enc])
+  useEffect(() => { setInfo(null); setMissed(0) }, [enc])
   useEffect(() => { void load() }, [load, refreshKey])
   const running = !!info?.run?.running
   const wasRunning = useRef(false)
   useEffect(() => {
     if (wasRunning.current && !running) onChanged()
     wasRunning.current = running
-    if (!running) return undefined
-    const id = window.setTimeout(() => { void load() }, 2000)
+    if (!running && !missed) return undefined
+    const id = window.setTimeout(() => { void load() }, missed >= 40 ? 15000 : 2000)
     return () => window.clearTimeout(id)
-  }, [running, info, load, onChanged])
+  }, [running, info, missed, load, onChanged])
   const run = useCallback(async (call: () => Promise<BaseFullBodyInfo>, done: string) => {
     if (busy) return
     setBusy(true)

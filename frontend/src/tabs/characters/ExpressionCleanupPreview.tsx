@@ -1,4 +1,5 @@
 import { useI18n } from '../../i18n/I18nProvider'
+import { useConfirm } from '../../lib/useConfirm'
 import type { CleanupFile, ExpressionCleanup } from './useExpressionCleanup'
 
 export function ExpressionCleanupButton({ cleanup }: { cleanup: ExpressionCleanup }) {
@@ -10,7 +11,8 @@ export function ExpressionCleanupButton({ cleanup }: { cleanup: ExpressionCleanu
 
 export function ExpressionCleanupPreview({ cleanup }: { cleanup: ExpressionCleanup }) {
   const { t } = useI18n()
-  const { base, preview, setPreview, armed, setArmed, busy, error, result, apply } = cleanup
+  const { ask, dialog: confirmDialog } = useConfirm()
+  const { base, preview, setPreview, busy, error, result, apply } = cleanup
   const labels: Record<CleanupFile['action'], string> = { keep: t('Keep'), adopt: t('Adopt'), remove: t('Remove'), review: t('Manual review') }
   // Nothing to show until a preview, an error or a result exists — an empty
   // section with its hint used to stand between the header and the images.
@@ -31,14 +33,14 @@ export function ExpressionCleanupPreview({ cleanup }: { cleanup: ExpressionClean
           {row.target && row.target !== row.file && <code style={{ fontSize: '0.7em', overflowWrap: 'anywhere' }}>{row.target}</code>}
         </div>)}
       </div>
-      {armed ? <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span>{t('Apply exactly these adoption and removal actions?')}</span>
-        <button type="button" className="ga-btn ga-btn-danger" disabled={busy} onClick={() => void apply()}>{t('Confirm cleanup')}</button>
-        <button type="button" className="ga-btn" onClick={() => setArmed(false)}>{t('Cancel')}</button>
-      </div> : <button type="button" className="ga-btn ga-btn-danger" style={{ marginTop: 10 }} disabled={busy || !(preview.counts.adopt + preview.counts.remove)} onClick={() => setArmed(true)}>
+      <button type="button" className="ga-btn ga-btn-danger" style={{ marginTop: 10 }} disabled={busy || !(preview.counts.adopt + preview.counts.remove)}
+        onClick={() => ask({ title: t('Apply previewed cleanup'), confirmLabel: t('Confirm cleanup'), run: apply,
+          message: t('Apply exactly these adoption and removal actions?') + ' '
+            + (['adopt', 'remove'] as const).map(action => `${labels[action]}: ${preview.counts[action]}`).join(' · ') })}>
         {t('Apply previewed cleanup')}
-      </button>}
-      <button type="button" className="ga-btn" style={{ marginLeft: 8 }} disabled={busy} onClick={() => { setPreview(null); setArmed(false) }}>{t('Close preview')}</button>
+      </button>
+      <button type="button" className="ga-btn" style={{ marginLeft: 8 }} disabled={busy} onClick={() => setPreview(null)}>{t('Close preview')}</button>
     </>}
+    {confirmDialog}
   </section>
 }

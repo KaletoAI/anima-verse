@@ -155,9 +155,9 @@ export function CollisionScales({ character, collision, scales, disabled, onPrev
         <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !changed}
           title={t('Back to the saved values')}
           onClick={discard}>{t('Discard changes')}</button>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={busy || same(stored, DEFAULTS)}
-          title={t('Saves ×1.00 for every region')}
-          onClick={() => void save(DEFAULTS)}>{t('Reset to default')}</button>
+        <button type="button" className="ga-btn ga-btn-sm" disabled={busy || same(draft, DEFAULTS)}
+          title={t('Puts the defaults into the fields — Save stores them')}
+          onClick={() => setDraft(DEFAULTS)}>{t('Reset to default')}</button>
       </div>
     </fieldset>
   )

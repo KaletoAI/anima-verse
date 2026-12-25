@@ -45,6 +45,8 @@ import { StepLine, TemplateCutTextureBox, Thumb } from './TemplateCutTextureBox'
 import { ModelSteps } from './ModelSteps'
 import { MaterialSelect } from './WardrobeGarment'
 import type { PieceMaterialInfo } from './useGarment'
+import { useConfirm } from '../../lib/useConfirm'
+import { useDiscardGuard } from '../../lib/useDraft'
 
 interface TemplatePayload {
   item_id: string
@@ -236,6 +238,9 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
   const path = `/characters/${encodeURIComponent(character)}/figure/template/${encodeURIComponent(itemId)}`
   const [data, setData] = useState<TemplatePayload | null>(null)
   const [draft, setDraft] = useState<TemplateParams | null>(null)
+  /** The fields as opened or last saved. */
+  const [base, setBase] = useState<TemplateParams | null>(null)
+  const { guard, dialog: discardDialog } = useDiscardGuard(JSON.stringify(draft) !== JSON.stringify(base))
   const [source, setSource] = useState<'llm' | 'user'>('user')
   const [error, setError] = useState('')
   const [warnings, setWarnings] = useState<string[]>([])
@@ -254,6 +259,7 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
         if (gone) return
         setData(p)
         setDraft(p.params || defaults(p))
+        setBase(p.params || defaults(p))
         setSource(p.source === 'llm' ? 'llm' : 'user')
       })
       .catch((e) => { if (!gone) setError((e as Error).message) })
@@ -269,9 +275,11 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
         // a texture the server switched (the cut flow selects "From cut") reaches an unchanged draft too
         // …and so does the sleeve option the Texture tab sets (its own control, never a field here)
         // …and the back-job option ("Render back job…" there)
-        setDraft((dr) => (dr && p.params && (dr.texture !== p.params.texture || dr.sleeve_print !== p.params.sleeve_print
+        const follow = (dr: TemplateParams | null) => (dr && p.params && (dr.texture !== p.params.texture || dr.sleeve_print !== p.params.sleeve_print
           || dr.back_job !== p.params.back_job)
-          ? { ...dr, texture: p.params.texture, sleeve_print: p.params.sleeve_print, back_job: p.params.back_job } : dr))
+          ? { ...dr, texture: p.params.texture, sleeve_print: p.params.sleeve_print, back_job: p.params.back_job } : dr)
+        setDraft(follow)
+        setBase(follow)
       })
       .catch(() => { /* the last known progress stays */ })
   }, [path])
@@ -333,6 +341,7 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
     setError('')
     try {
       await apiPut(path, { params: draft, source })
+      setBase(draft)
       // the texture source alone never re-drapes (TEXTURE_ONLY): only the figure is assembled again
       const recut = !!data?.params && neckCut(draft) !== neckCut(data.params)
       const changed = (Object.keys(draft) as (keyof TemplateParams)[]).filter((k) => draft[k] !== data?.params?.[k])
@@ -371,8 +380,8 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
       light: views?.views.some((v) => v.running) ? 'blue' : views && views.hub_jobs > 0 ? 'yellow'
         : views && views.missing.length && !views.optional ? 'yellow' : 'green' },
   ]
-  return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose() }}>
+  return createPortal(<>
+    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) guard(onClose) }}>
       <div className="ga-modal" role="dialog" aria-modal="true" aria-label={title}
         style={{ maxWidth: 1480, width: '96vw', minHeight: 'min(70vh, 760px)', maxHeight: '92vh' }}>
         <div className="ga-modal-header" style={{ gap: 12, flexWrap: 'wrap' }}>
@@ -572,13 +581,15 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
             {busy === 'suggest' ? t('Asking the LLM…') : t('Suggest from picture (1 LLM call)')}
           </button>
           <span style={{ display: 'flex', gap: 6 }}>
-            <button type="button" className="ga-btn" disabled={!!busy} onClick={onClose}>{t('Close')}</button>
+            <button type="button" className="ga-btn" disabled={!!busy} onClick={() => guard(onClose)}>{t('Close')}</button>
             <button type="button" className="ga-btn ga-btn-primary" disabled={!draft || !!busy}
               onClick={() => { void save() }}>{busy === 'save' ? t('Saving…') : t('Save')}</button>
           </span>
         </div>
       </div>
-    </div>,
+    </div>
+    {discardDialog}
+  </>,
     document.body,
   )
 }
@@ -712,6 +723,7 @@ function TemplateViewsBox({ path, views, onChange }: {
   onChange: (v: TemplateViews) => void
 }) {
   const { t } = useI18n()
+  const { ask, dialog: confirmDialog } = useConfirm()
   const { toast } = useToast()
   const [busy, setBusy] = useState('')
   const running = views.views.some((v) => v.running)
@@ -745,6 +757,7 @@ function TemplateViewsBox({ path, views, onChange }: {
     <div role="group" aria-label={t('Piece-only views')}
       data-template-views={views.optional ? 'optional' : views.missing.length ? 'due' : 'done'}
       style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {confirmDialog}
       <div className="ga-hint">
         {t('The piece alone, cut out, rendered from the item picture (occasion “Garment view”). At most 2 hub jobs per view and click; a refused attempt stays offered.')}
       </div>
@@ -808,7 +821,9 @@ function TemplateViewsBox({ path, views, onChange }: {
                   </label>
                   {c.accepted ? (
                     <button type="button" className="ga-btn ga-btn-sm" disabled={off} title={held || undefined}
-                      onClick={() => { void act(`del-${c.view}`, () => apiDelete<TemplateViews>(enc), 'View removed') }}>
+                      onClick={() => ask({ title: t('Remove view'), confirmLabel: t('Remove'),
+                        message: t('The stored picture “{name}” is deleted. A new one costs image jobs or an upload.').replace('{name}', t(VIEW_LABEL[c.view])),
+                        run: () => act(`del-${c.view}`, () => apiDelete<TemplateViews>(enc), 'View removed') })}>
                       {t('Remove')}
                     </button>
                   ) : null}

@@ -3,12 +3,13 @@
  * on a character's model without being the 3D tab itself (the Figure tab's
  * face and rig actions, its Outfit model sub-tab). One load, then
  * a 3 s tick while the server reports a model run (`pending`); after ~2 min
- * the tick slows down. Stopped on unmount / character switch. The 3D tab
+ * the tick slows down. A failed read keeps the last answer and polls on. Stopped on unmount / character switch. The 3D tab
  * (FieldModel3D) keeps its own poll — it also drives the preview states.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiGet } from '../../lib/api'
 import type { Model3DStatus } from './FieldModel3D'
+import { pollGoesOn } from '../../lib/guardedPoll'
 
 const POLL_MS = 3000
 const POLL_SLOW_MS = 15000
@@ -40,7 +41,7 @@ export function useModel3DStatus(character: string) {
       }
       if (pollIdRef.current !== id) return
       if (d) setSt(d)
-      if (!d?.pending) return
+      if (!pollGoesOn(d, (a) => !!a.pending)) return
       n += 1
       timerRef.current = setTimeout(tick, n >= POLL_SLOW_AFTER ? POLL_SLOW_MS : POLL_MS)
     }

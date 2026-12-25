@@ -46,7 +46,7 @@ import type { HairStrandRecord } from '@anima/scene-render'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { UnsavedScopeProvider, useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
+import { UnsavedScopeProvider, useDiscardGuard, useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
 import { stampLabel } from './freshnessText'
 import { GateChips, RecordNumbers, RunButton, RunStatusLine } from './GarmentSteps'
 import { EMPTY_TILE, HAIRDECK_FIT_CHIPS, HAIR_STEP_LABELS, SAFEHAIR_STEP_LABELS, WARN_STYLE, flatFit, num } from './garmentStyle'
@@ -109,7 +109,11 @@ function NewHairstyleDialog({ character, defaultMode, built, standard, onClose, 
   const { t } = useI18n()
   const { toast } = useToast()
   const [description, setDescription] = useState(standard)
-  const [mode, setMode] = useState<HairMode>(hairModeDisabled(defaultMode, built) ? 'body' : defaultMode)
+  const [startMode] = useState<HairMode>(hairModeDisabled(defaultMode, built) ? 'body' : defaultMode)
+  const [mode, setMode] = useState<HairMode>(startMode)
+  const [startText] = useState(standard)
+  const { guard, dialog: discardDialog } = useDiscardGuard(description !== startText || mode !== startMode)
+  const leave = () => { if (!posting) guard(onClose) }
   const [posting, setPosting] = useState(false)
   const reason = newHairstyleDisabled(description, mode, built)
   const field = newHairstyleText(standard, description)
@@ -126,8 +130,8 @@ function NewHairstyleDialog({ character, defaultMode, built, standard, onClose, 
       setPosting(false)
     }
   }
-  return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+  return createPortal(<>
+    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) leave() }}>
       <div className="ga-modal" role="dialog" aria-modal="true" aria-label={t('New hairstyle')}
         style={{ maxWidth: 560 }}>
         <div className="ga-modal-header"><h3>{t('New hairstyle')}</h3></div>
@@ -168,14 +172,16 @@ function NewHairstyleDialog({ character, defaultMode, built, standard, onClose, 
         </div>
         <div className="ga-modal-footer" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
           <div style={{ display: 'flex', gap: 6 }}>
-            <button type="button" className="ga-btn" disabled={posting} onClick={onClose}>{t('Cancel')}</button>
+            <button type="button" className="ga-btn" disabled={posting} onClick={leave}>{t('Cancel')}</button>
             <button type="button" className="ga-btn ga-btn-primary" disabled={!!reason || posting}
               onClick={() => { void create() }}>{t('Create')}</button>
           </div>
           {reason && !field.hint ? <span className="ga-hint">{t(reason)}</span> : null}
         </div>
       </div>
-    </div>,
+    </div>
+    {discardDialog}
+  </>,
     document.body,
   )
 }

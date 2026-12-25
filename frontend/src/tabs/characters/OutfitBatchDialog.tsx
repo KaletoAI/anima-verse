@@ -23,6 +23,7 @@ import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useConfirm } from '../../lib/useConfirm'
 
 export interface OutfitPieceOption {
   item_id: string
@@ -135,7 +136,7 @@ export function OutfitBatchDialog({
   const [cache, setCache] = useState<CacheReport | null>(null)
   const [cacheError, setCacheError] = useState('')
   const [cacheBusy, setCacheBusy] = useState(false)
-  const [armed, setArmed] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
   // Which (character, open) the default selection was seeded for — later polls
   // must not overwrite what the admin ticked.
   const seededRef = useRef('')
@@ -276,7 +277,6 @@ export function OutfitBatchDialog({
   const verifyCache = useCallback(async () => {
     if (cacheBusy) return
     setCacheBusy(true)
-    setArmed(false)
     try {
       const d = await apiGet<CacheReport>(`/characters/${enc}/outfit-batch/cache`)
       setCache(d)
@@ -297,7 +297,6 @@ export function OutfitBatchDialog({
         `/characters/${enc}/outfit-batch/cache/purge`,
         { signatures: cache.stale_signatures })
       toast(`${t('Deleted')}: ${d.deleted_files} — ${fmtBytes(d.freed_bytes)}`)
-      setArmed(false)
       setCacheBusy(false)
       await verifyCache()
     } catch (e) {
@@ -320,7 +319,7 @@ export function OutfitBatchDialog({
   const slots = Object.keys(options)
   const results = status?.results || []
 
-  return createPortal(
+  return createPortal(<>
     <div className="ga-modal-backdrop"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="ga-modal" role="dialog"
@@ -456,23 +455,12 @@ export function OutfitBatchDialog({
               <span className="ga-hint">{t('Not checked yet.')}</span>
             )}
             {cache?.stale_signatures.length ? (
-              armed ? (
-                <>
-                  <button type="button" className="ga-btn ga-btn-sm ga-btn-danger"
-                    disabled={cacheBusy} onClick={() => { void purgeCache() }}>
-                    {t('Sure?')}
-                  </button>
-                  <button type="button" className="ga-btn ga-btn-sm"
-                    onClick={() => setArmed(false)}>
-                    {t('Cancel')}
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="ga-btn ga-btn-sm"
-                  disabled={cacheBusy} onClick={() => setArmed(true)}>
-                  {t('Delete stale')} ({cache.stale_signatures.length})
-                </button>
-              )
+              <button type="button" className="ga-btn ga-btn-sm"
+                disabled={cacheBusy} onClick={() => ask({ title: t('Delete stale'), run: purgeCache,
+                  message: t('The stored pictures and models of {n} outdated outfit combinations are deleted for good.')
+                    .replace('{n}', String(cache.stale_signatures.length)) })}>
+                {t('Delete stale')} ({cache.stale_signatures.length})
+              </button>
             ) : null}
           </div>
 
@@ -531,7 +519,9 @@ export function OutfitBatchDialog({
           )}
         </div>
       </div>
-    </div>,
+    </div>
+    {confirmDialog}
+  </>,
     document.body,
   )
 }

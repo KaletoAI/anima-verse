@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { syncHub } from '@anima/player-ui'
 import { apiGet } from '../../lib/api'
-import { debounced } from '../../lib/guardedPoll'
+import { debounced, pollGoesOn } from '../../lib/guardedPoll'
 import type { FigurePayload } from './figureModel'
 
 const POLL_MS = 3000
@@ -52,7 +52,7 @@ export function useFigure(character: string) {
         if (d) setData(d)
         setError(failure)
         // A body shape view's Regenerate (round 2026-11-25) keeps the tick too: the thumbnail changes at its end.
-        if (!d?.build?.running && !d?.body?.shape?.regenerate?.running) return
+        if (!pollGoesOn(d, (a) => !!a.build?.running || !!a.body?.shape?.regenerate?.running)) return
         n += 1
         timerRef.current = setTimeout(tick, n >= POLL_SLOW_AFTER ? POLL_SLOW_MS : POLL_MS)
       }

@@ -47,6 +47,7 @@ import { AREA_KINDS, PRESET_LABELS, areaKindOf } from './propTypes'
 import type { PropArea, PropAreasInfo, PropFull, PropSlotValues,
   PropVariant } from './propTypes'
 import type { PreparePropVariantOperation } from './propOperations'
+import { useConfirm } from '../../lib/useConfirm'
 
 /**
  * THE HANDLE ON THE ONE 3D VIEW (V11) — what this panel may switch on the
@@ -121,6 +122,7 @@ export function PropAreasPanel({ prop, variant, variants, variantMax, reloadKey,
   useClockSettings()
   const { t } = useI18n()
   const { toast } = useToast()
+  const { ask, dialog: confirmDialog } = useConfirm()
   const enc = encodeURIComponent(prop.id)
   /** The view state and the call lock of the ONE preview (V11) — held by
    *  PropDetail, switched from here. */
@@ -429,7 +431,8 @@ export function PropAreasPanel({ prop, variant, variants, variantMax, reloadKey,
                   disabled={running}
                   aria-label={t('Delete area')}
                   title={t('Dissolve this area — its triangles go back to the material they came from.')}
-                  onClick={() => removeArea(a.id)}>🗑</button>
+                  onClick={() => ask({ title: t('Delete area'), run: () => removeArea(a.id),
+                    message: t('The area “{name}” is dissolved: its triangles go back to the material they came from.').replace('{name}', a.id) })}>🗑</button>
               </span>
             </div>
           ))}
@@ -568,6 +571,7 @@ export function PropAreasPanel({ prop, variant, variants, variantMax, reloadKey,
         onSubmit={(values, label) => void submitVariant(values, label)}
         onClose={() => setEditing(undefined)}
       />
+      {confirmDialog}
     </>
   )
 }

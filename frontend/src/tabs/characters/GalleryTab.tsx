@@ -1,6 +1,6 @@
 /**
  * GalleryTab — a character's image gallery in the Game-Admin.
- * Thumbnail grid · select profile image · delete with inline confirmation ·
+ * Thumbnail grid · select profile image · delete after the question ·
  * regenerate (ImageGenDialog, incl. the LLM "Improve prompt") · generate a
  * video from a still (AnimateDialog) · view enlarged in the lightbox.
  *
@@ -24,6 +24,8 @@ import { GalleryAccess } from './GalleryAccess'
 import { ImageGenDialog, type ImageGenSubmit } from '../../components/ImageGenDialog'
 import { AnimateDialog, type AnimateSubmit } from '../../components/AnimateDialog'
 import { thumbUrl, thumbWidth } from '@anima/player-ui'
+import { useConfirm } from '../../lib/useConfirm'
+import { trackResult } from '../../lib/trackResult'
 
 /** Grid tile: `minmax(120px, 1fr)`. The lightbox keeps the ORIGINAL. */
 const TILE_W = thumbWidth(120)
@@ -46,16 +48,6 @@ interface ImagesResp {
   }>
 }
 
-/** Why a tracked background job ended without its result: the error of its
- *  row in GET /queue/status `recent_tasks` once it finished as anything but
- *  `completed` ('' while it runs, after success, or once it left the list). */
-async function trackFailure(trackId: string): Promise<string> {
-  const q = await apiGet<{ recent_tasks?: { task_id?: string; status?: string; error?: string }[] }>(
-    '/queue/status')
-  const row = (q.recent_tasks || []).find((r) => r.task_id === trackId)
-  return row && row.status !== 'completed' ? (row.error || row.status || 'failed') : ''
-}
-
 /** The open regenerate dialog: which file + who the server saw in it. */
 interface RegenTarget { file: string; detected: string[]; available: string[] }
 
@@ -70,7 +62,7 @@ export function GalleryTab({ character }: { character: string }) {
   const { t } = useI18n()
   const { toast } = useToast()
   const [data, setData] = useState<ImagesResp | null>(null)
-  const [confirmDel, setConfirmDel] = useState<string | null>(null)
+  const { ask, dialog: confirmDialog } = useConfirm()
   const [busy, setBusy] = useState(false)
   const [regen, setRegen] = useState<RegenTarget | null>(null)
   // The still the animate dialog is open for.
@@ -91,7 +83,7 @@ export function GalleryTab({ character }: { character: string }) {
     if (pollTimer.current !== null) window.clearTimeout(pollTimer.current)
     pollTimer.current = null
   }
-  useEffect(() => { load(); setConfirmDel(null); setRegen(null); setAnimate(null); stopPoll() }, [load])
+  useEffect(() => { load(); setRegen(null); setAnimate(null); stopPoll() }, [load])
   useEffect(() => stopPoll, [])
 
   const imgUrl = (f: string) => `/characters/${encodeURIComponent(character)}/images/${encodeURIComponent(f)}`
@@ -150,7 +142,7 @@ export function GalleryTab({ character }: { character: string }) {
     waitForChange(before,
       (d) => `${d?.image_videos?.[f] ?? ''}|${d?.image_metadata?.[f]?.animate_created_at ?? ''}`,
       VIDEO_POLL_MS, VIDEO_POLL_MAX, () => toast(t('Video ready')),
-      trackId ? () => trackFailure(trackId) : undefined)
+      trackId ? async () => (await trackResult(trackId)) || '' : undefined)
 
   const suggestAnimate = async (f: string, opts: { system_prompt: string }) => {
     try {
@@ -224,8 +216,7 @@ export function GalleryTab({ character }: { character: string }) {
         images: d.images.filter((n) => n !== f),
         profile_image: d.profile_image === f ? null : d.profile_image,
       } : d))
-      setConfirmDel(null)
-    } catch { /* ignore */ } finally { setBusy(false) }
+    } catch (e) { toast(t('Error') + ': ' + (e as Error).message, 'error') } finally { setBusy(false) }
   }
 
   if (!character) return <div className="ga-form"><div className="ga-placeholder">{t('No character selected')}</div></div>
@@ -234,6 +225,7 @@ export function GalleryTab({ character }: { character: string }) {
 
   return (
     <>
+      {confirmDialog}
       <div style={{ marginBottom: 12 }}>
         <GalleryAccess character={character} />
       </div>
@@ -245,7 +237,6 @@ export function GalleryTab({ character }: { character: string }) {
             {files.map((f) => {
               const isProfile = f === data?.profile_image
               const hasVideo = !!videoOf(f)
-              const confirming = confirmDel === f
               return (
                 <div key={f} style={{
                   position: 'relative', aspectRatio: '3 / 4', borderRadius: 8, overflow: 'hidden',
@@ -261,7 +252,7 @@ export function GalleryTab({ character }: { character: string }) {
                       background: 'rgba(0,0,0,0.5)', borderRadius: 4, padding: '0 4px', color: '#fff',
                     }}>★</span>
                   )}
-                  {!isProfile && !confirming && (
+                  {!isProfile && (
                     <button type="button" title={t('Set as profile image')} aria-label={t('Set as profile image')}
                       disabled={busy} onClick={() => setProfile(f)}
                       style={{
@@ -272,7 +263,7 @@ export function GalleryTab({ character }: { character: string }) {
                   )}
                   {/* Regenerate needs the stored prompt; an animated image
                       stays as it is (same rule as the player gallery). */}
-                  {!hasVideo && !confirming && data?.image_prompts?.[f] && (
+                  {!hasVideo && data?.image_prompts?.[f] && (
                     <button type="button" title={t('Regenerate image')} aria-label={t('Regenerate image')}
                       disabled={busy} onClick={() => { void openRegen(f) }}
                       style={{
@@ -281,18 +272,16 @@ export function GalleryTab({ character }: { character: string }) {
                         color: '#fff', cursor: 'pointer', lineHeight: 1, fontSize: '0.9em',
                       }}>↻</button>
                   )}
-                  {!confirming && (
-                    <button type="button" title={hasVideo ? t('Re-animate') : t('Generate video')}
-                      aria-label={hasVideo ? t('Re-animate') : t('Generate video')}
-                      disabled={busy} onClick={() => setAnimate(f)}
-                      style={{
-                        position: 'absolute', bottom: 4,
-                        left: !hasVideo && data?.image_prompts?.[f] ? 34 : 4,
-                        width: 26, height: 26, borderRadius: 6,
-                        border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(20,22,28,0.7)',
-                        color: '#fff', cursor: 'pointer', lineHeight: 1, fontSize: '0.9em',
-                      }}>🎬</button>
-                  )}
+                  <button type="button" title={hasVideo ? t('Re-animate') : t('Generate video')}
+                    aria-label={hasVideo ? t('Re-animate') : t('Generate video')}
+                    disabled={busy} onClick={() => setAnimate(f)}
+                    style={{
+                      position: 'absolute', bottom: 4,
+                      left: !hasVideo && data?.image_prompts?.[f] ? 34 : 4,
+                      width: 26, height: 26, borderRadius: 6,
+                      border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(20,22,28,0.7)',
+                      color: '#fff', cursor: 'pointer', lineHeight: 1, fontSize: '0.9em',
+                    }}>🎬</button>
                   {hasVideo && (
                     <span style={{
                       position: 'absolute', bottom: 4, right: 4, fontSize: '0.8em',
@@ -300,34 +289,15 @@ export function GalleryTab({ character }: { character: string }) {
                     }}>▶</span>
                   )}
 
-                  {confirming ? (
-                    <div style={{
-                      position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
-                      alignItems: 'center', justifyContent: 'center', gap: 8, padding: 8,
-                      background: 'rgba(10,12,16,0.86)', textAlign: 'center',
-                    }}>
-                      <span style={{ fontSize: '0.82em' }}>{t('Delete this image?')}</span>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
-                          onClick={() => del(f)}
-                          style={{ background: '#e0443e', borderColor: '#e0443e', color: '#fff' }}>
-                          {busy ? t('Deleting…') : t('Delete')}
-                        </button>
-                        <button type="button" className="ga-btn ga-btn-sm" onClick={() => setConfirmDel(null)}>
-                          {t('Cancel')}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button type="button" title={t('Delete image')} aria-label={t('Delete image')}
-                      disabled={busy}
-                      onClick={() => setConfirmDel(f)}
-                      style={{
-                        position: 'absolute', top: 4, right: 4, width: 26, height: 26, borderRadius: 6,
-                        border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(20,22,28,0.7)',
-                        color: '#fff', cursor: 'pointer', lineHeight: 1, fontSize: '0.9em',
-                      }}>🗑</button>
-                  )}
+                  <button type="button" title={t('Delete image')} aria-label={t('Delete image')}
+                    disabled={busy}
+                    onClick={() => ask({ title: t('Delete image'), run: () => del(f),
+                      message: t('“{name}” is deleted for good.').replace('{name}', f) })}
+                    style={{
+                      position: 'absolute', top: 4, right: 4, width: 26, height: 26, borderRadius: 6,
+                      border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(20,22,28,0.7)',
+                      color: '#fff', cursor: 'pointer', lineHeight: 1, fontSize: '0.9em',
+                    }}>🗑</button>
                 </div>
               )
             })}

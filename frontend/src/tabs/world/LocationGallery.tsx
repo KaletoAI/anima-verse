@@ -9,6 +9,7 @@ import { ImageSetDialog } from './ImageSetDialog'
 import { openLightbox } from '../../components/Lightbox'
 import { useEnlarge } from '../../components/ZoomButton'
 import { thumbUrl, thumbWidth } from '@anima/player-ui'
+import { useConfirm } from '../../lib/useConfirm'
 
 /** Card thumb: 100 CSS px (.ga-gallery-thumb). The card's click and the
  *  move dialog keep the ORIGINAL file. */
@@ -36,8 +37,6 @@ interface GalleryCardProps {
   onRegen: (target: { filename: string; type: string }) => void
   onMove: (image: string) => void
   onRemove: (image: string) => void
-  /** Two-step delete: the first click arms THIS tile, the second deletes. */
-  removeArmed?: boolean
 }
 
 const GalleryCard = memo(function GalleryCard({
@@ -57,7 +56,6 @@ const GalleryCard = memo(function GalleryCard({
   onRegen,
   onMove,
   onRemove,
-  removeArmed,
 }: GalleryCardProps) {
   const { t } = useI18n()
   return (
@@ -159,9 +157,9 @@ const GalleryCard = memo(function GalleryCard({
             className="ga-btn ga-btn-sm ga-btn-danger"
             disabled={isBusy}
             onClick={() => onRemove(filename)}
-            title={removeArmed ? t('Click again to delete this image') : t('Delete image')}
+            title={t('Delete image')}
           >
-            {removeArmed ? t('Sure?') : '×'}
+            ×
           </button>
         </div>
       </div>
@@ -207,6 +205,8 @@ export function LocationGallery({
   const [imageSetOpen, setImageSetOpen] = useState(false)
   // "Regenerate" target: recreate an existing gallery image using it as a reference.
   const [regenTarget, setRegenTarget] = useState<{ filename: string; type: string } | null>(null)
+  // "Night variant" target: the gallery image the dialog turns into a night picture.
+  const [nightTarget, setNightTarget] = useState<string | null>(null)
   // "Move image": the open image + the chosen target location.
   const [moveImage, setMoveImage] = useState<string | null>(null)
   const [moveTarget, setMoveTarget] = useState('')
@@ -341,23 +341,22 @@ export function LocationGallery({
     [locationId, reload, t, toast],
   )
 
-  const generateNight = useCallback(
-    async (image: string) => {
-      setBusy(image)
-      try {
-        await apiPost(
-          `/world/locations/${encodeURIComponent(locationId)}/gallery/${encodeURIComponent(image)}/time-variant`,
-          { target_type: 'night' },
-        )
-        toast(t('Night variant queued'))
-        await reload()
-      } catch (e) {
-        toast(t('Error') + ': ' + (e as Error).message, 'error')
-      } finally {
-        setBusy(null)
-      }
+  // Truly fire-and-forget like `submitGenerate`: the request answers only when the render is done.
+  const submitNight = useCallback(
+    async (payload: ImageGenSubmit) => {
+      if (!nightTarget) return
+      const body: Record<string, unknown> = { target_type: 'night', prompt: payload.prompt }
+      if (payload.backend) body.backend = payload.backend
+      if (payload.loras) body.loras = payload.loras
+      toast(t('Night variant queued'))
+      void apiPost(
+        `/world/locations/${encodeURIComponent(locationId)}/gallery/${encodeURIComponent(nightTarget)}/time-variant`,
+        body,
+      )
+        .then(() => reload())
+        .catch((e) => toast(t('Error') + ': ' + (e as Error).message, 'error'))
     },
-    [locationId, reload, t, toast],
+    [nightTarget, locationId, reload, t, toast],
   )
 
   // Image shape from the floor plan: the room-model source feeds img2mesh, so
@@ -456,7 +455,7 @@ export function LocationGallery({
   // Multi-select delete: toggle mode, collect filenames, delete sequentially.
   const [selectMode, setSelectMode] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [confirmBulk, setConfirmBulk] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
   const toggleSelect = useCallback((image: string) => {
     setSelected((prev) => {
       const next = new Set(prev)
@@ -465,7 +464,7 @@ export function LocationGallery({
     })
   }, [])
   const exitSelect = useCallback(() => {
-    setSelectMode(false); setSelected(new Set()); setConfirmBulk(false)
+    setSelectMode(false); setSelected(new Set())
   }, [])
   const removeSelected = useCallback(async () => {
     const names = Array.from(selected)
@@ -488,17 +487,8 @@ export function LocationGallery({
     await reload()
   }, [selected, locationId, exitSelect, reload, t, toast])
 
-  // Two-step delete (no window.confirm — in-app confirmation): the first
-  // click arms the tile ("Sure?"), the second deletes; arming a different
-  // tile moves the armed state there.
-  const [armedRemove, setArmedRemove] = useState<string | null>(null)
-  const remove = useCallback(
+  const removeImage = useCallback(
     async (image: string) => {
-      if (armedRemove !== image) {
-        setArmedRemove(image)
-        return
-      }
-      setArmedRemove(null)
       setBusy(image)
       try {
         await apiDelete(
@@ -511,8 +501,10 @@ export function LocationGallery({
         setBusy(null)
       }
     },
-    [armedRemove, locationId, reload, t, toast],
+    [locationId, reload, t, toast],
   )
+  const remove = useCallback((image: string) => ask({ title: t('Delete image'), run: () => removeImage(image),
+    message: t('“{name}” is deleted for good.').replace('{name}', image) }), [ask, removeImage, t])
 
   // Upload a background image for this location (optionally a room, when roomFilter
   // is set) instead of generating one.
@@ -549,6 +541,7 @@ export function LocationGallery({
 
   const generatePanel = (
     <div className="ga-gallery-generate">
+      {confirmDialog}
       {imageSetOpen ? (
         <ImageSetDialog location={location} onClose={() => setImageSetOpen(false)} />
       ) : null}
@@ -613,23 +606,12 @@ export function LocationGallery({
         </button>
       ) : (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          {confirmBulk ? (
-            <>
-              <span style={{ fontSize: '0.82em', color: '#e0a356' }}>
-                {t('Delete {n} images? Irreversible.').replace('{n}', String(selected.size))}
-              </span>
-              <button className="ga-btn ga-btn-sm ga-btn-danger" disabled={!!busy}
-                onClick={() => { void removeSelected() }}>
-                {busy === '__bulk__' ? t('Deleting…') : t('Delete')}
-              </button>
-            </>
-          ) : (
-            <button className="ga-btn ga-btn-sm ga-btn-danger"
-              disabled={!!busy || selected.size === 0}
-              onClick={() => setConfirmBulk(true)}>
-              🗑 {t('Delete selected ({n})').replace('{n}', String(selected.size))}
-            </button>
-          )}
+          <button className="ga-btn ga-btn-sm ga-btn-danger"
+            disabled={!!busy || selected.size === 0}
+            onClick={() => ask({ title: t('Delete images'), run: removeSelected,
+              message: t('Delete {n} images? Irreversible.').replace('{n}', String(selected.size)) })}>
+            🗑 {busy === '__bulk__' ? t('Deleting…') : t('Delete selected ({n})').replace('{n}', String(selected.size))}
+          </button>
           <button className="ga-btn ga-btn-sm" disabled={busy === '__bulk__'} onClick={exitSelect}>
             {t('Cancel')}
           </button>
@@ -693,6 +675,14 @@ export function LocationGallery({
     [regenTarget, locationId, roomFilter],
   )
 
+  const nightRequest = useMemo(
+    () => (nightTarget
+      // `subject_only`: the style is woven around the prompt when the server renders.
+      ? { location_id: locationId, prompt_type: 'night', variant_of: nightTarget, subject_only: true }
+      : undefined),
+    [nightTarget, locationId],
+  )
+
   const dialog = dialogType ? (
     <ImageGenDialog
       open
@@ -741,6 +731,22 @@ export function LocationGallery({
     />
   ) : null
 
+  const nightDialog = nightTarget ? (
+    <ImageGenDialog
+      open
+      title={t('Generate night image — {name}').replace('{name}', room?.name || location.name)}
+      defaultPrompt=""
+      composeRequest={nightRequest}
+      hideNegative
+      sourceImageUrl={`/world/locations/${encodeURIComponent(locationId)}/gallery/${encodeURIComponent(nightTarget)}`}
+      defaultUseSource
+      requireSourceReference
+      occasion="timevariant"
+      onSubmit={submitNight}
+      onClose={() => setNightTarget(null)}
+    />
+  ) : null
+
   if (!data) return <div className="ga-loading">{t('Loading…')}</div>
   if (!images.length) {
     return (
@@ -748,6 +754,7 @@ export function LocationGallery({
         {generatePanel}
         {dialog}
         {regenDialog}
+        {nightDialog}
         <div className="ga-form-hint" style={{ padding: 8 }}>
           {mode === '3d'
             ? t('No building images yet.')
@@ -764,6 +771,7 @@ export function LocationGallery({
       {generatePanel}
       {dialog}
       {regenDialog}
+      {nightDialog}
       <div className="ga-form-section-label">
         {t('Gallery')} ({images.length})
       </div>
@@ -788,11 +796,10 @@ export function LocationGallery({
               isSelected={selected.has(filename)}
               onToggleSelect={toggleSelect}
               onSetType={setType}
-              onGenerateNight={generateNight}
+              onGenerateNight={setNightTarget}
               onRegen={setRegenTarget}
               onMove={startMove}
               onRemove={remove}
-              removeArmed={armedRemove === filename}
             />
           )
         })}

@@ -6,6 +6,8 @@ import { ListPane } from '../../components/ListPane'
 import { HiddenHere, VariantMark } from '../../components/VariantMark'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import type { CharacterRef } from '../../lib/refs'
+import { useToast } from '../../lib/Toast'
+import { useConfirm } from '../../lib/useConfirm'
 import { markOf, useVariantMarks } from '../../lib/variantMarks'
 import { BuildAllOpenButton } from './BuildAllOpenButton'
 import { HairstyleCleanupButton } from './HairstyleCleanup'
@@ -92,6 +94,8 @@ export function CharacterListPanel({
   onImported: () => void
 }) {
   const { t } = useI18n()
+  const { toast } = useToast()
+  const { ask, dialog: confirmDialog } = useConfirm()
   const marks = useVariantMarks()
   const regular = useMemo(() => characters.filter((c) => !c.temporary), [characters])
   const npcs = useMemo(() => characters.filter((c) => c.temporary), [characters])
@@ -121,8 +125,9 @@ export function CharacterListPanel({
   // and the TTL sweep puts one in, and both show up as a roster change.
   useEffect(() => { loadPool() }, [loadPool, characters.length])
 
+  const failed = (e: unknown) => toast(t('Error') + ': ' + (e as Error).message, 'error')
   const retire = async (name: string) => {
-    try { await apiPost(`/npc/${encodeURIComponent(name)}/pool`, {}) } finally {
+    try { await apiPost(`/npc/${encodeURIComponent(name)}/pool`, {}) } catch (e) { failed(e) } finally {
       onImported()      // the parent's list reload
       loadPool()
     }
@@ -134,12 +139,14 @@ export function CharacterListPanel({
     try {
       await apiPost(`/characters/${encodeURIComponent(name)}/profile`,
         { fields: { lifetime: 'permanent' } })
+    } catch (e) {
+      failed(e)
     } finally {
       loadPool()
     }
   }
   const drop = async (name: string) => {
-    try { await apiDelete(`/characters/${encodeURIComponent(name)}`) } finally {
+    try { await apiDelete(`/characters/${encodeURIComponent(name)}`) } catch (e) { failed(e) } finally {
       loadPool()
     }
   }
@@ -363,7 +370,8 @@ export function CharacterListPanel({
                 type="button"
                 className="ga-btn ga-btn-sm ga-btn-danger"
                 title={t('Delete this profile for good')}
-                onClick={() => drop(p.name)}
+                onClick={() => ask({ title: t('Delete character'), run: () => drop(p.name),
+                  message: t('{name} is deleted for good, with everything stored for this character.').replace('{name}', p.name) })}
               >
                 {t('Delete')}
               </button>
@@ -385,6 +393,7 @@ export function CharacterListPanel({
         </div>,
         document.body,
       )}
+      {confirmDialog}
     </ListPane>
   )
 }

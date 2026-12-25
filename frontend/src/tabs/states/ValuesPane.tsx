@@ -5,6 +5,7 @@ import { ApiError, apiDelete, apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { useUnsavedGuard } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
+import { useConfirm } from '../../lib/useConfirm'
 
 type Source = 'shared' | 'world'
 interface Rate { condition: string; per_hour: number; label: string }
@@ -41,7 +42,7 @@ function ValueCard<T,>({ title, path, initial, shipped, source: initialSource, s
   useUnsavedGuard(dirty)
   const [source, setSource] = useState(initialSource)
   const [busy, setBusy] = useState(false)
-  const [confirm, setConfirm] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
   const [errors, setErrors] = useState<string[]>([])
   const write = async (reset: boolean) => {
     setBusy(true)
@@ -55,7 +56,6 @@ function ValueCard<T,>({ title, path, initial, shipped, source: initialSource, s
         if (shipped !== null) { setValue(structuredClone(shipped)); setSaved(JSON.stringify(shipped)) }
         else onRemove?.()
       } else setSaved(JSON.stringify(value))
-      setConfirm(false)
       toast(t('Saved'))
     } catch (error) {
       setErrors(errorMessages(error))
@@ -69,14 +69,12 @@ function ValueCard<T,>({ title, path, initial, shipped, source: initialSource, s
       {errors.length > 0 && <ul role="alert">{errors.map((error, i) => <li key={i}>{error}</li>)}</ul>}
       <div className="ga-form-row">
         <button type="button" className="ga-btn ga-btn-primary" disabled={!dirty} onClick={() => void write(false)}>{t('Save')}</button>
-        {source === 'world' && <button type="button" className="ga-btn ga-btn-sm" onClick={() => setConfirm(true)}>{t('Reset to default')}</button>}
+        {source === 'world' && <button type="button" className="ga-btn ga-btn-sm"
+          onClick={() => ask({ title: t('Reset to default'), confirmLabel: t('Reset to default'), run: () => write(true),
+            message: t('Discard this world override and restore the default?') })}>{t('Reset to default')}</button>}
       </div>
-      {confirm && <div className="ga-hint" role="group" aria-label={t('Reset to default')}>
-        <p>{t('Discard this world override and restore the default?')}</p>
-        <button type="button" className="ga-btn ga-btn-sm ga-btn-danger" onClick={() => void write(true)}>{t('Reset to default')}</button>{' '}
-        <button type="button" className="ga-btn ga-btn-sm" onClick={() => setConfirm(false)}>{t('Cancel')}</button>
-      </div>}
     </fieldset>
+    {confirmDialog}
   </section>
 }
 

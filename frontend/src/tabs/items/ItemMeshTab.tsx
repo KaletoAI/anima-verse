@@ -11,6 +11,7 @@ import { useRecordDraft } from '../../lib/useDraft'
 import { Model3DViewer } from '../characters/Model3DViewer'
 import { MAX_WORLD_SIZE_M, parseItemSize } from './itemSize'
 import type { Item } from './itemsModel'
+import { useConfirm } from '../../lib/useConfirm'
 
 interface MeshStatus {
   status: 'none' | 'running' | 'done' | 'failed'
@@ -91,7 +92,7 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
   const [faceCountText, setFaceCountText] = useState(String(DEFAULT_FACE_NUM))
   const [textureSizeText, setTextureSizeText] = useState(String(DEFAULT_TEXTURE_PX))
   const [busy, setBusy] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
   const [backendDialogOpen, setBackendDialogOpen] = useState(false)
   const [meshBackends, setMeshBackends] = useState<MeshBackend[]>([])
   const [defaultMeshBackend, setDefaultMeshBackend] = useState('')
@@ -110,7 +111,6 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
   }, [])
 
   useEffect(() => {
-    setConfirmDelete(false)
     setBackendDialogOpen(false)
     setPickerOpen(false)
     setViewerBounds(null)
@@ -193,7 +193,6 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
   }, [loadMeshBackends])
 
   const openGenerateDialog = useCallback(() => {
-    setConfirmDelete(false)
     setBackendDialogOpen(true)
     void loadMeshBackends()
   }, [loadMeshBackends])
@@ -201,7 +200,6 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
   const startGenerate = useCallback(async (backend: string, opts?: MeshGenerateOpts) => {
     setBackendDialogOpen(false)
     setBusy(true)
-    setConfirmDelete(false)
     const chosenFaces = opts?.face_num ?? faceNum
     const chosenTexturePx = opts?.texture_size ?? texturePx
     try {
@@ -221,7 +219,6 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
 
   const startReduce = useCallback(async () => {
     setBusy(true)
-    setConfirmDelete(false)
     try {
       const res = await apiPost<ReduceResponse>(
         `/inventory/items/${encodeURIComponent(item.id)}/mesh/reduce`,
@@ -284,7 +281,6 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
 
   const copyFromItem = useCallback(async (fromItemId: string) => {
     setBusy(true)
-    setConfirmDelete(false)
     try {
       await apiPost(`/inventory/items/${encodeURIComponent(item.id)}/mesh/copy`, {
         from_item_id: fromItemId,
@@ -304,7 +300,6 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
     try {
       await apiDelete(`/inventory/items/${encodeURIComponent(item.id)}/mesh`)
       toast(t('Mesh deleted'))
-      setConfirmDelete(false)
       setViewerBounds(null)
       await loadStatus()
     } catch (e) {
@@ -487,7 +482,7 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
               type="button"
               className="ga-btn ga-btn-sm ga-btn-danger"
               disabled={isRunning || busy}
-              onClick={() => setConfirmDelete(true)}
+              onClick={() => ask({ title: t('Delete mesh'), message: t('Delete mesh?'), run: deleteMesh })}
             >
               {t('Delete mesh')}
             </button>
@@ -499,31 +494,7 @@ export function ItemMeshTab({ item, onSaved, onDirty }: {
           </div>
         ) : null}
 
-        {confirmDelete ? (
-          <div
-            className="ga-form-row"
-            role="alert"
-            style={{ marginTop: 10, gap: 8, alignItems: 'center' }}
-          >
-            <span>{t('Delete mesh?')}</span>
-            <button
-              type="button"
-              className="ga-btn ga-btn-sm ga-btn-danger"
-              disabled={busy}
-              onClick={() => { void deleteMesh() }}
-            >
-              {t('Confirm')}
-            </button>
-            <button
-              type="button"
-              className="ga-btn ga-btn-sm"
-              disabled={busy}
-              onClick={() => setConfirmDelete(false)}
-            >
-              {t('Cancel')}
-            </button>
-          </div>
-        ) : null}
+        {confirmDialog}
 
         {pickerOpen ? (
           <div

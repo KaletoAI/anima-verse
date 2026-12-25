@@ -16,6 +16,7 @@ import {
   PROP_VARIANT_GENERATORS,
   type PropActionIssue, type PropVariantGenerator, type PropWorkspaceArea,
 } from './propTypes'
+import { useConfirm } from '../../lib/useConfirm'
 
 const GENERATOR_TAB_LABEL: Record<PropVariantGenerator, string> = {
   img2mesh: 'img2mesh',
@@ -35,6 +36,7 @@ export function PropDetail(props: PropDetailProps) {
   const workspace = usePropWorkspace(props)
   const marks = useVariantMarks()
   const { toast } = useToast()
+  const { ask, dialog: confirmDialog } = useConfirm()
   const [addingVariant, setAddingVariant] = useState(false)
   const { t, prop, enc, nameNow, area, navigate, mobilePane, setMobilePane,
     dirtyCount, saving, save, discard, discardArmed, setDiscardArmed,
@@ -137,13 +139,14 @@ export function PropDetail(props: PropDetailProps) {
             </fieldset>
             {dirtyCount > 0 && <span className="ga-hint">{t("Save before publishing.")}</span>}
             <button type="button" className="ga-btn ga-btn-danger" disabled={saving}
-              onClick={async () => {
-                if (!props.armedDelete || await beforeImmediate(t('Delete prop'))) props.onDelete()
-              }}>{t(props.armedDelete ? 'Really delete?' : 'Delete prop')}</button>
+              onClick={() => ask({ title: t('Delete prop'),
+                message: t('“{name}” is deleted for good, with all its variants, pictures and meshes.').replace('{name}', prop.name),
+                run: async () => { if (await beforeImmediate(t('Delete prop'))) props.onDelete() } })}>{t('Delete prop')}</button>
           </div>
         </details>
       </div>
     </header>
+    {confirmDialog}
     {variantLoadError && <p role="alert">{variantLoadError} <button type="button" className="ga-btn ga-btn-sm" onClick={() => { void loadVariants() }}>{t("Reload variants")}</button></p>}
     <div className="prop-workspace-context" style={{ flexWrap: 'wrap', gap: 8 }}>
       <span id="prop-workspace-variant-label">{t("Variant")}</span>

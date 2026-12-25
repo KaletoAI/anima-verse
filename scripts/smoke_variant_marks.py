@@ -440,6 +440,8 @@ async def _saved_again(places):
     from app.routes import world as routes_of_the_world
 
     class Sent:
+        headers = {}
+
         async def json(self):
             return next(place for place in places if place["id"] == "P")
     await routes_of_the_world.create_location_route(Sent())

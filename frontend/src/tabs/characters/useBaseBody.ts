@@ -22,6 +22,7 @@ import type { ExtensionRigResult } from './FieldModel3D'
 import type { FaceCleanupState, FaceFields } from './ModelFaceActions'
 import type { FigurePayload, ModelStaleReason } from './figureModel'
 import type { BaseRunAll, MeshRepairState, PreviewStateChoice, TipSmoothingState } from './baseBodyModel'
+import { pollGoesOn } from '../../lib/guardedPoll'
 
 export const BASE_VIEWS = ['front', 'back', 'left', 'right'] as const
 export type BaseView = typeof BASE_VIEWS[number]
@@ -300,19 +301,15 @@ export function useBaseBody(character: string) {
       let n = 0
       const tick = async () => {
         timerRef.current = null
-        let d: BaseBodyInfo | null = null
-        let f: FigurePayload | null = null
-        try {
-          const answer = await apiGet<FigurePayload & { plain_body?: BaseBodyInfo }>(`/characters/${enc}/figure?plain=1`)
-          d = answer.plain_body ?? null
-          f = answer
-        } catch {
-          d = null
-        }
+        // No answer (null): what is shown stays, and the poll goes on.
+        const answer = await apiGet<FigurePayload & { plain_body?: BaseBodyInfo }>(`/characters/${enc}/figure?plain=1`)
+          .catch(() => null)
         if (pollIdRef.current !== id) return
-        setInfo(d)
-        setFigure(f)
-        if (!isActive(d)) return
+        if (answer) {
+          setInfo(answer.plain_body ?? null)
+          setFigure(answer)
+        }
+        if (!pollGoesOn(answer, (a) => isActive(a.plain_body))) return
         n += 1
         timerRef.current = setTimeout(tick, n >= POLL_SLOW_AFTER ? POLL_SLOW_MS : POLL_MS)
       }

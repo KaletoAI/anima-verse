@@ -14,6 +14,7 @@ import { SliderInput } from '../../components/SliderInput'
 import { DESC_ROWS_OPEN, DESC_ROWS_REST, DIM_FIELDS, SINK_LIMIT_M } from './variantFields'
 import { VIEW_LABEL } from './usePropWorkspace'
 import type { PropWorkspace } from './usePropWorkspace'
+import { useConfirm } from '../../lib/useConfirm'
 
 const REPAIR_STATUS = {
   ready: 'Mesh result retained; ready for assignment.',
@@ -24,14 +25,15 @@ const REPAIR_STATUS = {
 
 export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
   const [discardId, setDiscardId] = useState('')
+  const { ask, dialog: confirmDialog } = useConfirm()
   const { variantBusy, t, pending, shownImage, srcOk, enc, variant, reloadKey,
     setSrcOk, enlarge, prop, imageTip, variants, openImageGeneration, shownVariant,
     sourceUploadRef, uploadSource, onRefresh, setUploadView, viewUploadRef,
-    armedView, setArmedView, deleteView, uploadView, openMeshGeneration,
+    deleteView, uploadView, openMeshGeneration,
     dimDraft, editDim, commitDim, commitSink, descOpen, descDraft, setDescOpen,
     setDescDraft, commitDesc, shownHasMesh, variantAreas, rotate, variantRotation,
     setRotationAxis, areasFailed, surfaceLabel, bakeSurface, shownSurface,
-    removeArmed, removeSurface, setRemoveArmed, previewFile, showStoredFile,
+    removeSurface, previewFile, showStoredFile,
     meshesChanged, commitFaces, backendFaces, onGenerating, openRegeneration,
     variantMax, queueVariant, generatingVariants, prepareVariantOperation,
     generationRepairs, repairLoading, repairLoadError, repairError, repairBusy, repairRequest,
@@ -337,14 +339,12 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
                       {rec ? (
                         <button type="button" className="ga-btn ga-btn-sm ga-btn-danger"
                           disabled={variantBusy}
-                          onClick={() => {
-                            if (armedView === view) { setArmedView(null); void deleteView(view) }
-                            else setArmedView(view)
-                          }}
+                          onClick={() => ask({ title: t('Delete this view image'), run: () => deleteView(view),
+                            message: t('The stored picture “{name}” is deleted for good.').replace('{name}', t(VIEW_LABEL[view])) })}
                           title={variantBusy
                             ? t('This variant is generating right now.')
-                            : armedView === view ? t('Click again to delete this view') : t('Delete this view image')}>
-                          {armedView === view ? t('Sure?') : '×'}
+                            : t('Delete this view image')}>
+                          ×
                         </button>
                       ) : null}
                     </div>
@@ -501,23 +501,12 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
                 </button>
                 
                 {shownSurface?.file ? (
-                  <>
-                    <button type="button"
-                      className={'ga-btn ga-btn-sm' + (removeArmed ? ' ga-btn-danger' : '')}
-                      onClick={() => {
-                        if (removeArmed) void removeSurface()
-                        else setRemoveArmed(true)
-                      }}
-                      title={t('Throw the baked lattice away — figures walk on the terrain again until it is baked anew')}>
-                      {removeArmed ? t('Really remove?') : t('Remove surface')}
-                    </button>
-                    {removeArmed ? (
-                      <button type="button" className="ga-btn ga-btn-sm"
-                        onClick={() => setRemoveArmed(false)}>
-                        {t('Cancel')}
-                      </button>
-                    ) : null}
-                  </>
+                  <button type="button" className="ga-btn ga-btn-sm"
+                    onClick={() => ask({ title: t('Remove surface'), confirmLabel: t('Remove surface'), run: removeSurface,
+                      message: t('Throw the baked lattice away — figures walk on the terrain again until it is baked anew') })}
+                    title={t('Throw the baked lattice away — figures walk on the terrain again until it is baked anew')}>
+                    {t('Remove surface')}
+                  </button>
                 ) : null}
               </div>
             </>
@@ -546,5 +535,6 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
             backendFaces={backendFaces}
             onGenerating={onGenerating}
           />
+    {confirmDialog}
   </div>
 }

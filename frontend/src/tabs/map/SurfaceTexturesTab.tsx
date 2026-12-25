@@ -29,6 +29,8 @@ import { SurfaceKindDetail } from './SurfaceKindDetail'
 import { KIND_DATALIST_ID, KNOWN_KINDS, SURFACE_PROMPT_CONTEXT, dateShort, madeWith, unslugKind } from './surfaceTypes'
 import { useClockSettings } from '../../lib/clockFormat'
 import type { BackendInfo, Blend, SurfacePbrMode, TexGroup, TexVersion } from './surfaceTypes'
+import { useConfirm } from '../../lib/useConfirm'
+import { pollGoesOn } from '../../lib/guardedPoll'
 
 export function SurfaceTexturesTab() {
   // Subscribe to the shared clock settings so the stamps above re-render
@@ -57,7 +59,7 @@ export function SurfaceTexturesTab() {
   const [prompt, setPrompt] = useState('')
   const [negative, setNegative] = useState('')
   const [promptTouched, setPromptTouched] = useState(false)
-  const [armedDel, setArmedDel] = useState('')
+  const { ask, dialog: confirmDialog } = useConfirm()
   // New-kind drafts. The NAME is what you type; the id is derived from it by
   // the server (the `kind` field above stays empty unless you override it),
   // and the description is the only text that reaches the prompt.
@@ -104,7 +106,7 @@ export function SurfaceTexturesTab() {
     if (pollRef.current) clearInterval(pollRef.current)
     pollRef.current = setInterval(async () => {
       const d = await load()
-      if (!d?.pending?.length && !d?.maps_pending?.length) {
+      if (!pollGoesOn(d, (a) => !!a.pending?.length || !!a.maps_pending?.length)) {
         if (pollRef.current) clearInterval(pollRef.current)
         pollRef.current = null
         setCacheBump((b) => b + 1)
@@ -113,8 +115,9 @@ export function SurfaceTexturesTab() {
   }, [load])
 
   useEffect(() => {
-    load().then((d) => { if (d?.pending?.length || d?.maps_pending?.length) startPoll() })
-    return () => { if (pollRef.current) clearInterval(pollRef.current) }
+    let gone = false
+    load().then((d) => { if (!gone && pollGoesOn(d, (a) => !!a.pending?.length || !!a.maps_pending?.length)) startPoll() })
+    return () => { gone = true; if (pollRef.current) clearInterval(pollRef.current) }
   }, [load, startPoll])
 
   const backendInfo = backends.find((b) => b.name === backend) || backends[0]
@@ -233,15 +236,10 @@ export function SurfaceTexturesTab() {
   }, [load, startPoll, t, toast])
 
   const remove = useCallback((k: string, filename: string) => {
-    if (armedDel !== filename) {
-      setArmedDel(filename)
-      return
-    }
-    setArmedDel('')
     void apiDelete(`/world/surface-textures/${encodeURIComponent(k)}?file=${encodeURIComponent(filename)}`)
       .then(() => load())
       .catch((e) => toast(t('Error') + ': ' + (e as Error).message, 'error'))
-  }, [armedDel, load, t, toast])
+  }, [load, t, toast])
 
   const saveBlend = useCallback(() => {
     if (!blendEdit) return
@@ -262,15 +260,10 @@ export function SurfaceTexturesTab() {
   }, [blendEdit, load, t, toast])
 
   const removeBlend = useCallback((k: string) => {
-    if (armedDel !== `blend:${k}`) {
-      setArmedDel(`blend:${k}`)
-      return
-    }
-    setArmedDel('')
     void apiDelete(`/world/surface-textures/blends/${encodeURIComponent(k)}`)
       .then(() => { setBlendEdit(null); setSel(''); void load() })
       .catch((e) => toast(t('Error') + ': ' + (e as Error).message, 'error'))
-  }, [armedDel, load, t, toast])
+  }, [load, t, toast])
 
   // ── List selection ──
   const pickKind = useCallback((k: string) => {
@@ -394,8 +387,8 @@ export function SurfaceTexturesTab() {
             onSave={saveBlend}
             onCancel={() => { setBlendEdit(null); setSel('') }}
             onDelete={blends[blendEdit.kind]
-              ? () => removeBlend(blendEdit.kind) : undefined}
-            armedDelete={armedDel === `blend:${blendEdit.kind}`}
+              ? () => ask({ title: t('Delete composition'), run: () => removeBlend(blendEdit.kind),
+                message: t('“{name}” is deleted for good.').replace('{name}', blendEdit.kind) }) : undefined}
             kinds={textures.map((tx) => ({
               kind: tx.kind, name: tx.name || tx.kind }))}
             kindThumb={(k) => {
@@ -484,13 +477,13 @@ export function SurfaceTexturesTab() {
             pending={pending.includes(selectedGroup.kind)}
             mapsPending={mapsPending}
             cacheBump={cacheBump}
-            armedDel={armedDel}
             onSize={(filename, raw) => setSize(selectedGroup.kind, filename, raw)}
             onSelect={(filename, season) => select(selectedGroup.kind, filename, season)}
             onGenerateMaps={(filename) => generateMaps(selectedGroup.kind, filename)}
             worldSeasons={worldSeasons}
             currentSeason={currentSeason}
-            onRemove={(filename) => remove(selectedGroup.kind, filename)}
+            onRemove={(filename) => ask({ title: t('Delete texture version'), run: () => remove(selectedGroup.kind, filename),
+              message: t('“{name}” is deleted for good.').replace('{name}', filename) })}
             onZoom={(v) => zoomVersion(selectedGroup.kind, v)}
             onUpload={() => pickUpload(selectedGroup.kind)}
             onMeta={(meta) => {
@@ -520,7 +513,7 @@ export function SurfaceTexturesTab() {
           e.target.value = ''
         }}
       />
-
+      {confirmDialog}
     </div>
   )
 }
