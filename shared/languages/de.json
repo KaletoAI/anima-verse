@@ -6471,7 +6471,6 @@
     "Suggest: {n} LLM call · Drape: {jobs} hub jobs, ~{s} s CPU": "Vorschlag: {n} LLM-Aufruf · Drapieren: {jobs} Hub-Jobs, ~{s} s CPU",
     "Suggested from the picture — check and save": "Aus dem Bild vorgeschlagen — prüfen und speichern",
     "Template (fabric)": "Vorlage (Stoff)",
-    "Template parameters saved": "Vorlagen-Parameter gespeichert",
     "Template parameters — {name}": "Vorlagen-Parameter — {name}",
     "The sewing-pattern parameters this piece is draped from; “Suggest from picture” asks the LLM once": "Die Schnittmuster-Parameter, aus denen dieses Stück drapiert wird; „Aus dem Bild vorschlagen“ fragt das LLM einmal",
     "The suggestion had {n} value(s) out of range — corrected": "Der Vorschlag hatte {n} Wert(e) außerhalb des Bereichs — korrigiert",
@@ -6555,8 +6554,6 @@
     "Saved — nothing renders now": "Gespeichert — jetzt wird nichts gerendert",
     "After": "Nachher",
     "{n} found, {s} s": "{n} gefunden, {s} s",
-    "Applied to the full-body reference — nothing renders now": "Auf die Ganzkörper-Referenz angewendet — jetzt wird nichts gerendert",
-    "The original full-body reference is used again — nothing renders now": "Die ursprüngliche Ganzkörper-Referenz wird wieder verwendet — jetzt wird nichts gerendert",
     "Nothing found in the reference — it stays as it is.": "In der Referenz nichts gefunden — sie bleibt, wie sie ist.",
     "No full-body reference — nothing is processed.": "Keine Ganzkörper-Referenz — nichts wird bearbeitet.",
     "Post-process failed — the front is made from the original reference": "Nachbearbeitung fehlgeschlagen — die Vorderansicht wird aus der ursprünglichen Referenz gemacht",
@@ -7197,7 +7194,6 @@
     "The small pieces come from the answer — only when the picture shows a trim on them": "Die Kleinteile kommen aus der Antwort — nur wenn das Bild an ihnen einen Besatz zeigt",
     "From the picture": "Aus dem Bild",
     "Changed — the atlas is composed again (CPU, 0 image jobs)": "Geändert — der Atlas wird neu zusammengesetzt (CPU, 0 Bild-Jobs)",
-    "A switch composes the atlas again (CPU, 0 image jobs)": "Ein Wechsel setzt den Atlas neu zusammen (CPU, 0 Bild-Jobs)",
     "Not made yet — Make texture from cut renders it": "Noch nicht erzeugt — „Textur aus Schnitt erzeugen“ rendert ihn",
     "Sleeves of the texture": "Ärmel der Textur",
     "Placket (painted)": "Knopfleiste (gemalt)",
@@ -9218,6 +9214,10 @@
     "Swing on: every strand swings with motion. Nothing is due after the save.": "Schwingen an: Jede Strähne schwingt mit der Bewegung. Nach dem Speichern ist nichts fällig.",
     "Swing on: the hair swings with motion but may touch the shoulders more. After the save, Re-fit binds the hair to its spring chains (no hub job).": "Schwingen an: Das Haar schwingt mit der Bewegung, kann aber die Schultern öfter berühren. Nach dem Speichern bindet Neu anpassen das Haar an seine Federketten (kein Hub-Job).",
     "How much wider than the shoe the foot may make it (1.00–1.10). Saving it runs nothing; the fit is then due: Re-fit or Run all applies it (local, no hub job).": "Wie viel breiter der Fuß den Schuh machen darf (1,00–1,10). Speichern startet nichts; die Anpassung ist danach fällig: „Neu anpassen“ oder „Alles ausführen“ wendet sie an (lokal, kein Hub-Auftrag).",
-    "Width cap, allowance and position of this shoe": "Breitengrenze, Zugabe und Lage dieses Schuhs"
+    "Width cap, allowance and position of this shoe": "Breitengrenze, Zugabe und Lage dieses Schuhs",
+    "The back gets the front fabric once this is saved. Saving starts no job; Make texture from cut then shows its count.": "Die Rückseite bekommt den Stoff der Vorderseite, sobald gespeichert ist. Speichern startet keinen Auftrag; „Textur aus Schnitt erstellen“ zeigt danach die Anzahl.",
+    "A saved change composes the atlas again (CPU, 0 image jobs)": "Eine gespeicherte Änderung setzt den Atlas neu zusammen (CPU, 0 Bildaufträge)",
+    "The atlas is composed again (CPU, 0 image jobs).": "Der Atlas wird neu zusammengesetzt (CPU, 0 Bildaufträge).",
+    "The back changes with the next Make texture from cut — its button shows the count of image jobs.": "Die Rückseite ändert sich mit dem nächsten „Textur aus Schnitt erstellen“ — der Knopf zeigt die Zahl der Bildaufträge."
   }
 }

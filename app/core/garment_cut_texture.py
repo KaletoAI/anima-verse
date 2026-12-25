@@ -3007,10 +3007,15 @@ def set_sleeve_print(character_name: str, item_id: str, value: str, *, run=None)
         source = ((item or {}).get("outfit_piece") or {}).get("template", {}).get("source") or "user"
         # plan E6: write onto the STORED params — a top with cups keeps its parked top fields
         gt.set_params(item_id, {**(gt.stored_of(item) or params), "sleeve_print": value}, source=source)
+    return {"changed": changed, "recompose": recompose_made(character_name, item_id, run=run)}
+
+
+def recompose_made(character_name: str, item_id: str, *, run=None) -> bool:
+    """After a changed ``sleeve_print``: compose a made atlas (an answer passed or was accepted) again on the CPU in the
+    background. True when that was started; ``NotReady`` / ``Busy`` as ``start_recompose``."""
     usable = usable_answers(character_name, item_id)
     again = any(u["state"] == "ready" and u["raw"] for u in usable.values())
-    started = bool(again and start_recompose(character_name, item_id, run=run))
-    return {"changed": changed, "recompose": started}
+    return bool(again and start_recompose(character_name, item_id, run=run))
 
 
 def set_back_job(character_name: str, item_id: str, value: str, *, render: bool = False, run=None) -> dict:

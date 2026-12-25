@@ -27,10 +27,11 @@
  * so its tab light stays live) and Views (the piece-only views). While a hub-job flow of the piece runs every other
  * job button of it is off with the reason (`piece_jobs` on the server refuses it with 409 as well).
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { thumbUrl, thumbWidth } from '@anima/player-ui'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut, apiUpload } from '../../lib/api'
 import { guardedInterval } from '../../lib/guardedPoll'
@@ -46,7 +47,7 @@ import { ModelSteps } from './ModelSteps'
 import { MaterialSelect } from './WardrobeGarment'
 import type { PieceMaterialInfo } from './useGarment'
 import { useConfirm } from '../../lib/useConfirm'
-import { useDiscardGuard } from '../../lib/useDraft'
+import { useRecordDraft } from '../../lib/useDraft'
 
 interface TemplatePayload {
   item_id: string
@@ -237,14 +238,12 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
   const { toast } = useToast()
   const path = `/characters/${encodeURIComponent(character)}/figure/template/${encodeURIComponent(itemId)}`
   const [data, setData] = useState<TemplatePayload | null>(null)
-  const [draft, setDraft] = useState<TemplateParams | null>(null)
-  /** The fields as opened or last saved. */
-  const [base, setBase] = useState<TemplateParams | null>(null)
-  const { guard, dialog: discardDialog } = useDiscardGuard(JSON.stringify(draft) !== JSON.stringify(base))
-  const [source, setSource] = useState<'llm' | 'user'>('user')
+  /** Where the values come from, while they are edited: the suggestion or the admin. */
+  const [edited, setEdited] = useState<'llm' | 'user' | null>(null)
   const [error, setError] = useState('')
   const [warnings, setWarnings] = useState<string[]>([])
   const [busy, setBusy] = useState<'' | 'suggest' | 'save'>('')
+  /** What the save made due, under the fields until the next edit. */
   const [saved, setSaved] = useState('')
   const [tab, setTab] = useState<'cut' | 'texture' | 'views'>('cut')
   /** Round 2026-11-25: a top with cups' hem hold from the preview (`hem_clamped`: > 0 at the waist, < 0 under the
@@ -258,9 +257,6 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
       .then((p) => {
         if (gone) return
         setData(p)
-        setDraft(p.params || defaults(p))
-        setBase(p.params || defaults(p))
-        setSource(p.source === 'llm' ? 'llm' : 'user')
       })
       .catch((e) => { if (!gone) setError((e as Error).message) })
     return () => { gone = true }
@@ -270,19 +266,47 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
   const reloadProgress = useCallback(() => {
     return apiGet<TemplatePayload>(`${path}?picture=0`)
       .then((p) => {
-        setData((d) => (d ? { ...d, progress: p.progress, params: p.params, updated_at: p.updated_at,
+        // a field nobody edits follows the server (the cut flow selects "From cut", "Render back job…" keeps the back job)
+        setData((d) => (d ? { ...d, progress: p.progress, params: p.params, source: p.source, updated_at: p.updated_at,
           material: p.material, views: p.views } : p))
-        // a texture the server switched (the cut flow selects "From cut") reaches an unchanged draft too
-        // …and so does the sleeve option the Texture tab sets (its own control, never a field here)
-        // …and the back-job option ("Render back job…" there)
-        const follow = (dr: TemplateParams | null) => (dr && p.params && (dr.texture !== p.params.texture || dr.sleeve_print !== p.params.sleeve_print
-          || dr.back_job !== p.params.back_job)
-          ? { ...dr, texture: p.params.texture, sleeve_print: p.params.sleeve_print, back_job: p.params.back_job } : dr)
-        setDraft(follow)
-        setBase(follow)
       })
       .catch(() => { /* the last known progress stays */ })
   }, [path])
+  const stored = useMemo(() => (data ? data.params || defaults(data) : {} as TemplateParams), [data])
+  /** Stores the parameters and says what that makes due; it starts no image job. */
+  const store = async (params: TemplateParams) => {
+    const r = await apiPut<{ recompose?: boolean }>(path, { params, source })
+    // the texture source alone never re-drapes (TEXTURE_ONLY): only the figure is assembled again
+    const recut = !!data?.params && neckCut(params) !== neckCut(data.params)
+    const changed = (Object.keys(params) as (keyof TemplateParams)[]).filter((k) => params[k] !== data?.params?.[k])
+    const motionOnly = !!data?.params && !recut && changed.length > 0 && changed.every((k) => MOTION_ONLY_FIELDS.includes(k))
+    const textureOnly = !!data?.params && !recut
+      && changed.every((k) => TEXTURE_ONLY_FIELDS.includes(k) || MOTION_ONLY_FIELDS.includes(k))
+    const said = [t(recut && params.texture === 'cut'
+      ? 'Saved — the next Build cuts the pattern again and renders the texture from cut again (image jobs)'
+      : motionOnly ? 'Saved — the figure is assembled again with this cloth motion (CPU, 0 hub jobs)'
+      : textureOnly ? 'Saved — the figure is assembled again with this texture (CPU, 0 hub jobs)'
+        : 'Saved — the next Build drapes it')]
+    if (r.recompose) said.push(t('The atlas is composed again (CPU, 0 image jobs).'))
+    if (data?.params && params.texture === 'cut' && changed.includes('back_job')) {
+      said.push(t('The back changes with the next Make texture from cut — its button shows the count of image jobs.'))
+    }
+    return said.join(' · ')
+  }
+  const record = useRecordDraft({
+    id: data ? path : '', stored,
+    save: async (_changed, params) => {
+      const message = await store(params)
+      setSaved(message)
+      return { message }
+    },
+  })
+  const { dirty, guard, dialog: discardDialog } = record
+  const draft = data ? record.draft : null
+  const source = edited ?? (data?.source === 'llm' ? 'llm' : 'user')
+  /** Another set of values: a field the set does not name is gone. */
+  const setDraft = (next: TemplateParams) => record.set((d) => ({
+    ...Object.fromEntries(Object.keys(d).map((key) => [key, undefined])), ...next }))
   const running = data?.progress?.state === 'running'
   useEffect(() => {
     if (!running) return
@@ -305,7 +329,7 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
     if (key === 'leg_shape' && (draft.seat || 'regular') === defaultSeat(draft)) next.seat = defaultSeat(next)
     if (!choiceAllowed('seat', next.seat || 'regular', next)) next.seat = 'fitted'
     setDraft(next)
-    setSource('user')
+    setEdited('user')
     setSaved('')
   }
   /** Bug round 2026-11-20: a preset sets its fields at once (leggings = skinny, fitted seat, fit 0, full length). */
@@ -315,7 +339,7 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
     if (!choiceAllowed('hem', next.hem || 'plain', next)) next.hem = 'plain'
     if (!choiceAllowed('seat', next.seat || 'regular', next)) next.seat = 'fitted'
     setDraft(next)
-    setSource('user')
+    setEdited('user')
     setSaved('')
   }
   const presets = draft && data?.presets ? Object.entries(data.presets[draft.kind] || {}) : []
@@ -326,7 +350,7 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
       const r = await apiPost<{ params: TemplateParams; errors: string[] }>(`${path}/suggest`, {})
       setDraft(r.params)
       setWarnings(r.errors || [])
-      setSource('llm')
+      setEdited('llm')
       setSaved('')
       toast(t('Suggested from the picture — check and save'), 'success')
     } catch (e) {
@@ -336,32 +360,33 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
     }
   }
   const save = async () => {
-    if (!draft) return
-    setBusy('save')
     setError('')
-    try {
-      await apiPut(path, { params: draft, source })
-      setBase(draft)
-      // the texture source alone never re-drapes (TEXTURE_ONLY): only the figure is assembled again
-      const recut = !!data?.params && neckCut(draft) !== neckCut(data.params)
-      const changed = (Object.keys(draft) as (keyof TemplateParams)[]).filter((k) => draft[k] !== data?.params?.[k])
-      const motionOnly = !!data?.params && !recut && changed.length > 0 && changed.every((k) => MOTION_ONLY_FIELDS.includes(k))
-      const textureOnly = !!data?.params && !recut
-        && changed.every((k) => TEXTURE_ONLY_FIELDS.includes(k) || MOTION_ONLY_FIELDS.includes(k))
-      setSaved(t(recut && draft.texture === 'cut'
-        ? 'Saved — the next Build cuts the pattern again and renders the texture from cut again (image jobs)'
-        : motionOnly ? 'Saved — the figure is assembled again with this cloth motion (CPU, 0 hub jobs)'
-        : textureOnly ? 'Saved — the figure is assembled again with this texture (CPU, 0 hub jobs)'
-          : 'Saved — the next Build drapes it'))
-      toast(t('Template parameters saved'), 'success')
-      onSaved()
-      reloadProgress()
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setBusy('')
+    let ok = false
+    if (dirty) ok = await record.save()
+    else if (draft && data && !data.params) {     // the starting values as they stand: nothing is edited, all is new
+      setBusy('save')
+      try {
+        const message = await store(draft)
+        setSaved(message)
+        toast(message, 'success')
+        ok = true
+      } catch (e) {
+        setError((e as Error).message)
+      } finally {
+        setBusy('')
+      }
     }
+    if (!ok) return
+    setEdited(null)
+    onSaved()
+    void reloadProgress()
   }
+  const discard = () => {
+    record.discard()
+    setEdited(null)
+    setWarnings([])
+  }
+  const pending = !!busy || record.saving
   const title = t('Template parameters — {name}').replace('{name}', data?.name || itemId)
   const kindBuilt = !draft || !data || data.built.includes(draft.kind)
   const hasTexture = !!(data && draft && (data.kind_fields?.[fieldsKey(draft)] || []).includes('texture'))
@@ -381,7 +406,7 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
         : views && views.missing.length && !views.optional ? 'yellow' : 'green' },
   ]
   return createPortal(<>
-    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) guard(onClose) }}>
+    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !pending) guard(onClose) }}>
       <div className="ga-modal" role="dialog" aria-modal="true" aria-label={title}
         style={{ maxWidth: 1480, width: '96vw', minHeight: 'min(70vh, 760px)', maxHeight: '92vh' }}>
         <div className="ga-modal-header" style={{ gap: 12, flexWrap: 'wrap' }}>
@@ -563,8 +588,9 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
           ) : null}
           {data && draft && hasTexture ? (
             <div data-template-panel="texture" style={{ display: tab === 'texture' ? 'block' : 'none' }}>
-              <TemplateCutTextureBox path={path} onChanged={reloadProgress} onLight={onCutLight}
-                refreshKey={`${data.progress?.state || ''}:${data.progress?.built_at || ''}:${data.params?.texture || ''}`} />
+              <TemplateCutTextureBox path={path} options={draft} unsaved={dirty}
+                onOption={(patch) => { record.set(patch); setEdited('user'); setSaved('') }} onChanged={reloadProgress} onLight={onCutLight}
+                refreshKey={`${data.progress?.state || ''}:${data.progress?.built_at || ''}:${data.params?.texture || ''}:${data.updated_at}`} />
             </div>
           ) : null}
           {data && draft && tab === 'views' && data.views ? (
@@ -576,14 +602,14 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
           {error ? <div className="ga-hint" style={WARN}>{error}</div> : null}
         </div>
         <div className="ga-modal-footer" style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-          <button type="button" className="ga-btn" disabled={!data || !!busy} onClick={() => { void suggest() }}
+          <button type="button" className="ga-btn" disabled={!data || pending} onClick={() => { void suggest() }}
             title={t('Reads the item picture and text with the vision model; fills the fields, saves nothing')}>
             {busy === 'suggest' ? t('Asking the LLM…') : t('Suggest from picture (1 LLM call)')}
           </button>
-          <span style={{ display: 'flex', gap: 6 }}>
-            <button type="button" className="ga-btn" disabled={!!busy} onClick={() => guard(onClose)}>{t('Close')}</button>
-            <button type="button" className="ga-btn ga-btn-primary" disabled={!draft || !!busy}
-              onClick={() => { void save() }}>{busy === 'save' ? t('Saving…') : t('Save')}</button>
+          <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <DetailToolbar inline dirty={data && !data.params && !dirty ? undefined : dirty} disabled={!draft || !!busy}
+              saving={record.saving || busy === 'save'} onSave={() => { void save() }} onDiscard={discard} />
+            <button type="button" className="ga-btn" disabled={pending} onClick={() => guard(onClose)}>{t('Close')}</button>
           </span>
         </div>
       </div>

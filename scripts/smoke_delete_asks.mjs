@@ -171,7 +171,6 @@ const EXEMPT = {
   'tabs/characters/FieldBaseBody.tsx#delete': 'FullBodyReferenceTile asks (ClearConfirm) before onClear',
   'tabs/characters/FieldHairstyles.tsx#remove': 'the button of a dialog that lists what goes',
   'tabs/characters/FieldHairstyles.tsx#run': 'the button of a dialog that lists what goes',
-  'tabs/characters/FieldHairstyles.tsx#save': 'another function of the same name saves',
   'tabs/characters/StoredDeleteDialog.tsx#remove': 'the button of the dialog that lists every file',
   'tabs/intents/CleanupDialog.tsx#apply': 'the button of a dialog that lists every plan',
   'tabs/poses/ClipLibrary.tsx#run': 'renames and moves; its delete goes through ask',

@@ -79,7 +79,8 @@ body actions):
   front (``garment_preview.overlay``), pixel polygons; nothing saved.
 * ``PUT  /characters/{c}/figure/template/{item_id} {params, source}`` — store the parameters on the ITEM
   (every wearer; ``garment_template.set_params``); spends no hub job — the next Build re-drapes, and a top's cut
-  is started on the CPU at once (``garment_template_cut.schedule``). 400 with the validation errors (nothing stored).
+  is started on the CPU at once (``garment_template_cut.schedule``); a changed sleeve option composes a made atlas
+  again (``recompose``, CPU). 400 with the validation errors (nothing stored).
 * ``POST /characters/{c}/figure/template/{item_id}/real-drape`` — the piece's drape was carried over from another
   character (``garment_transfer_build``) and is not wanted: it counts as not draped, the next Build drapes the piece on
   this body, once: if that drape fails, the carried one stays. Starts nothing itself; 409 when the drape is no transfer
@@ -704,14 +705,22 @@ class TemplateParamsRequest(BaseModel):
 @router.put("/{character_name}/figure/template/{item_id}")
 def put_template_params(character_name: str, item_id: str, body: TemplateParamsRequest,
                         _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    from app.core import garment_template as gt
-    _template_item(character_name, item_id)
+    """The dialog's one Save. A changed sleeve option also composes a made atlas again (``recompose`` says whether that
+    started: CPU, 0 image jobs); a changed ``back_job`` starts nothing — the next "Make texture from cut" makes it."""
+    from app.core import garment_cut_texture as gct, garment_template as gt
+    before = gt.stored_of(_template_item(character_name, item_id)) or {}
     try:
         record = gt.set_params(item_id, body.params, source=body.source)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     _schedule_cut(character_name, item_id)
-    return {"item_id": item_id, **record}
+    recompose = False
+    if before and before.get("sleeve_print") != record["params"].get("sleeve_print"):
+        try:
+            recompose = gct.recompose_made(character_name, item_id)
+        except (gct.NotReady, gct.Busy) as e:   # stored all the same; "Make texture from cut" composes it then
+            logger.info("Cut texture of %s for %s not composed again: %s", item_id, character_name, e)
+    return {"item_id": item_id, **record, "recompose": recompose}
 
 
 def _schedule_cut(character_name: str, item_id: str) -> None:

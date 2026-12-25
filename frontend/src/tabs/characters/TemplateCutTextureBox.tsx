@@ -17,7 +17,8 @@
  * Layout (checklist): one status line per step with a traffic light and the plain reason; Run all with its job count
  * ("Everything is current" at 0); per job its checks (island fit, colour, invented content — user test 2026-11-21),
  * "Use this answer" (0 image jobs, CPU — also for a rejected answer, after an in-app confirmation that names the
- * reason) and its Redo; the sleeve option (plain fabric / from the picture, CPU); the pictures as small thumbnails in
+ * reason) and its Redo; the sleeve option (plain fabric / from the picture, CPU) and the back's fabric — both fields of
+ * the dialog's draft, stored by its Save; the pictures as small thumbnails in
  * a grid, click enlarges (in-app lightbox through `createPortal`). No native dialogs.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -27,6 +28,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { guardedInterval } from '../../lib/guardedPoll'
 import { useToast } from '../../lib/Toast'
+import type { TemplateParams } from './figureModel'
 
 interface CutMetrics {
   iou?: number | null
@@ -297,11 +299,16 @@ function cutLight(s: TemplateCutState): Light {
   return s.texture === 'cut' ? 'yellow' : 'grey'
 }
 
-export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: {
+export function TemplateCutTextureBox({ path, refreshKey, options, unsaved, onOption, onChanged, onLight }: {
   /** `/characters/{c}/figure/template/{item}`. */
   path: string
   /** Changes when the drape changes (a re-drape brings new islands, so a new pattern sheet and csig). */
   refreshKey: string
+  /** The two options as edited in the dialog; its Save stores them. */
+  options: Pick<TemplateParams, 'back_job' | 'sleeve_print'>
+  /** The dialog holds unsaved edits: a job would run with the stored values, so every one of them waits. */
+  unsaved: boolean
+  onOption: (patch: Partial<Pick<TemplateParams, 'back_job' | 'sleeve_print'>>) => void
   /** The flow ended or started (the texture field and the views changed on the server): the dialog re-reads. */
   onChanged: () => void
   /** The tab's traffic light and its reason (the box stays mounted while another tab shows, so it keeps polling). */
@@ -373,32 +380,18 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
       setBusy(false)
     }
   }
-  /** The back-job option: "render" (with `render`, the back job starts at once), "front" (use the front fabric over a
-   *  plain back even when the kind defaults to "render"), or back to "auto" (0 image jobs: the plain atlas of the
-   *  other key comes back when it was made). */
-  const setBackJob = async (value: 'auto' | 'render' | 'front', render: boolean) => {
+  /** "Render back job…": keeps the piece's back job on and starts it. */
+  const renderBack = async () => {
     setBusy(true)
     setError('')
     setConfirmBack(false)
     try {
-      setState(await apiPost<TemplateCutState>(`${path}/cut/back-job`, { back_job: value, render }))
-      if (render) toast(t('Back job started'), 'success')
+      setState(await apiPost<TemplateCutState>(`${path}/cut/back-job`, { back_job: 'render', render: true }))
+      toast(t('Back job started'), 'success')
       onChanged()
     } catch (e) {
       setError((e as Error).message)
-      void reload()           // the option is stored before the start is checked
-    } finally {
-      setBusy(false)
-    }
-  }
-  const setSleeves = async (value: 'plain' | 'picture') => {
-    setBusy(true)
-    setError('')
-    try {
-      setState(await apiPost<TemplateCutState>(`${path}/cut/sleeves`, { sleeve_print: value }))
-      onChanged()
-    } catch (e) {
-      setError((e as Error).message)
+      onChanged()           // the option is stored before the start is checked
     } finally {
       setBusy(false)
     }
@@ -411,11 +404,16 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
   const jobs = r.jobs || {}
   const plan = state.plan
   const step = state.running ? state.step : ''
-  const off = busy || running || !state.can_generate
+  const off = busy || running || unsaved || !state.can_generate
+  const sleeves = options.sleeve_print || 'plain'
+  const backJob = options.back_job || 'auto'
+  /** The option that gives the back the front's fabric instead of a back job. */
+  const fabricBack = state.back_measured_plain && state.back_job_default !== 'render' ? 'auto' : 'front'
+  const backEdited = backJob === fabricBack && backJob !== (state.back_job || 'auto')
   // the cut's reason is said by the Pattern line; under the button only what else keeps it off
   const reason = (text: string): string => t(text).replace('{character}', state.carried_from || '')
   const why = state.blocked_reason && state.blocked_reason !== state.pattern_reason ? reason(state.blocked_reason) : ''
-  const offTip = state.blocked_reason ? reason(state.blocked_reason) : ''
+  const offTip = unsaved ? t('Save or discard your edits first') : state.blocked_reason ? reason(state.blocked_reason) : ''
   const u = state.urls || {}
   // a Redo is offered once there is something to redo; its label carries the server's count (`plan.redo`), which is 2
   // image jobs when the other job's answer did not pass (then nothing can be kept)
@@ -502,7 +500,7 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
                       : t('The back view measures plain. Render a back job from it anyway? This piece keeps rendering its back job, and the front job is rendered again with the picture’s details so both sides match.')}
                     {forceBack ? ` ${t('Cost: {cost}.').replace('{cost}', planCost(forceBack, t))}` : ''}
                   </span>
-                  <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" onClick={() => { void setBackJob('render', true) }}>
+                  <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={off} onClick={() => { void renderBack() }}>
                     {t('Render back job')}
                   </button>
                   <button type="button" className="ga-btn ga-btn-sm" onClick={() => setConfirmBack(false)}>{t('Cancel')}</button>
@@ -518,9 +516,9 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
                   : 'Back job forced — the back view measures plain (detail {d} ≤ {l})')
                   .replace('{d}', (state.back_detail ?? 0).toFixed(2)).replace('{l}', (state.plain_back_limit ?? 0).toFixed(2))} />
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingLeft: 16 }}>
-                <button type="button" className="ga-btn ga-btn-sm" disabled={busy || running} data-cut-unforce-back=""
+                <button type="button" className="ga-btn ga-btn-sm" disabled={busy || backJob === fabricBack} data-cut-unforce-back=""
                   title={t('The back gets the front panel’s fabric again; an atlas made that way before comes back')}
-                  onClick={() => { void setBackJob(state.back_job_default === 'render' ? 'front' : 'auto', false) }}>
+                  onClick={() => onOption({ back_job: fabricBack })}>
                   {t('Use the front fabric for the back')}
                 </button>
               </div>
@@ -542,8 +540,8 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingLeft: 16 }}>
                   {ans?.raw ? (
                     <button type="button" className={`ga-btn ga-btn-sm${rejected ? '' : ' ga-btn-primary'}`}
-                      data-cut-use={job} disabled={busy || running || !ans.can_use}
-                      title={!ans.can_use ? offTip || t('Wait until the running job is done')
+                      data-cut-use={job} disabled={busy || running || unsaved || !ans.can_use}
+                      title={unsaved || !ans.can_use ? offTip || t('Wait until the running job is done')
                         : rejected ? t('Rejected by a check — you are asked before it goes on the figure')
                           : t('Composes the atlas with this answer again and puts it on the figure')}
                       onClick={() => { if (rejected) setConfirm(job); else void use(job) }}>
@@ -563,7 +561,7 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
                     <span style={{ flex: '1 1 220px' }}>
                       {t('This answer was rejected: {reason}. Put it on the figure anyway?').replace('{reason}', j?.reason || '')}
                     </span>
-                    <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" onClick={() => { void use(job) }}>
+                    <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={busy || running || unsaved} onClick={() => { void use(job) }}>
                       {t('Use it anyway')}
                     </button>
                     <button type="button" className="ga-btn ga-btn-sm" onClick={() => setConfirm('')}>{t('Cancel')}</button>
@@ -593,13 +591,18 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
                   </button>
                 ) : null}
                 {state.has_back && !state.back_plain ? (
-                  <button type="button" className="ga-btn ga-btn-sm" disabled={busy || running} data-cut-differ-fabric=""
+                  <button type="button" className="ga-btn ga-btn-sm" disabled={busy || backJob === fabricBack} data-cut-differ-fabric=""
                     title={t('The back gets the front panel’s fabric (no back job). Then Make texture from cut — its button shows the count: a front painted with details for the back is painted plain again.')}
-                    onClick={() => { void setBackJob('front', false) }}>
+                    onClick={() => onOption({ back_job: fabricBack })}>
                     {t('Fabric only')}
                   </button>
                 ) : null}
               </div>
+            </div>
+          ) : null}
+          {backEdited ? (
+            <div className="ga-hint" data-cut-back-edited="">
+              {t('The back gets the front fabric once this is saved. Saving starts no job; Make texture from cut then shows its count.')}
             </div>
           ) : null}
           <StepLine testid="atlas" label={t('Atlas')}
@@ -620,11 +623,11 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
         ) : null}
         {state.error ? <div className="ga-hint" style={{ color: 'var(--danger, #f85149)' }}>{t(state.error)}</div> : null}
         {state.has_sleeves ? (
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }} data-cut-sleeves={state.sleeve_print || 'plain'}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }} data-cut-sleeves={sleeves}>
             <strong style={{ fontWeight: 600 }}>{state.trim === 'pieces' ? t('Small pieces') : t('Sleeves')}</strong>
             {(['plain', 'picture'] as const).map((v) => (
-              <button key={v} type="button" aria-pressed={(state.sleeve_print || 'plain') === v} disabled={busy || running}
-                className={`ga-btn ga-btn-sm${(state.sleeve_print || 'plain') === v ? ' ga-btn-primary' : ''}`}
+              <button key={v} type="button" aria-pressed={sleeves === v} disabled={busy}
+                className={`ga-btn ga-btn-sm${sleeves === v ? ' ga-btn-primary' : ''}`}
                 title={state.trim === 'pieces'
                   ? t(v === 'plain'
                     ? 'The waistband, cuffs, bands, straps, gusset and thumbs get the main pieces’ plain fabric'
@@ -632,12 +635,12 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
                   : t(v === 'plain'
                     ? 'The sleeves and the neckband get the front panel’s plain fabric — a print on the chest never lands on a sleeve'
                     : 'The sleeves come from the answer — only for a garment with a print on a sleeve')}
-                onClick={() => { if ((state.sleeve_print || 'plain') !== v) void setSleeves(v) }}>
+                onClick={() => onOption({ sleeve_print: v })}>
                 {t(v === 'plain' ? 'Plain fabric' : 'From the picture')}
               </button>
             ))}
             <span className="ga-form-hint">
-              {state.option_stale ? t('Changed — the atlas is composed again (CPU, 0 image jobs)') : t('A switch composes the atlas again (CPU, 0 image jobs)')}
+              {state.option_stale ? t('Changed — the atlas is composed again (CPU, 0 image jobs)') : t('A saved change composes the atlas again (CPU, 0 image jobs)')}
             </span>
           </div>
         ) : null}

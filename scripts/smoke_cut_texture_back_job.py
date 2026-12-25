@@ -85,6 +85,11 @@ flat (40, 40, 150) block on transparent — no L* gradient anywhere, so its deta
     Before the switch: ``front_outdated`` False (the front of the forced record is "decorated"); the same record with
     its front prompt set to "plain" and no ``front_measured`` (made before 2026-12-22) -> ``front_outdated`` True, the
     plan front 1, back 0, reused ["back"] (the back answer stays, the front is painted again).
+[M] The dialog's one Save (route ``PUT …/figure/template/{item}``) with both options of the Texture tab: the trousers of [I]
+    with their made atlas (back_job "auto", sleeve_print "plain"). {sleeve_print "picture"} -> the atlas asked once to be
+    composed again (``start_recompose``), answer ``recompose`` True; the same again -> False. {back_job "front",
+    sleeve_print "plain"} -> both stored, False: no atlas is made for that back yet. ``start`` (image jobs) never runs.
+    Back to {"auto", "picture"} while another flow holds the piece (``Busy``) -> stored, ``recompose`` False, no error.
 """
 import hashlib
 import io
@@ -170,6 +175,7 @@ def install(tmp: Path):
     def set_params(item_id, params, source="user"):
         PARAMS.clear()
         PARAMS.update(params)
+        return {"params": dict(PARAMS)}
     gt.set_params = set_params
     figure.invalidate = lambda *a, **k: None
     imagebase.media_generation_enabled = lambda: True
@@ -390,6 +396,30 @@ def main() -> int:
     except HTTPException as exc:
         bogus_status = exc.status_code
     check("[I] bogus back_job -> HTTP 400", bogus_status, 400)
+
+    print("[M] the dialog's one Save")
+    composed, jobs = [], []
+    real_recompose = gct.start_recompose
+    gct.start = lambda *a, **k: jobs.append(1) or True
+    gct.start_recompose = lambda c, i, run=None: composed.append(i) or True
+    PARAMS["back_job"] = "auto"
+    options = {"back_job": "front", "sleeve_print": "plain"}
+
+    def put(changes):
+        return fr.put_template_params(CHAR, ITEM, fr.TemplateParamsRequest(params={**PARAMS, **changes}), {})["recompose"]
+
+    def busy(c, i, run=None):
+        raise gct.Busy("held")
+    try:
+        answers = [put({"sleeve_print": "picture"}), put({"sleeve_print": "picture"}), put(options)]
+        check("[M] stored, composed again once, no image job",
+              (answers, {k: PARAMS[k] for k in options}, composed, jobs), ([True, False, False], options, [ITEM], []))
+        gct.start_recompose = busy
+        check("[M] another flow runs: stored, not composed", (put({"back_job": "auto", "sleeve_print": "picture"}),
+                                                               PARAMS["sleeve_print"]), (False, "picture"))
+    finally:
+        gct.start, gct.start_recompose = real_start, real_recompose
+        PARAMS["sleeve_print"] = "plain"
 
     # [J] back_fill / front_variant / front_fits
     print("[J] back_fill / front_variant / front_fits")
