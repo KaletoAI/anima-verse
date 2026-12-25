@@ -37,7 +37,9 @@ server. Expected values, by hand from the plan's Task 11 file list:
     (``FieldBaseBody`` is Task UI1's new Base body tab — was: deleted too).
 [5] ``git grep`` in ``app frontend/src docs README.md``: 0 lines name
     ``outfit_body_mode`` outside ``app/core/figure_migration.py`` (the boot
-    migration that removes the key), and 0 lines use ``own_mesh`` as the
+    migration that removes the key) and the ONE line of
+    ``app/core/world_partition.py`` that gives the key of a not yet migrated
+    profile its side, and 0 lines use ``own_mesh`` as the
     removed boolean FLAG (``.own_mesh``, ``["own_mesh"]``, ``get("own_mesh"``,
     ``own_mesh: boolean`` / ``"own_mesh": true|false``). ``own_mesh`` as the
     VALUE of ``outfit_piece.mesh_mode`` (spec: modes ``own_mesh`` · ``painted`` ·
@@ -159,7 +161,9 @@ def grep_part() -> None:
     check("[4] app/routes/outfit_bodies.py deleted", (ROOT / "app/routes/outfit_bodies.py").exists(), False)
     mode = [line for line in grep_lines("outfit_body_mode", "app", "frontend/src", "docs", "README.md")
             if not line.startswith("app/core/figure_migration.py:")]
-    check("[5] outfit_body_mode only in figure_migration.py", mode, [])
+    sides = [line for line in mode if line.startswith("app/core/world_partition.py:")]
+    check("[5] outfit_body_mode: world_partition.py names its side in one line", len(sides), 1)
+    check("[5] outfit_body_mode else only in figure_migration.py", [line for line in mode if line not in sides], [])
     flag = re.compile(r"""\.own_mesh\b|\[["']own_mesh["']\]|get\(["']own_mesh["']|own_mesh\??\s*:\s*boolean"""
                       r"""|["']own_mesh["']\s*:\s*(true|false|True|False)\b""")
     hits = [line for line in grep_lines("own_mesh", "app", "frontend/src", "docs", "README.md")

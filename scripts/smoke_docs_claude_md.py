@@ -84,6 +84,8 @@ DOTTED_ALLOW = {
     "config": "prose prefix for a config path, e.g. config.embedding.backend",
     "memory": "config section memory.* (situational_*)",
     "image": "config section image.use_cases",
+    "backdrop": "the backdrop of a season (backdrop.air_traffic), a config block",
+    "world_props": "the database table world_props and its column building",
 }
 
 #: Path tokens that name a file only a RUNTIME world has (worlds/ is not

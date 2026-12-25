@@ -2,7 +2,7 @@
 """A hole loop away from the skin is closed; the attachment loop and a hole on the skin stay open (A180).
 
 Usage: ./.venv/bin/python scripts/smoke_a180_free_holes.py
-Runs Blender 5.2 on the CPU against hand-built meshes; no world, no server, no network.
+Runs the Blender the server would use (app.blender.runner.find_executable) on the CPU against hand-built meshes; no world, no server, no network.
 
 Skin: a 1 m quad at z = 0 (object space = world, identity matrix). Band = .006 m.
 Part: three open axis-aligned unit-cube shells of edge .02 m, each missing its top face, so
@@ -29,7 +29,6 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BLENDER = Path.home() / 'tools/blender-5.2.2-linux-x64/blender'
 
 
 def blender_side(scripts, out):
@@ -86,6 +85,11 @@ def blender_side(scripts, out):
 
 
 def main():
+    sys.path.insert(0, str(ROOT))
+    from app.blender import runner
+    blender = runner.find_executable()
+    if not blender:
+        raise SystemExit('FAIL a180 free holes: no usable Blender found')
     failures = []
 
     def check(label, ok, detail=''):
@@ -96,7 +100,7 @@ def main():
         out = Path(directory) / 'out.json'
         log = Path(directory) / 'log.txt'
         with log.open('w') as stream:
-            r = subprocess.run(['nice', '-n', '15', 'timeout', '600', str(BLENDER), '-b', '-noaudio', '--factory-startup',
+            r = subprocess.run(['nice', '-n', '15', 'timeout', '600', blender, '-b', '-noaudio', '--factory-startup',
                                 '--python-exit-code', '1', '--python', str(Path(__file__).resolve()), '--', '--blender',
                                 str(ROOT / 'app/blender/scripts'), str(out)], stdout=stream, stderr=subprocess.STDOUT,
                                env={**os.environ, 'PYTHONNOUSERSITE': '1'})
