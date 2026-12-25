@@ -44,7 +44,7 @@
     --queue-header-bg: linear-gradient(135deg, #5c6bc0, #7e57c2);
     --worldmap-header-bg: linear-gradient(135deg, #2e7d32, #388e3c);
     --notifications-header-bg: linear-gradient(135deg, #4a3b8f, #6a3dba);
-    --error-bg: rgba(218,54,51,0.15); --error-text: #f85149;
+    --error: #f85149; --error-bg: rgba(218,54,51,0.15); --error-text: #f85149;
     --table-hover-bg: rgba(56,139,253,0.04);
     --dot-active: #3fb950; --dot-inactive: #484f58;
     --readiness-ok-bg: #1b3a1b; --readiness-ok-color: #66bb6a;
