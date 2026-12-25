@@ -9,6 +9,9 @@ b) ALL OF IT with --release-all: 0. Two come, one does not and it says why; undo
 c) CREATING the variant happens in the frame of the other steps: a connection it tries is refused, and its instance folder is the empty one of this script.
 d) THE PROCESS OF THE BASE DIES right after the place was changed: 1, it is put back by another process, and the comparison is made. When no other process can be started, 1, the comparison is made and the
    names of what is left are said: the row of the place, twice (name and meta); this world has no prop on the map.
+e) A SERVER OF ANOTHER WORLD that opens and closes files all the time (its command says app.server:app) is no user of this one, however often
+   we look: a descriptor that is gone when it is read is a closed file, not a server that does not let us look. While it holds a file of this
+   world it is the one user.
 """
 import json
 import os
@@ -136,6 +139,21 @@ def main():
         check("said what is left", (code, "NOT as it was" in said, len(re.findall("^  still changed: ", said, re.M))), (1, True, 2))
         if worlds.FAILURES:
             print(said[-3000:])
+
+        print("e) a busy server of another world")
+        from measure_variant_sync import users_of
+        busy = "import itertools, sys\nprint('up', flush=True)\nfor _ in itertools.count():\n    held = [open('/dev/null') for _ in range(50)]\n    del held"
+        holds = "import sys, time\nheld = open(sys.argv[2])\nprint('up', flush=True)\ntime.sleep(600)"
+        for label, code, want in (("closing files", busy, 0), ("holding world.db", holds, 1)):
+            server = subprocess.Popen([sys.executable, "-c", code, "app.server:app", str(base / "world.db")], stdout=subprocess.PIPE, text=True,
+                                      env={k: v for k, v in os.environ.items() if k not in ("STORAGE_DIR", "INSTANCE_DIR")})
+            try:
+                server.stdout.readline()
+                seen = {sum(one.startswith(f"{server.pid} ") for one in users_of(base.resolve())) for _ in range(40)}
+            finally:
+                server.kill()
+                server.wait()
+            check(label, seen, {want})
     print(f"{len(worlds.FAILURES)} failures" + "".join(f"\n  {label}" for label in worlds.FAILURES))
     return 1 if worlds.FAILURES else 0
 

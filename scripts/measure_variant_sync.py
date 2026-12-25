@@ -58,6 +58,15 @@ def mb(size):
 
 # --- what is refused ---------------------------------------------------------------------------------------------------
 
+def open_files(process):
+    """What the process holds open; a file it closes while we look is no longer one of them."""
+    for one in (process / "fd").iterdir():
+        try:
+            yield os.readlink(one)
+        except FileNotFoundError:
+            pass
+
+
 def users_of(world):
     """The processes that have this world: by STORAGE_DIR, by an open file, or a server that does not let us look."""
     found = []
@@ -72,7 +81,9 @@ def users_of(world):
             env = dict(line.partition(b"=")[::2] for line in (process / "environ").read_bytes().split(b"\0"))
             storage = env.get(b"STORAGE_DIR", b"").decode(errors="replace")
             named = storage and (process / "cwd").resolve().joinpath(storage).resolve() == world
-            held = any(Path(os.readlink(one)).is_relative_to(world) for one in (process / "fd").iterdir())
+            held = any(Path(target).is_relative_to(world) for target in open_files(process))
+        except (FileNotFoundError, ProcessLookupError):
+            continue        # it has ended while we looked
         except OSError:
             named, held = "app.server:app" in command, False
         if named or held:
