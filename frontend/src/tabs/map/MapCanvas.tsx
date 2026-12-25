@@ -175,9 +175,12 @@ export function MapCanvas({
   // once per animation frame, not once per pointer or wheel event.
   const viewRef = useRef(view)
   const shownRef = useRef(view)
+  const emittedRef = useRef(view)
   if (shownRef.current !== view) {
     shownRef.current = view
-    viewRef.current = view
+    // The view this canvas emitted itself comes back while a newer one may already wait for its frame: only a view
+    // from elsewhere (Fit, a jump to a place) takes the place of what the gesture has reached.
+    if (view !== emittedRef.current) viewRef.current = view
   }
   const emitRef = useRef(onViewChange)
   emitRef.current = onViewChange
@@ -187,7 +190,9 @@ export function MapCanvas({
     if (frameRef.current) return
     frameRef.current = requestAnimationFrame(() => {
       frameRef.current = 0
-      if (viewRef.current !== shownRef.current) emitRef.current(viewRef.current)
+      if (viewRef.current === shownRef.current) return
+      emittedRef.current = viewRef.current
+      emitRef.current(viewRef.current)
     })
   }, [])
   useEffect(() => () => { cancelAnimationFrame(frameRef.current); frameRef.current = 0 }, [])
@@ -305,6 +310,7 @@ export function MapCanvas({
     <div
       ref={boxRef}
       className={className}
+      data-view={`${view.cx},${view.cz},${view.pxPerM}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       style={{
