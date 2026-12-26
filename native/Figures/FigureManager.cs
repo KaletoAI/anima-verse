@@ -1287,7 +1287,7 @@ public partial class FigureManager : Node3D
     /// <summary>
     /// The model3d answers of several characters in one request, after the chunk before it (one request at a time: the server
     /// works on three characters per request and keeps its fourth place for the avatar's own). Who is not answered here is
-    /// asked for singly by its own job. False = the server has no such route, the chunks behind do not ask.
+    /// asked for singly by its own job. False = the server has no such route or it failed, the chunks behind do not ask.
     /// </summary>
     private async Task<bool> AskChunk(IReadOnlyDictionary<string, TaskCompletionSource<ModelInfo?>> asked, Task<bool> before)
     {
@@ -1300,7 +1300,11 @@ public partial class FigureManager : Node3D
             foreach (var answer in models.EnumerateObject())
                 if (asked.TryGetValue(answer.Name, out var info)) info.TrySetResult(ReadInfo(answer.Value));
         }
-        catch (Exception e) { _log($"figures: the common model request failed: {e.Message} — each one asks by itself"); }
+        catch (Exception e)
+        {
+            _log($"figures: the common model request failed: {e.Message} — each one asks by itself");
+            return false;   // a route that hangs would cost every chunk behind one whole timeout
+        }
         return true;
     }
 
