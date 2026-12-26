@@ -34,6 +34,8 @@
  *      only: no tick was missed, nothing extra → [5, 10] s in 12 s. Stopped while hidden: seen again calls nothing.
  * [G10] Source guard: the polls of review finding 4 stand on guardedInterval, no `setInterval(` of their own beside it
  *      (FieldModel3D keeps one, the preview's, which has both checks). On d2ceaea6e all of them had one.
+ * [G11] Source guard: the water panel gives up after ten minutes, which may pass while the tab is hidden, so its tick asks
+ *      FIRST and looks at the deadline afterwards. It is the only poll with an end of its own.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -282,6 +284,19 @@ const { guardedInterval, debounced, throttled, pollGoesOn } = mod;
   }
   check('[G10] own timers beside guardedInterval', now, files);
   check('[G10] old code without one', old, []);
+}
+// [G11]
+{
+  const timed = execFileSync('git', ['grep', '-lE', 'guardedInterval\\(', '--', 'frontend/src/*.tsx', 'frontend/src/*.ts'], { cwd: ROOT }).toString().trim().split('\n');
+  const found = [];
+  for (const f of timed) {
+    const text = await readFile(join(ROOT, f), 'utf8');
+    for (const part of text.split(/guardedInterval\((?=async \(\) =>|\(\) =>)/).slice(1)) {
+      const body = part.slice(0, part.search(/\n    \}, |, \d+\)|, [A-Z_]+\)/));
+      if (/Date\.now\(\)/.test(body)) found.push([f.split('/').pop(), body.search(/apiGet/) < body.search(/Date\.now\(\)/)]);
+    }
+  }
+  check('[G11] a poll with a deadline asks before it gives up', found, [['WaterPanel.tsx', true]]);
 }
 
 if (failures.length) {

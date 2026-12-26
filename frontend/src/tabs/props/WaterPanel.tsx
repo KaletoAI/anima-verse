@@ -53,9 +53,13 @@ export function useModelWater(endpoint: string, revision: string | number,
     const gen = generation.current
     const deadline = Date.now() + 600000
     const stop = guardedInterval(async () => {
-      if (Date.now() >= deadline) { stop(); return }
-      const d = await apiGet<WaterResponse>(endpoint + query)
-      if (generation.current === gen && d.status !== 'stale') setData(d)
+      try {
+        const d = await apiGet<WaterResponse>(endpoint + query)
+        if (generation.current === gen && d.status !== 'stale') setData(d)
+      } finally {
+        // Asked first: the ten minutes may have run out while the browser tab was hidden.
+        if (Date.now() >= deadline) stop()
+      }
     }, 5000)
     return stop
   }, [data.status, detecting, endpoint, query])
