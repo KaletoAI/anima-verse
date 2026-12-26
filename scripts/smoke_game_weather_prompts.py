@@ -118,7 +118,7 @@ def test_clock_fixture() -> None:
 # state weather that never appeared in the recorded events.
 # The decision-model state (decision_points) is a deliberately compact header
 # for typed decisions; adding a line would break comparability of shadow stats.
-EXEMPT = {"app/core/memory_service.py", "app/routes/diary.py",
+EXEMPT = {"app/core/memory_service.py", "app/core/day_consolidation.py",
           "app/core/decision_points.py"}
 
 
