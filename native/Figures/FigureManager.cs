@@ -1209,8 +1209,8 @@ public partial class FigureManager : Node3D
     /// The models of the first world map, fetched and built while the places are still going up: through the figures' own
     /// queue, the avatar first, then by the way to it. The tier follows from that way too (the avatar full); without an avatar
     /// the start looks at the world from above, so everyone is far away. The avatar's model3d answer is asked for by itself
-    /// (it must not wait for a crowd), those of all others in one request (<see cref="AskTogether"/>). The figure that appears later finds its template finished
-    /// (<see cref="LoadModelAsync"/>). A character that would not be drawn (no position, no placed location) is left out.
+    /// (it must not wait for a crowd), those of all others in one request (<see cref="AskTogether"/>). The figure that
+    /// appears later finds its template finished (<see cref="LoadModelAsync"/>). A character that would not be drawn (no position, no placed location) is left out.
     /// </summary>
     public void PreloadModels(JsonElement map)
     {

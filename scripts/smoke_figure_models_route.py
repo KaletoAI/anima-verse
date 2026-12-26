@@ -38,7 +38,8 @@ def check(name, ok, detail=""):
 
 def main():
     with tempfile.TemporaryDirectory(prefix="figure-models-") as tmp:
-        os.environ["STORAGE_DIR"], os.environ["INSTANCE_DIR"] = str(Path(tmp) / "world"), str(Path(tmp) / "instance")
+        os.environ["STORAGE_DIR"] = str(Path(tmp) / "world")
+        os.environ["INSTANCE_DIR"] = str(Path(tmp) / "instance")
         from app.core import paths
         paths.init(Path(tmp) / "world")
         from fastapi.responses import Response
