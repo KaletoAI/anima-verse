@@ -25,8 +25,10 @@ public sealed class SurfaceFiles(IWorldSource source, bool share = true, long he
     private bool _share = share;
     private readonly Dictionary<string, long> _counted = new(StringComparer.Ordinal);
 
-    /// <summary>The entries of <c>GET /assets/surface-textures</c> that have a kind (lower case); a failure throws.</summary>
-    public Task<IReadOnlyList<SurfaceEntry>> ListingAsync() => _listing ??= FetchListing();
+    /// <summary>The entries of <c>GET /assets/surface-textures</c> that have a kind (lower case); a failure throws, and the
+    /// next call asks again.</summary>
+    public Task<IReadOnlyList<SurfaceEntry>> ListingAsync()
+        => _listing is null or { IsFaulted: true } or { IsCanceled: true } ? _listing = FetchListing() : _listing;
 
     private async Task<IReadOnlyList<SurfaceEntry>> FetchListing()
     {

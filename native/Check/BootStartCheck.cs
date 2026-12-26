@@ -35,9 +35,13 @@ namespace AnimaNative.Check;
 /// √(113² + 97²) = 148.9 m off → low, at (93, 127) 30 m → full (the 25–35 m band keeps the full one); the avatar is full
 /// wherever the camera is. Nobody is the avatar = the start looks at the world from above → low. A figure that comes later is
 /// measured from the camera. Beside the camera the full model follows, and so does the strand hair of a model without a low file.
+/// A full file that fails leaves the low body standing and is asked for again after the retry delay, not at once and not from
+/// inside its queue job: four failures in a row would hold all three places of the model queue.
 /// B9 the avatar's model is asked for by itself, those of all others in one request, and the figures ask nothing again — also
 /// when they appear while the answer is still under way. Who is missing in the answer is asked for singly, and a server
 /// without the route (null) or a failing one costs one single request each; only the failing one is logged.
+/// A crowd of 40 is asked for in chunks of 16, 16 and 8, the nearest first, one request at a time; a figure waits for its own
+/// chunk only. A server without the route is asked once.
 /// B10 the ground and the rooms' floors share one surface listing and one download of an image both wear (grass: a layer of
 /// the ground, here also the floor of loc-open).
 /// </summary>
@@ -58,6 +62,7 @@ public static class BootStartCheck
         await OwnFirst(host, fixtures);
         await FarFigures(host, fixtures);
         foreach (var mode in Enum.GetValues<Together>()) await AskedTogether(host, fixtures, mode);
+        foreach (bool served in new[] { true, false }) await Crowd(host, fixtures, served);
         await SurfacesOnce(host, fixtures);
         return "boot start B1-B10 ok (indoor models side by side, own place first, figures with the world)";
     }
@@ -217,6 +222,36 @@ public static class BootStartCheck
         await One("without an avatar", null, (-50, 30), early: true, FigureTier.Low);
         await One("later", Bram, (-50, 30), early: false, FigureTier.Low);
         await One("strand hair", Bram, (-50, 30), early: true, FigureTier.Low, HairStrandCheck.Glb());
+        await FullFileFails(1);
+        await FullFileFails(4);
+
+        async Task FullFileFails(int times)
+        {
+            var files = new FixtureSource(fixtures);
+            int asked = 0;
+            var source = new FixtureSource(fixtures) { ByteDownload = url =>
+                url == AdaFull && ++asked <= times ? Task.FromException<byte[]>(new IOException("down")) : files.GetBytesAsync(url) };
+            using var plain = await source.GetWorldMapAsync();
+            using var relief = await source.GetHeightfieldAsync();
+            var figures = new FigureManager(source, new WorldHeight(HeightfieldOverview.Parse(relief.RootElement)), _ => { }, strict: false)
+                { AutoTick = false, RetryDelayS = 0.5, CameraPosition = () => new Vector3(63, 1000, 127) };
+            host.AddChild(figures);
+            try
+            {
+                await figures.InitAsync();
+                figures.ApplyPolled(plain.RootElement.Clone());
+                await Wait(host, () => figures.FirstPollDone.IsCompleted);
+                var ada = figures.Figures[Ada];
+                var upgrade = figures.TickTiers(ada.Position);
+                await Wait(host, () => upgrade.IsCompleted);
+                Need($"B8 a failed full file: the low body stays, asked once: {asked} {ada.LoadedTier}", asked == 1 && ada.LoadedTier == FigureTier.Low && ada.WantedTier == FigureTier.Full);
+                await figures.TickTiers(ada.Position);
+                Need("B8 a failed full file: no new request before the delay is over", asked == 1);
+                await Wait(host, () => ada.LoadedTier == FigureTier.Full);
+                Need($"B8 a failed full file: one more request per delay: {asked}", asked == times + 1 && ada.LoadedUrl == AdaFull);
+            }
+            finally { figures.Free(); }
+        }
 
         async Task One(string what, string? avatar, (double X, double Z) at, bool early, FigureTier first, byte[]? hair = null)
         {
@@ -303,6 +338,67 @@ public static class BootStartCheck
         finally { figures.Free(); }
     }
 
+    private static async Task Crowd(Node3D host, string fixtures, bool served)
+    {
+        const int crowd = 40;
+        var fixture = new FixtureSource(fixtures);
+        var asked = new List<string[]>();
+        int running = 0, most = 0;
+        var second = new TaskCompletionSource();
+        var source = new HeldSource(fixture) { Models = async names =>
+        {
+            asked.Add(names.ToArray());
+            most = Math.Max(most, ++running);
+            try
+            {
+                if (!served) return null;
+                if (asked.Count > 1) await second.Task;
+                using var all = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixtures, "model3d.json")));
+                var models = new JsonObject();
+                foreach (var name in names) models[name] = JsonNode.Parse(name == "c0" ? all.RootElement.GetProperty(Ada).GetRawText() : "{\"model\": null}");
+                return JsonDocument.Parse(new JsonObject { ["models"] = models }.ToJsonString());
+            }
+            finally { running--; }
+        } };
+        using var plain = await fixture.GetWorldMapAsync();
+        var map = JsonNode.Parse(plain.RootElement.GetRawText())!;
+        map["avatar"] = Bram;
+        var rows = (JsonArray)map["characters"]!;
+        foreach (var row in rows.Where(r => (string?)r!["name"] != Bram).ToList()) rows.Remove(row);
+        // The farthest first in the map: c39 … c0, 10 m apart along x, Bram at (63, 127).
+        for (int i = crowd - 1; i >= 0; i--)
+            rows.Add(new JsonObject { ["name"] = "c" + i, ["pos"] = new JsonObject { ["x"] = 73 + 10 * i, ["z"] = 127 }, ["model_sig"] = "s" });
+        using var polled = JsonDocument.Parse(map.ToJsonString());
+        using var relief = await fixture.GetHeightfieldAsync();
+        var figures = new FigureManager(source, new WorldHeight(HeightfieldOverview.Parse(relief.RootElement)), _ => { }, strict: false) { AutoTick = false };
+        host.AddChild(figures);
+        try
+        {
+            await figures.InitAsync();
+            figures.PreloadModels(polled.RootElement);
+            if (served)
+            {
+                await Wait(host, () => source.Asked.Contains(AdaFull));
+                Need("B9 crowd: the nearest loads while the second request runs", !second.Task.IsCompleted);
+                await Wait(host, () => asked.Count == 2);
+                await Frames(host, 10);
+                Need($"B9 crowd: one request at a time: {asked.Count}", asked.Count == 2);
+                second.SetResult();
+                await Wait(host, () => asked.Count == 3);
+                await Frames(host, 10);
+                Need($"B9 crowd: single requests: {string.Join(", ", fixture.ModelRequests)}", fixture.ModelRequests.SequenceEqual(new[] { Bram }));
+                Need("B9 crowd: chunks by distance", most == 1 && asked.Select(a => a.Length).SequenceEqual(new[] { 16, 16, 8 })
+                    && asked.SelectMany(a => a).SequenceEqual(Enumerable.Range(0, crowd).Select(i => "c" + i)));
+            }
+            else
+            {
+                await Wait(host, () => fixture.ModelRequests.Count == crowd + 1);
+                Need($"B9 crowd: a server without the route is asked once: {asked.Count}", asked.Count == 1);
+            }
+        }
+        finally { figures.Free(); }
+    }
+
     private static async Task SurfacesOnce(Node3D host, string fixtures)
     {
         const string grass = "/assets/surface-textures/ground_grass.png";
@@ -352,6 +448,12 @@ public static class BootStartCheck
         down = false;
         await again.TakeAsync(grass);
         Need("B10 a failed load is tried again", asked.Count == 8);
+        var listing = new HeldSource(new FixtureSource(fixtures)) { ListingFails = 1 };
+        var shared = new SurfaceFiles(listing);
+        try { await shared.ListingAsync(); Need("B10 a failed listing is thrown", false); } catch (IOException) { }
+        Need("B10 a failed listing is asked for again", (await shared.ListingAsync()).Count > 0 && listing.SurfaceListings == 2);
+        await shared.ListingAsync();
+        Need("B10 a good one is kept", listing.SurfaceListings == 2);
     }
 
     private static async Task LiveMain(Node3D host, string fixtures)
@@ -490,8 +592,9 @@ public static class BootStartCheck
         public Task<JsonDocument> GetTerrainLayersAsync(IReadOnlyList<string> keys) => fixture.GetTerrainLayersAsync(keys);
         /// <summary>The surface kind of loc-open's floor instead of the fixture's.</summary>
         public string? Floor;
-        public int SurfaceListings;
-        public Task<JsonDocument> GetSurfaceTexturesAsync() { SurfaceListings++; return fixture.GetSurfaceTexturesAsync(); }
+        public int SurfaceListings, ListingFails;
+        public Task<JsonDocument> GetSurfaceTexturesAsync()
+            => ++SurfaceListings <= ListingFails ? Task.FromException<JsonDocument>(new IOException("down")) : fixture.GetSurfaceTexturesAsync();
     }
 
     private static void Need(string label, bool ok) { if (!ok) throw new InvalidOperationException(label); }

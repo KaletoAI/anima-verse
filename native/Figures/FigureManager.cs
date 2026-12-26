@@ -977,8 +977,8 @@ public partial class FigureManager : Node3D
 
     /// <summary>
     /// <c>syncTier</c>: bring the body to the wanted tier — a template already built swaps at once, otherwise ONE load
-    /// through the model queue, then check again (the wish may have changed meanwhile). A failure gives up until the
-    /// next tier change.
+    /// through the model queue, then check again (the wish may have changed meanwhile). A failure keeps the body on screen
+    /// and asks again after <see cref="RetryDelayS"/>.
     /// </summary>
     private Task SyncTier(Figure fig)
     {
@@ -1007,7 +1007,13 @@ public partial class FigureManager : Node3D
             return SwapWhenFitted(fig, cached, info, want, prepared);
         }
         fig.Loading = true;
-        return _models.Push(Job(fig, async () =>
+        return LoadTier(fig, info, want, url);
+    }
+
+    private async Task LoadTier(Figure fig, ModelInfo info, FigureTier want, string url)
+    {
+        bool failed = false;
+        await _models.Push(Job(fig, async () =>
         {
             try
             {
@@ -1017,11 +1023,26 @@ public partial class FigureManager : Node3D
             }
             catch (Exception e) when (!_strict)
             {
-                _log($"figure {fig.CharacterName}: {want} tier could not be loaded: {e.Message}");
+                failed = true;
+                _log($"figure {fig.CharacterName}: {want} tier could not be loaded: {e.Message}, retrying in {RetryDelayS:0} s");
             }
             finally { fig.Loading = false; }
-            if (Alive(fig) && fig.WantedTier != fig.LoadedTier && fig.LoadedUrl != UrlFor(info, fig.WantedTier)) await SyncTier(fig);
         }));
+        // Outside the job: a load that waits for another one must not hold a place of the queue.
+        if (!Alive(fig) || fig.WantedTier == fig.LoadedTier) return;
+        if (failed && fig.WantedTier == want) ScheduleTierRetry(fig);
+        else if (fig.LoadedUrl != UrlFor(info, fig.WantedTier)) await SyncTier(fig);
+    }
+
+    private void ScheduleTierRetry(Figure fig)
+    {
+        if (!IsInsideTree() || fig.TierRetryPending) return;
+        fig.TierRetryPending = true;
+        GetTree().CreateTimer(RetryDelayS).Timeout += () =>
+        {
+            fig.TierRetryPending = false;
+            if (Alive(fig) && fig.WantedTier != fig.LoadedTier) _ = SyncTier(fig);
+        };
     }
 
     /// <summary>The cached tier's swap once its clips are fitted (<see cref="SyncTier"/>); the wish may have moved on meanwhile.</summary>
@@ -1209,8 +1230,9 @@ public partial class FigureManager : Node3D
     /// The models of the first world map, fetched and built while the places are still going up: through the figures' own
     /// queue, the avatar first, then by the way to it. The tier follows from that way too (the avatar full); without an avatar
     /// the start looks at the world from above, so everyone is far away. The avatar's model3d answer is asked for by itself
-    /// (it must not wait for a crowd), those of all others in one request (<see cref="AskTogether"/>). The figure that
-    /// appears later finds its template finished (<see cref="LoadModelAsync"/>). A character that would not be drawn (no position, no placed location) is left out.
+    /// (it must not wait for a crowd), those of all others together, the nearest first (<see cref="AskChunk"/>). The figure that
+    /// appears later finds its template finished (<see cref="LoadModelAsync"/>). A character that would not be drawn (no
+    /// position, no placed location) is left out.
     /// </summary>
     public void PreloadModels(JsonElement map)
     {
@@ -1220,9 +1242,7 @@ public partial class FigureManager : Node3D
             => row.HasPos ? (row.PosX!.Value, row.PosZ!.Value) : places.TryGetValue(row.LocationId, out var p) ? (p.X, p.Z) : null;
         var rows = CharacterRow.ParseList(map);
         var centre = rows.Where(r => r.Name == avatar).Select(At).FirstOrDefault();
-        var others = new Dictionary<string, TaskCompletionSource<ModelInfo?>>(StringComparer.Ordinal);
-        var jobs = new List<Action>();
-        var together = Task.CompletedTask;
+        var early = new List<(CharacterRow Row, double Way, FigureTier Tier, TaskCompletionSource<ModelInfo?> Info)>();
         foreach (var row in rows)
         {
             if (At(row) is not { } at || _figures.ContainsKey(row.Name) || _preloads.ContainsKey(row.Name)) continue;
@@ -1230,20 +1250,24 @@ public partial class FigureManager : Node3D
             var tier = row.Name == avatar ? FigureTier.Full : centre is null ? FigureTier.Low : FigureTiers.Next(FigureTier.Full, Math.Sqrt(way));
             var info = new TaskCompletionSource<ModelInfo?>();
             _preloads[row.Name] = new Preload(row.ModelSig, row.ModelRev, tier, info.Task);
-            if (row.Name != avatar) others[row.Name] = info;
             _preloading++;
-            jobs.Add(() => _ = Run(row, way, tier, info));
+            early.Add((row, way, tier, info));
         }
-        if (others.Count > 0) together = Task.WhenAll(others.Chunk(AnimaApi.FigureModelsMax).Select(part => AskTogether(part.ToDictionary())));
-        foreach (var job in jobs) job();
+        foreach (var own in early.Where(e => e.Row.Name == avatar)) _ = Run(own.Row, own.Way, own.Tier, own.Info, Task.CompletedTask);
+        var served = Task.FromResult(true);
+        foreach (var chunk in early.Where(e => e.Row.Name != avatar).OrderBy(e => e.Way).Chunk(ModelChunk))
+        {
+            served = AskChunk(chunk.ToDictionary(e => e.Row.Name, e => e.Info, StringComparer.Ordinal), served);
+            foreach (var e in chunk) _ = Run(e.Row, e.Way, e.Tier, e.Info, served);
+        }
 
-        async Task Run(CharacterRow row, double way, FigureTier tier, TaskCompletionSource<ModelInfo?> info)
+        async Task Run(CharacterRow row, double way, FigureTier tier, TaskCompletionSource<ModelInfo?> info, Task together)
         {
             await _models.Push(new FocusJob(() => way, async () =>
             {
                 try
                 {
-                    if (row.Name != avatar) await together;
+                    await together;
                     if (!info.Task.IsCompleted) info.TrySetResult(await FetchInfo(row.Name));
                     var answer = await info.Task;
                     if (answer is not null && !_clipsStopped)
@@ -1257,20 +1281,27 @@ public partial class FigureManager : Node3D
         }
     }
 
+    /// <summary>Characters per common model request: small enough that the nearest do not wait for a crowd.</summary>
+    private const int ModelChunk = 16;
+
     /// <summary>
-    /// The model3d answers of several characters in one request. Who is not answered here — an older server has no such
-    /// route — is asked for singly by its own job.
+    /// The model3d answers of several characters in one request, after the chunk before it (one request at a time: the server
+    /// works on three characters per request and keeps its fourth place for the avatar's own). Who is not answered here is
+    /// asked for singly by its own job. False = the server has no such route, the chunks behind do not ask.
     /// </summary>
-    private async Task AskTogether(IReadOnlyDictionary<string, TaskCompletionSource<ModelInfo?>> asked)
+    private async Task<bool> AskChunk(IReadOnlyDictionary<string, TaskCompletionSource<ModelInfo?>> asked, Task<bool> before)
     {
+        if (!await before) return false;
         try
         {
             using var doc = await _source.GetFigureModelsAsync(asked.Keys.ToList());
-            if (doc is null || !doc.RootElement.TryGetProperty("models", out var models)) return;
+            if (doc is null) return false;
+            if (!doc.RootElement.TryGetProperty("models", out var models)) return true;
             foreach (var answer in models.EnumerateObject())
                 if (asked.TryGetValue(answer.Name, out var info)) info.TrySetResult(ReadInfo(answer.Value));
         }
         catch (Exception e) { _log($"figures: the common model request failed: {e.Message} — each one asks by itself"); }
+        return true;
     }
 
     private static string PreloadKey(string name) => "preload " + name;

@@ -38,6 +38,8 @@ public partial class Figure : Node3D
     public bool Loading { get; set; }
     /// <summary>A load failed transiently and a retry is scheduled (30 s, the browser's <c>setTimeout</c>).</summary>
     public bool RetryPending { get; set; }
+    /// <summary>The wanted tier failed to load; a timer asks for it again (<c>FigureManager.SyncTier</c>).</summary>
+    public bool TierRetryPending { get; set; }
     public double HeightM { get; set; } = FigureManager.DefaultHeightM;
     /// <summary>
     /// The radius of the figure's avoidance agent (plan E3 Task 11, <see cref="AnimaNative.Orders.AvoidanceClamp.RadiusOf"/>):
