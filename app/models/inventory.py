@@ -2401,7 +2401,10 @@ def give_item(from_character: str,
     if not item:
         return False
     if mode == "force":
-        return bool(apply_item_effects(to_character, item_id, giver=from_character or "").get("success"))
+        applied = bool(apply_item_effects(to_character, item_id, giver=from_character or "").get("success"))
+        if applied:
+            _trigger_secret_reveal(item, to_character)
+        return applied
     if _is_part_item(item) or _is_hair_item(item):
         logger.warning("item %s is worn through its host or a hairstyle, not given", item_id)
         return False

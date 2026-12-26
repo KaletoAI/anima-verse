@@ -147,6 +147,13 @@ def behaviour() -> None:
     check("[2] it says so", lines.warned(), ["scheduler_manager._game_dispatch"])
     check("[2] nor run", real_execute({"id": "j", "action": {"type": "x"}})["status"], "skipped")
     lines.warned()
+    # Readable at the dispatch, no longer at the job: it did not run, so the one-time job stays due.
+    answers = iter([False, True])
+    scheduler._execute_job, world.is_world_held = real_execute, lambda key: next(answers)
+    scheduler._game_dispatch()
+    check("[2] a job held in the second look stays registered", list(scheduler._game_jobs), ["j"])
+    world.is_world_held = real_held
+    lines.warned()
     # The clocks: the anchors say "written for a frozen world", the live flag cannot be read.
     real_setting = world.get_world_setting
     world.get_world_setting = lambda key, default="", **kw: (

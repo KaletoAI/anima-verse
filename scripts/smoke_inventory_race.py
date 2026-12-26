@@ -455,6 +455,14 @@ check("[n] force, full stack", cast("force", ORE, 10), (True, {}, {ORE: 10}, ["h
 check("[n] force, held already", cast("force", RING, 1), (True, {}, {RING: 1}, ["hers"], [("Mira", RING, "Wren")], False))
 check("[n] force, nothing held", cast("force", RING, 0), (True, {}, {}, [], [("Mira", RING, "Wren")], False))
 
+# A forced item with a secret set teaches it although nothing is stored; a cast that has no effect teaches nothing.
+for works in (True, False):
+    learned = []
+    with patch.object(inventory, "apply_item_effects", lambda *a, **kw: {"success": works}), \
+            patch.object(inventory, "_trigger_secret_reveal", lambda item, who: learned.append((item["id"], who))):
+        inventory.give_item("Wren", "Mira", RING, mode="force")
+    check(f"[n] force teaches the secret: {works}", learned, [(RING, "Mira")] if works else [])
+
 pool.shutdown()
 print(f"\n{'FAIL: ' + ', '.join(FAILURES) if FAILURES else 'ALL GREEN'}")
 sys.exit(1 if FAILURES else 0)

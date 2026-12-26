@@ -574,7 +574,9 @@ class SchedulerManager:
             try:
                 if not self._job_due(job_config):
                     continue
-                self._execute_job(job_config)
+                outcome = self._execute_job(job_config)
+                if outcome.get("reason") == "world_frozen":
+                    continue   # frozen (or not readable) since the check above: the job is still due
                 # Date jobs fire once — drop them from the live registry
                 # (one_time additionally removes them from jobs_data inside
                 # _execute_job; plain date jobs stay listed but done).
