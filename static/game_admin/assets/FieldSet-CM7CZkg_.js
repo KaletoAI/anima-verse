@@ -1,0 +1,2 @@
+import{z as e}from"./I18nProvider-DHu2tPsW.js";var t=e();function n({title:e,children:n}){return(0,t.jsxs)(`div`,{className:`ga-fieldset`,children:[(0,t.jsx)(`div`,{className:`ga-fieldset-title`,children:e}),n]})}export{n as t};
+//# sourceMappingURL=FieldSet-CM7CZkg_.js.map

@@ -1,0 +1,1 @@
+import"./I18nProvider-DHu2tPsW.js";

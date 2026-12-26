@@ -1,2 +1,0 @@
-import{V as e}from"./I18nProvider-CRzdNvgS.js";async function t(t){let n=((await e(`/queue/status`)).recent_tasks||[]).find(e=>e.task_id===t);if(n)return n.status===`completed`?``:n.error||n.status||`failed`}export{t};
-//# sourceMappingURL=trackResult-CTRH9Guq.js.map
