@@ -2227,6 +2227,8 @@ def generate_base_model(character_name: str, *, force: bool = False,
             error = str(e) or type(e).__name__
         raise
     finally:
+        if error is not None and error == pending_base_error(character_name, bsig):
+            error = None    # the rigged body stays in use; ``pending_error`` tells what its refresh misses
         with _status_lock:
             _model_running.pop(character_name, None)
             if error is not None:
@@ -2256,7 +2258,9 @@ def start_base_model(character_name: str, *, force: bool = False) -> bool:
 def base_model_info(character_name: str, signature: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """``{signature, url, created_at, status, error}`` of the base model of
     the CURRENT base signature, or None when none is stored, running or
-    failed. ``status``: ``running``; ``failed`` (the last run ended with an
+    failed; ``pending_error``: why the new mesh of this body has no rig while
+    the one before it stays in use (``pending_base``), "" otherwise.
+    ``status``: ``running``; ``failed`` (the last run ended with an
     error, or the stored model is the static checkpoint whose rig failed —
     its sidecar ``rig_error``); ``unrigged`` (a static checkpoint without a
     run, e.g. one interrupted by a restart); ``ready``. ``url`` serves the
@@ -2287,7 +2291,8 @@ def base_model_info(character_name: str, signature: Optional[str] = None) -> Opt
     return {"signature": signature,
             "url": model3d.signature_model_url(character_name, signature) if path else None,
             "created_at": meta.get("created_at") or None,
-            "status": status, "error": error}
+            "status": status, "error": error,
+            "pending_error": pending_base_error(character_name, signature) if status != "running" else ""}
 
 
 # --- Outfits on the base body (spec § B) -----------------------------------
@@ -3460,15 +3465,36 @@ def unrigged_model(character_name: str, signature: str) -> bool:
 
 def _rig_source_sha(character_name: str, signature: str) -> str:
     """Content of the retained mesh a re-rig of ``signature`` starts from, "" when there is none."""
-    from app.core.model3d import retained_rig_source
+    from app.core.model3d import pending_mesh, retained_rig_source
     from app.models.character import get_character_dir
-    return file_sha256(retained_rig_source(get_character_dir(character_name) / "model3d", signature))
+    waiting = pending_mesh(character_name, signature)
+    directory = waiting.parent if waiting is not None else get_character_dir(character_name) / "model3d"
+    return file_sha256(retained_rig_source(directory, signature))
+
+
+def pending_base(character_name: str, bsig: str) -> Optional[Dict[str, Any]]:
+    """The sidecar of the new plain body that waits for its rig while the rigged one stays in use
+    (``model3d.pending_mesh``), when it was made from the base views stored now, else None. Read-only."""
+    from app.core import model3d, model_overview
+    path = model3d.pending_mesh(character_name, bsig)
+    if path is None:
+        return None
+    meta = _ref_sidecar(path)
+    fresh = model_overview.base_model_freshness(meta, model_overview._base_view_shas(character_name, bsig))
+    return meta if fresh["state"] == model_overview.CURRENT else None
+
+
+def pending_base_error(character_name: str, bsig: str) -> str:
+    """Why the new plain body has no rig while the one before it stays in use (``pending_base``), "" without one."""
+    return str((pending_base(character_name, bsig) or {}).get("rig_error") or "") if bsig else ""
 
 
 def rig_due(character_name: str, signature: str) -> bool:
-    """Whether the rig ALONE is what the stored body ``signature`` misses: a static mesh (``unrigged_model``) with
-    its retained source, which no repeated rig has refused yet. Read-only."""
-    if not unrigged_model(character_name, signature):
+    """Whether the rig ALONE is what the stored body ``signature`` misses: a static mesh (``unrigged_model``, or the
+    new one waiting beside the rigged body in use) with its retained source, which no repeated rig has refused yet.
+    Read-only."""
+    from app.core.model3d import pending_mesh
+    if not unrigged_model(character_name, signature) and pending_mesh(character_name, signature) is None:
         return False
     sha = _rig_source_sha(character_name, signature)
     record = _read_record(_refusal_dir(character_name, RIG_REFUSED_DIR) / f"{signature}.json") or {}
@@ -3480,13 +3506,16 @@ def base_face_due(character_name: str, bsig: str) -> bool:
     cancelled or lost (``stopped_before``) and the character still corrects the face before the rig. Read-only."""
     from app.core import model3d
     from app.models.character import get_character_dir
+    mesh = model3d.pending_mesh(character_name, bsig) or get_character_dir(character_name) / "model3d" / f"{bsig}.glb"
     return (rig_due(character_name, bsig)
-            and _ref_sidecar(get_character_dir(character_name) / "model3d" / f"{bsig}.glb").get("stopped_before") == "face"
+            and _ref_sidecar(mesh).get("stopped_before") == "face"
             and model3d.face_before_rig_planned(character_name))
 
 
 def _record_rig_refusal(character_name: str, signature: str, error: str) -> None:
+    from app.core import model3d
     from app.core.timeutils import utc_now_iso
+    model3d.note_pending_rig_error(character_name, signature, error)
     _write_record(_refusal_dir(character_name, RIG_REFUSED_DIR) / f"{signature}.json",
                   {"signature": signature, "mesh_sha256": _rig_source_sha(character_name, signature),
                    "error": error, "refused_at": utc_now_iso()})
@@ -6279,6 +6308,9 @@ def base_refresh_plan(character_name: str, *, profile: Optional[Dict[str, Any]] 
       repeated rig failed on that mesh too, it is ``missing`` (the model
       alone, meshed again). ``face`` True beside it: the run ended before the
       face was corrected (``base_face_due``) — face and rig on that mesh.
+      Likewise when that mesh waits beside a rigged body in use
+      (``pending_base``); once refused twice, the ordinary reasons judge the
+      body in use, and without ``missing`` there is nothing to do.
     * ``template`` (only with ``missing=True``) — a body from sliders built
       with an older body template: the model alone (its views come out of
       that step); apart from this it is only ever ``missing``.
@@ -6316,14 +6348,19 @@ def base_refresh_plan(character_name: str, *, profile: Optional[Dict[str, Any]] 
     path = model3d.find_model3d(character_name, bsig)
     if missing and (path is None or not base_model_sha256(character_name, bsig)):
         return {**plan, "model": True, "reason": "missing"}
+    rig = {**plan, "model": True, "rig": True, "reason": "rig", **({"face": True} if base_face_due(character_name, bsig) else {})}
+    if pending_base(character_name, bsig) is not None:
+        # The refresh is made but for its rig, and the body it replaces is in use: a Build's, nothing for the improvement.
+        if not missing:
+            return plan
+        if rig_due(character_name, bsig):
+            return rig
     if path is not None and model_overview.base_model_freshness(
             model3d._read_sidecar(path),
             model_overview._base_view_shas(character_name, bsig))["state"] == model_overview.STALE:
         return {**plan, "model": True, "reason": "model"}
     if plan.get("unrigged"):
-        return ({**plan, "model": True, "rig": True, "reason": "rig",
-                 **({"face": True} if base_face_due(character_name, bsig) else {})} if rig_due(character_name, bsig)
-                else {**plan, "model": True, "reason": "missing"})
+        return rig if rig_due(character_name, bsig) else {**plan, "model": True, "reason": "missing"}
     return plan
 
 

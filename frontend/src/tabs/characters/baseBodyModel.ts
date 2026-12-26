@@ -453,18 +453,24 @@ export function baseViewRow(v: BaseViewInput, t: Tr = EN): BaseRow {
 export interface BaseModelInput {
   status: 'running' | 'failed' | 'unrigged' | 'ready'
   error?: string
+  /** Why the new mesh has no rig while this body stays in use; '' = none waits. */
+  pending_error?: string
   freshness?: { state: string; reason?: string; action?: string } | null
 }
 
 /**
  * The base model as a step: none → yellow "Not built yet"; running → blue "Building now"; failed → red "Failed", the
- * error; a static mesh → yellow "Static mesh without a rig"; outdated → yellow "Outdated", the reason; else green
+ * error; a refresh whose rig failed → red "Rig failed", this body stays in use; a static mesh → yellow "Static mesh without a rig"; outdated → yellow "Outdated", the reason; else green
  * "Ready".
  */
 export function baseModelRow(m: BaseModelInput | null | undefined, t: Tr = EN): BaseRow {
   if (!m) return { light: 'yellow', state: t('Not built yet'), reason: '', detail: '' }
   if (m.status === 'running') return { light: 'blue', state: t('Building now'), reason: '', detail: '' }
   if (m.status === 'failed') return { light: 'red', state: t('Failed'), reason: m.error || '', detail: m.error || '' }
+  if (m.pending_error) {
+    const reason = t('The new mesh has no working rig, the previous body stays in use: {error}').replace('{error}', () => m.pending_error || '')
+    return { light: 'red', state: t('Rig failed'), reason, detail: reason }
+  }
   if (m.status === 'unrigged') return { light: 'yellow', state: t('Static mesh without a rig'), reason: '', detail: '' }
   if (m.freshness?.state === 'stale') {
     const reason = t(m.freshness.reason || 'Made from older data')

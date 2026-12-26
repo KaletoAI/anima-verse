@@ -174,7 +174,8 @@ DEPENDS = {"base_repair": {"plain_body"}, "tip_smoothing": {"plain_body"}, "shap
 #: Steps that hold the character's 3D generation slot (model work).
 SLOT_STEPS = frozenset({"plain_body", "base_repair", "tip_smoothing", "shape", "views", "assemble",
                         "collision"})
-#: Steps whose failure (a refused view, a shape not meshed) STOPS the Build: nothing after them runs (Ruling C4).
+#: Steps whose failure (a refused view, a shape not meshed) STOPS the Build: nothing after them runs (Ruling C4) — but
+#: for a refreshed plain body whose rig failed while the one before it stays in use (``_base_kept``).
 STOP_STEPS = frozenset({"plain_body", "shape", "views"})
 #: Steps that do not check the run's pinned figure first (Ruling A18): the plain body (it builds what every
 #: figure stands on; the pin is taken again after it), the CPU refits (they fit what is built) and the collision
@@ -577,7 +578,8 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     shows): a manual Build; False: an automatic one. A chain that failed for
     its fsig is listed with ``failed`` and 0 jobs; it makes the fits and the
     assembly follow only when ``explicit`` (a manual Build retries it). A
-    missing plain body, or one without a working rig, is built in both modes (``manual=""``); an outdated
+    missing plain body, or one without a working rig, is built in both modes (``manual=""``), and so is the rig a
+    refreshed one waits for; an outdated
     stored plain body is listed with ``manual`` (``figure.BASE_OUTDATED``) in
     both and only an explicit plan builds on its refresh (ruling 8a, decision
     E1). ``resolved``: the ``figure._delivered``
@@ -596,6 +598,8 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     stale = bool(refresh.get("views") or refresh.get("model"))
     # No stored front, no base model, or one without a rig — outdated besides or not.
     no_base = bool(refresh.get("unrigged")) or refresh.get("reason") == "missing"
+    # What an automatic Build does too: such a base, or the rig a refreshed one waits for (the one in use stays).
+    finish = no_base or bool(refresh.get("rig"))
     plain_failed = _plain_body_held(character_name, profile) if stale else None
     if stale:
         rebuild = base_body.base_rebuild_steps(character_name, refresh)
@@ -606,7 +610,7 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
         steps.append(Step("plain_body", label + (FAILED_SUFFIX if plain_failed else ""),
                           sum(jobs for _step, jobs in rebuild),
                           failed=plain_failed["error"] if plain_failed else "",
-                          manual="" if no_base else figure.BASE_OUTDATED))
+                          manual="" if finish else figure.BASE_OUTDATED))
         if no_base and plain_failed and not explicit:
             # The missing plain body failed for these inputs: _runnable drops it in automatic mode, and nothing else
             # is planned on a plain body that does not exist and will not come; a manual Build retries it.
@@ -614,7 +618,7 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     # Ruling 8a (amended 2026-11-28, decision E1): a missing plain body is built in both modes (unless held by a
     # cached failure in automatic mode); only a manual Build refreshes an outdated stored one (an automatic one builds
     # on the stored one).
-    rebased = stale and (explicit or (no_base and not plain_failed))
+    rebased = stale and (explicit or (finish and not plain_failed))
     if needs_plain and not rebased and _mesh_repair_due(character_name, bsig):
         steps.append(Step("base_repair", MESH_REPAIR_LABEL, 0))
     if needs_plain and not rebased and _tip_smoothing_due(character_name, bsig):
@@ -1496,6 +1500,7 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
     fresh_failures: List[str] = []   # pieces this run tried and failed (``ASSEMBLE_GATE_STEPS``)
     superseded: Optional[Dict[str, str]] = None
     paused: Optional[Dict[str, str]] = None
+    kept_base: set = set()           # {"plain_body"} once its refresh failed and the rigged body before it stays in use
     drape_failed: set = set()        # pieces whose drape failed in this run: their cut texture is not paid for
     from app.core import generation_pause
     try:
@@ -1519,11 +1524,11 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
                 except Exception:  # noqa: BLE001
                     logger.debug("Build track %s not relabelled", task_id, exc_info=True)
                 _tracks[character_name] = (queue, task_id, label)
-            if DEPENDS.get(step.name, set()) & (set(failed) | set(skipped)):
+            if DEPENDS.get(step.name, set()) & ((set(failed) | set(skipped)) - kept_base):
                 if step.name not in skipped:
                     skipped.append(step.name)
                 logger.info("Build %s: %s skipped — it needs %s", character_name, step.label,
-                            sorted(DEPENDS[step.name] & (set(failed) | set(skipped))))
+                            sorted(DEPENDS[step.name] & ((set(failed) | set(skipped)) - kept_base)))
                 continue
             if step.name == "cut_texture" and step.item_id in drape_failed:
                 # 2026-12-16: the texture of a piece whose drape failed would be paid for and shown nowhere — and a
@@ -1617,7 +1622,10 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
                     entry.setdefault("items", {entry["item_id"]: entry["error"]})[step.item_id] = error
                     if failure:
                         entry.setdefault("failures", {})[step.item_id] = failure
-                if step.name in STOP_STEPS or changed:
+                if step.name == "plain_body" and not changed and _base_kept(character_name):
+                    kept_base.add(step.name)
+                    logger.info("Build %s: goes on with the base body in use", character_name)
+                elif step.name in STOP_STEPS or changed:
                     # Ruling C4: a refused view stops the Build here — nothing is meshed or assembled
                     # from what it left; the figure delivered before stays served. Ruling A26 b: so does a base
                     # that changed under the Build.
@@ -1726,6 +1734,16 @@ def _run_step(character_name: str, step: Step, explicit: bool) -> str:
     relabel = cpu_progress.track_relabel(*track) if track else None
     with cpu_progress.scope(f"figure:{character_name}", relabel=relabel):
         return _run_step_inner(character_name, step, explicit)
+
+
+def _base_kept(character_name: str) -> bool:
+    """Whether a refresh of the plain body that just failed left the rigged one in use (``base_body.pending_base``)."""
+    from app.core import base_body
+    try:
+        return bool(base_body.pending_base_error(character_name, base_body.base_signature(character_name)))
+    except Exception:  # noqa: BLE001 — unknown: the Build stops as for any failed plain body
+        logger.warning("Build %s: base body not readable after its failure", character_name, exc_info=True)
+        return False
 
 
 def _note_plain_body_outcome(character_name: str, identity: str, error: Any) -> None:

@@ -133,6 +133,59 @@ COVERED_DIR = "covered"
 MESHER_DIR = "unrigged/mesher"
 
 
+# The new mesh of a base body whose rig is not there yet while the body it replaces is rigged and in use:
+# ``unrigged/pending/<signature>/`` holds that signature's files as they would lie in the model directory (the static
+# mesh and its sidecar, its sources, a corrected face). Published in their place, they would leave every
+# assembly without a base; they move there with their rig (``_checkpoint_mesh``, ``_rerig_model``).
+PENDING_DIR = "unrigged/pending"
+
+
+def _pending_root(directory: Path, signature: str) -> Path:
+    return directory / PENDING_DIR / signature
+
+
+def pending_mesh(character_name: str, signature: str) -> Optional[Path]:
+    """The waiting mesh (``PENDING_DIR``) of ``signature`` in the REAL model directory, None without one. Its
+    sidecar's ``rig_error`` says why it still waits."""
+    from app.models.character import get_character_dir
+    path = _pending_root(get_character_dir(character_name) / "model3d", signature) / f"{signature}.glb"
+    return path if path.is_file() and path.with_suffix(".json").is_file() else None
+
+
+def note_pending_rig_error(character_name: str, signature: str, error: str) -> None:
+    """Why the waiting mesh of ``signature`` has no rig yet. Nothing without one."""
+    path = pending_mesh(character_name, signature)
+    if path is not None:
+        _publish_sidecar(path, {**_read_sidecar(path), "rig_error": error})
+
+
+def _hold_mesh(directory: Path, stage: Path, signature: str) -> None:
+    """Copy the stage's files of ``signature`` to ``PENDING_DIR``, replacing what waits there; the caller holds the
+    publication lock. The sidecar lands last: without it nothing waits."""
+    root = _pending_root(directory, signature)
+    shutil.rmtree(root, ignore_errors=True)
+    files = {r: p for r, p in _signature_files(stage, signature).items() if not _is_assembled(r)}
+    for relative in sorted(files, key=lambda r: (r == Path(f"{signature}.json"), str(r))):
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(files[relative], root / relative)
+
+
+def _take_pending(character_name: str, signature: str) -> bool:
+    """Inside a stage: put the waiting mesh of ``signature`` in the place of the stage's copy of the published
+    model, so the run goes on from it. True when there was one; its publication drops the waiting copy."""
+    publication = getattr(_staging, "source_publications", {}).get(character_name)
+    stage = getattr(_staging, "directories", {}).get(character_name)
+    if not publication or stage is None or pending_mesh(character_name, signature) is None:
+        return False
+    for path in _signature_files(stage, signature).values():
+        path.unlink()
+    for relative, source in _signature_files(_pending_root(publication["directory"], signature), signature).items():
+        (stage / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, stage / relative)
+    publication["pending"] = True
+    return True
+
+
 def _mesher_source(directory: Path, signature: str) -> Path:
     return directory / MESHER_DIR / f"{signature}.glb"
 
@@ -289,13 +342,25 @@ def _publish_signature(character_name: str, directory: Path, stage: Path,
     return published
 
 
-def _checkpoint_mesh(character_name: str, signature: str) -> None:
-    """Publish the validated static model and source before submitting its rig."""
+def _checkpoint_mesh(character_name: str, signature: str, *, base: bool = False) -> bool:
+    """Publish the validated static model and source before submitting its rig. A base body that replaces a
+    rigged one waits in ``PENDING_DIR`` instead (True): the rigged one stays in use until the new rig is there."""
     publication = getattr(_staging, "source_publications", {}).get(character_name)
     if not publication:
-        return
+        return False
     directory = publication["directory"]
     stage = get_model3d_dir(character_name)
+    if base:
+        from app.core.keyed_lock import keyed_lock
+        with keyed_lock("model3d_publication", str(directory)):
+            path = directory / f"{signature}.glb"
+            published = _read_sidecar(path)
+            if path.is_file() and published.get("rig") == "mixamo" and not published.get("rig_error"):
+                if _publication_token(directory, signature) != publication["token"]:
+                    raise RuntimeError("Model changed before mesh publication")
+                _hold_mesh(directory, stage, signature)
+                publication["pending"] = True
+                return True
     token = _publish_signature(character_name, directory, stage, signature,
                                publication["token"], retain_stage=True,
                                rollback_on_error=True)
@@ -303,6 +368,7 @@ def _checkpoint_mesh(character_name: str, signature: str) -> None:
         raise RuntimeError("Model changed before mesh publication")
     publication["token"] = token
     publication["mesh_published"] = True
+    return False
 
 
 def _publication_token(directory: Path, signature: str):
@@ -402,14 +468,23 @@ def _serial_model(function):
             # nor publishes partially processed rig/LOD bytes from the stage.
             if name == "generate_for_current_outfit" and not result.get("ok"):
                 rig_error_published = False
-                if publication.get("mesh_published"):
+                stopped = result.get("stopped_before") or publication.get("stopped_before")
+                if publication.get("pending"):
+                    # The rigged body in use is not touched; the waiting mesh says what it misses.
+                    with keyed_lock("model3d_publication", str(directory)):
+                        path = pending_mesh(character_name, signature)
+                        if path is not None:
+                            _publish_sidecar(path, {**_read_sidecar(path),
+                                                    "rig_error": result.get("error") or "Rig generation failed",
+                                                    **({"stopped_before": stopped} if stopped else {})})
+                            rig_error_published = True
+                elif publication.get("mesh_published"):
                     with keyed_lock("model3d", f"{character_name}:{signature}"), \
                             keyed_lock("model3d_publication", str(directory)):
                         if directory.is_dir() and _publication_token(directory, signature) == token:
                             path = directory / f"{signature}.glb"
                             meta = _read_sidecar(path)
                             meta["rig_error"] = result.get("error") or "Rig generation failed"
-                            stopped = result.get("stopped_before") or publication.get("stopped_before")
                             if stopped:
                                 # The stage the mesh still misses: nobody wanted the shape, or the face job was
                                 # interrupted (``base_body.shape_face_due``).
@@ -435,6 +510,9 @@ def _serial_model(function):
                                           "match_outfit_body_posture"),
                                       invalidate=name == "delete_model3d"):
                 return stale("Model changed during processing; result discarded")
+            if publication.get("pending") or ((stage / ".replace-source").exists() and name != "reclean_face_source"):
+                # What waited is published now, or another source took its place.
+                shutil.rmtree(_pending_root(directory, signature), ignore_errors=True)
             if requested:
                 from app.core import garment_assembly
                 for requested_signature in sorted(requested):
@@ -1648,6 +1726,7 @@ def _purge_combination(out_dir: Path, signature: str, *,
         if out_dir in getattr(_staging, "directories", {}).values():
             (out_dir / ".replace-source").touch()
         else:
+            shutil.rmtree(_pending_root(out_dir, signature), ignore_errors=True)
             snapshot = out_dir / "rollback" / signature
             if snapshot.resolve().is_relative_to(out_dir.resolve()) and snapshot.is_dir():
                 shutil.rmtree(snapshot)
@@ -4129,7 +4208,8 @@ def _reuse_stored_mesh(character_name: str, op) -> None:
     already: the strip's record goes along and the checkpoint strips nothing again (``hair_strip``). Nothing — so the run orders a new mesh — without
     a stored one, or when it was not made from exactly the views frozen in ``op``."""
     signature = op.inputs["signature"]
-    directory = get_model3d_dir(character_name)
+    waiting = pending_mesh(character_name, signature)
+    directory = waiting.parent if waiting is not None else get_model3d_dir(character_name)
     retained = directory / "unrigged" / f"{signature}.glb"
     meta = _read_sidecar(retained)
     if not retained.is_file() or any(meta.get(key) != op.inputs[key]
@@ -4570,7 +4650,7 @@ def _character_mesh_stages(character_name: str, op) -> Dict[str, Any]:
                                        hair_strip=strip_record)
         if not stored.get("ok"):
             return {"ok": False, "error": stored["error"]}
-        _checkpoint_mesh(character_name, signature)
+        pending = _checkpoint_mesh(character_name, signature, base=base)
         # The rig input is frozen with the record: the published retained
         # source may be replaced (an upload) while the rig job runs.
         retained = out_dir / "unrigged" / f"{signature}.glb"
@@ -4580,7 +4660,10 @@ def _character_mesh_stages(character_name: str, op) -> Dict[str, Any]:
             op.freeze_file(retained.with_suffix(".json"), "inputs", "unrigged", f"{signature}.json")
         if retained.with_suffix(".png").is_file():
             op.freeze_file(retained.with_suffix(".png"), "source", f"{signature}.png")
-        op.complete("checkpoint", {"rig_error": stored["meta"].get("rig_error", "")})
+        op.complete("checkpoint", {"rig_error": stored["meta"].get("rig_error", ""), "pending": pending})
+    elif op.result("checkpoint").get("pending"):
+        if publication is not None and not _take_pending(character_name, signature):
+            return {"ok": False, "error": "The new mesh is gone — generate the model again."}
     elif publication is not None:
         # Published by the previous runtime: a rig failure now still marks
         # the static mesh with ``rig_error`` (the wrapper reads this flag).
@@ -4619,7 +4702,7 @@ def _character_mesh_stages(character_name: str, op) -> Dict[str, Any]:
             if not op.done("rig"):
                 # The corrected source outlives a stop here and a failed rig: the next rig starts from it, without
                 # new face jobs.
-                _checkpoint_mesh(character_name, signature)
+                _checkpoint_mesh(character_name, signature, base=base)
                 stop = _stop_unwanted(character_name, signature, "rig")  # Ruling A18
                 if stop is not None:
                     return stop
@@ -4794,6 +4877,11 @@ def _rerig_model(character_name: str, signature: Optional[str] = None, *,
     from app.core import hub_ops
     directory = get_model3d_dir(character_name)
     op = (_op_ctx or {}).get("op")
+    # A mesh that waits for its rig is what a re-rig is for; a reverted face belongs to the body in use.
+    if op is None:
+        waiting = not _revert_face and _take_pending(character_name, signature)
+    elif op.inputs.get("pending") and not _take_pending(character_name, op.inputs["signature"]):
+        return {"ok": False, "error": "The new mesh is gone — generate the model again."}
     if op is None:
         source = retained_rig_source(directory, signature, original=_revert_face)
         if source is None:
@@ -4803,7 +4891,7 @@ def _rerig_model(character_name: str, signature: Optional[str] = None, *,
             "rig": required_rig(character_name),
             "rig_options": _character_rig_options(character_name, signature),
             "backend_glob": backend_glob, "source_kind": source.parent.name,
-            "revert_face": _revert_face,
+            "revert_face": _revert_face, **({"pending": True} if waiting else {}),
         }, label=f"Re-rig: {character_name}", track_id=track_id)
         if _op_ctx is not None:
             _op_ctx["op"] = op

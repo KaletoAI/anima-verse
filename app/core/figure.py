@@ -487,6 +487,8 @@ BASE_OUTDATED = "Base body outdated — Build to refresh"
 BASE_MISSING = "No base body yet — the Build creates it"
 #: The ``body`` change's ``note`` of a base model without a rig (``base_body.unrigged_model``): nothing stands on it.
 BASE_UNRIGGED = "The base body has no working rig — Build to repair it"
+#: The ``body`` change's ``note`` while a refreshed base waits for its rig (``base_body.pending_base``).
+BASE_KEPT = "The new base body has no working rig — the previous one stays in use, Build to repair it"
 #: The wanted / delivered words of a piece in ``pending_changes``.
 LEFT_OUT = "left_out"
 #: ``delivered`` of a template piece worn with an earlier drape (``garment_template.worn_meanwhile``): due, not left off.
@@ -972,7 +974,7 @@ def pending_changes(character_name: str, *, profile: Optional[Dict[str, Any]] = 
     piece worn with an earlier drape is listed, ``OUTDATED_DRAPE``), then ``body`` when the plain body is missing or was
     rendered with older prompts (``base_body.OLDER_PROMPTS``) or its front
     from another reference (``base_body.front_reference_state``, Ruling A74b;
-    its ``note`` = ``BASE_MISSING`` / ``BASE_UNRIGGED`` / ``BASE_OUTDATED``, ruling 8a amended by decision E1; the front's entry also carries ``front``, the
+    its ``note`` = ``BASE_MISSING`` / ``BASE_UNRIGGED`` / ``BASE_KEPT`` / ``BASE_OUTDATED``, ruling 8a amended by decision E1; the front's entry also carries ``front``, the
     method the front is made from now — ``reference`` / ``text``, Ruling A86), then ``hair`` (named
     after the worn hairstyle) when the hair is not delivered as its mode says
     or another hairstyle than the worn one is shown. Read-only.
@@ -1047,6 +1049,9 @@ def _pending(character_name: str, wanted: "Figure", delivered: "Figure",
     elif base_body.unrigged_model(character_name, wanted.bsig):
         out.append({"key": BODY_KEY, "name": "Plain body", "wanted": "built", "delivered": "missing",
                     "note": BASE_UNRIGGED})
+    elif base_body.pending_base_error(character_name, wanted.bsig) and base_body.base_refresh_plan(
+            character_name, profile=profile, missing=True)["model"]:
+        out.append({"key": BODY_KEY, "name": "Plain body", "wanted": "built", "delivered": "outdated", "note": BASE_KEPT})
     elif (not base_body.prompts_current(character_name, wanted.bsig, profile=profile)
             or base_body.older_prompt_views(character_name, wanted.bsig, profile=profile)):
         out.append({"key": BODY_KEY, "name": "Plain body", "wanted": "built",

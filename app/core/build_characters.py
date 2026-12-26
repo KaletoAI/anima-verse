@@ -32,7 +32,8 @@ from app.core.variant_paths import is_name
 logger = get_logger("build_characters")
 
 #: Folders of unfinished, refused or undone steps, below the folder they belong to. Running steps start with a dot.
-_WORK_FOLDERS = {"model_refs": "drafts", "model3d": "rollback", "garments": "attempts"}
+#: ``unrigged/pending``: a refreshed base body that waits for its rig (model3d.PENDING_DIR).
+_WORK_FOLDERS = {"model_refs": ("drafts",), "model3d": ("rollback", "unrigged/pending"), "garments": ("attempts",)}
 #: The pictures a figure is made from: only the one the profile names leaves.
 _REFERENCES = "model_refs/references/"
 #: The skill settings hold what a skill noted about its last run, and lie beside its caches.
@@ -149,7 +150,7 @@ def look(root: Path, name: str) -> Dict[str, Look]:
             if side in (None, partition.LOCAL):
                 return
         if entry.is_dir(follow_symlinks=False):
-            if below and below == _WORK_FOLDERS.get(first):
+            if below in _WORK_FOLDERS.get(first, ()):
                 return
             with os.scandir(entry.path) as children:
                 for child in children:

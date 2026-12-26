@@ -79,7 +79,8 @@
  *     yet"; stale {reason R, action A} → yellow "Outdated", "R", mouse-over "R\nA"; stale without a reason → "Made from
  *     older data"; current with warning W → yellow "Kept with a warning", "W"; current → green "Current".
  *     baseModelRow: none → yellow "Not built yet"; running → blue "Building now"; failed "boom" → red "Failed", "boom";
- *     unrigged → yellow "Static mesh without a rig"; ready but stale R → yellow "Outdated", "R"; ready → green "Ready".
+ *     ready with a new mesh whose rig failed "x" → red "Rig failed", "The new mesh has no working rig, the previous body
+ *     stays in use: x"; unrigged → yellow "Static mesh without a rig"; ready but stale R → yellow "Outdated", "R"; ready → green "Ready".
  *     baseHead(runAll, lights, baseBusy): Run all running → blue "Building now"; base-body work in flight (the third
  *     argument, `plain_body.activity.base` — never an outfit build, Ruling A55 / smoke_base_status_isolated.py) → blue;
  *     a red light → red "A step failed"; nothing planned but the last Run all failed → red; plan of 3 steps → yellow
@@ -567,6 +568,8 @@ check('[11] model rows', [mrow(null), mrow({ status: 'running' }), mrow({ status
   mrow({ status: 'unrigged' }), mrow({ status: 'ready', freshness: { state: 'stale', reason: 'R' } }), mrow({ status: 'ready' })],
 [['yellow', 'Not built yet', ''], ['blue', 'Building now', ''], ['red', 'Failed', 'boom'],
   ['yellow', 'Static mesh without a rig', ''], ['yellow', 'Outdated', 'R'], ['green', 'Ready', '']]);
+check('[11] a refresh without its rig', mrow({ status: 'ready', pending_error: 'x', freshness: { state: 'stale', reason: 'R' } }),
+  ['red', 'Rig failed', 'The new mesh has no working rig, the previous body stays in use: x']);
 const bh = (r, l, b = false) => { const h = m.baseHead(r, l, b); return [h.light, h.words]; };
 const step = (name, jobs) => ({ name, jobs });
 check('[11] head', [bh(ra({ running: true }), []), bh(null, ['green'], true), bh(null, ['green', 'red']),

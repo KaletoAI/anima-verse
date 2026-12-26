@@ -286,11 +286,12 @@ def _mesh_files(character_name: str) -> Dict[str, List[Path]]:
     reduced tiers (``low/``), the raw backups (``raw/``), the mesher's
     original of the unrigged source (``unrigged/mesher/``, read only beside
     ``unrigged/<sig>.glb`` of the same signature), a base body's
-    covered variant (``covered/``) and the garment
+    covered variant (``covered/``), a refresh that waits for its rig
+    (``unrigged/pending/<sig>/``) and the garment
     assemblies (``assembled/``, ``assembled/low/``) of the same signature —
     exactly what ``model3d._purge_combination`` removes."""
     from app.blender.refine import RAW_DIR_NAME
-    from app.core.model3d import ASSEMBLED_DIR, COVERED_DIR, FULL_TIER, MESHER_DIR, MODEL_EXTS, MODEL_TIERS
+    from app.core.model3d import ASSEMBLED_DIR, COVERED_DIR, FULL_TIER, MESHER_DIR, MODEL_EXTS, MODEL_TIERS, PENDING_DIR
     from app.models.character import get_character_dir
     out: Dict[str, List[Path]] = {}
     d = get_character_dir(character_name) / "model3d"
@@ -307,9 +308,8 @@ def _mesh_files(character_name: str) -> Dict[str, List[Path]]:
         for p in sorted(folder.iterdir()):
             if p.is_file() and (any_suffix or p.suffix.lower() in keep):
                 out.setdefault(p.stem, []).append(p)
-    rollback = d / "rollback"
-    if rollback.is_dir():
-        for snapshot in sorted(rollback.iterdir()):
+    for rollback in (d / "rollback", d / PENDING_DIR):
+        for snapshot in sorted(rollback.iterdir()) if rollback.is_dir() else ():
             if snapshot.is_dir() and _MESH_SIG_RE.fullmatch(snapshot.name):
                 out.setdefault(snapshot.name, []).extend(p for p in snapshot.rglob("*") if p.is_file())
     return out

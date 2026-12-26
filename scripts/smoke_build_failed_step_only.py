@@ -55,6 +55,13 @@ Expected orders, derived by hand (I = image job, M = mesh job, R = rig job; p = 
       key names the base signature, which stays). The front's text: every view is an edit of the front, 4I + Mp + F +
       Rp = 7 jobs in the plan and ordered, none for the shape. The back's text alone: I + Mp + F + Rp = 4.
   [18] a sidecar without "view_fingerprint" is judged as before and gets it at the next start.
+  [19] a refresh of a WORKING base whose rig fails keeps the rigged body: the back's text changed and the back looks
+      different, manual Build: I + Mp + F + Rp (fails). Served: the same bytes, its own source, "ready" with the error
+      beside it; the assembly of the same Build still runs. The new mesh waits below unrigged/pending. The plan says
+      "rig" (Build), nothing (improvement), World Dev has its base. Next automatic: Rp (fails), then nothing. The
+      mesh was refused twice, the served body is of the older back: a manual Build orders Mp + F + Rp, and that one is
+      served, nothing waits. Again with a rig that fails once: the automatic Build orders Rp alone, and the waiting
+      mesh with its corrected face is what is served. The face job cancelled: Mp + F, then F + Rp.
   [15] old code, pinned to d2ceaea6e: ``base_refresh_plan`` never reads ``rig_error``; no rig-only run, no shape memo.
 """
 import hashlib
@@ -181,7 +188,7 @@ def main() -> int:
             image.paste(colour_of(stem + salt[0]) + (255,), (2, 2, 6, 6))
             image.save(target)
             target.with_suffix(".json").write_text(json.dumps(
-                {"prompt": kw.get("bare_prompt") or "", "created_at": f"2026-12-25T00:{len(ORDERS):02d}:00+00:00",
+                {"prompt": kw.get("bare_prompt") or "", "created_at": f"2026-12-25T{len(ORDERS) // 60:02d}:{len(ORDERS) % 60:02d}:00+00:00",
                  **(kw.get("sidecar_extra") or {})}))
             return target
 
@@ -595,6 +602,66 @@ def main() -> int:
               ([bsig], []))
         check("[18] with its own texts", json.loads(back_json.read_text())["view_fingerprint"],
               base_body.view_fingerprint(name, "back", json.loads(front_json.read_text())))
+
+        print("[19] a refresh whose rig fails keeps the working base")
+
+        def digest(path):
+            return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
+
+        served, source = mdir / f"{bsig}.glb", mdir / "unrigged" / f"{bsig}.glb"
+        waiting = mdir / "unrigged" / "pending" / bsig
+
+        def refresh_due(look):
+            salt[0] = look
+            older(back_json)
+
+        def body_record():
+            meta = json.loads(served.with_suffix(".json").read_text())
+            return meta.get("rig"), meta.get("rig_error"), (meta.get("face_retexture") or {}).get("status")
+
+        check("[19] everything built", build(), [])
+        before = digest(served), digest(source)
+        refresh_due("second")
+        FAIL["rig"] = "rigger refused"
+        check("[19] view, mesh, face, rig", build(automatic=False), ["I", "Mp", "F", "Rp"])
+        check("[19] the rigged body and its source stay", (digest(served), digest(source)), before)
+        check("[19] rigged, no error of its own", body_record(), ("mixamo", None, "applied"))
+        check("[19] the assembly ran on it",
+              "assemble" in ((figure_build._last.get(name) or {}).get("skipped") or []), False)
+        info = base_body.base_model_info(name)
+        check("[19] ready, the failure beside it", (info["status"], info.get("pending_error")), ("ready", "rigger refused"))
+        plan = base_body.base_refresh_plan(name, missing=True)
+        check("[19] the plan: the rig alone, the base usable",
+              (plan["reason"], plan.get("unrigged"), base_body.base_rebuild_steps(name, plan)), ("rig", None, [("rig", 1)]))
+        check("[19] nothing for the improvement", base_body.base_refresh_plan(name)["model"], False)
+        check("[19] World Dev has its base", world_dev_media._base_body_present(name, get_character_profile(name)), True)
+        check("[19] shown", outdated(), [figure.BASE_KEPT])
+        check("[19] automatic: the rig alone", build(), ["Rp"])
+        check("[19] remembered", build(), [])
+        check("[19] still the old body", digest(served), before[0])
+        FAIL["rig"] = None
+        check("[19] manual: a new mesh", build(automatic=False), ["Mp", "F", "Rp"])
+        check("[19] served, nothing waits", (digest(served) != before[0], (waiting / f"{bsig}.glb").exists(), outdated()),
+              (True, False, []))
+        refresh_due("third")
+        FAIL["rig"] = "rigger refused"
+        before = digest(served)
+        build(automatic=False)
+        FAIL["rig"] = None
+        kept = digest(waiting / "unrigged" / f"{bsig}.glb")
+        check("[19] a mesh waits", bool(kept), True)
+        check("[19] the rig alone, and it lands", build(), ["Rp"])
+        check("[19] the waiting mesh is served", (digest(served) != before, digest(source) == kept, body_record()),
+              (True, True, ("mixamo", None, "applied")))
+        check("[19] nothing waits, nothing left", ((waiting / f"{bsig}.glb").exists(), build()), (False, []))
+        refresh_due("fourth")
+        FAIL["face"] = GenerationCancelled("cancelled")
+        before = digest(served)
+        check("[19] the face job is cancelled", build(automatic=False), ["I", "Mp", "F"])
+        FAIL["face"] = None
+        check("[19] the old body stays", digest(served), before)
+        check("[19] face and rig on the waiting mesh", build(), ["F", "Rp"])
+        check("[19] served", (digest(served) != before, body_record()), (True, ("mixamo", None, "applied")))
 
         print(f"[15] old code {OLD_COMMIT}")
         old = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_COMMIT}:app/core/base_body.py"],

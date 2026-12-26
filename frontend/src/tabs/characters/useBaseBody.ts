@@ -47,6 +47,8 @@ export interface BaseModelInfo {
    *  unrigged (static checkpoint without a run) · ready */
   status: 'running' | 'failed' | 'unrigged' | 'ready'
   error: string
+  /** Why the new mesh of a refresh has no rig while this body stays in use; '' = none waits */
+  pending_error?: string
   /** What was done to the stored model, step by step (server,
    *  app/core/model_overview.py) — absent while none is stored. */
   steps?: ModelStep[]
