@@ -73,6 +73,10 @@ atan(tan θ / cos φ).
        force=True, stubbed as the real publish does: prerig bytes + prerig
        ``blender`` block onto the body) — the body's lean 5.0 ± 0.5 and its
        record names the base sha; the in-place path is not taken.
+    c) prerig + ONLY the core's mouth channel built (``has_applied`` False),
+       through the REAL ``rebuild_extension_rig`` (the mouth's Blender run
+       stubbed to "built"): body lean 5.0 ± 0.5, its record names the base
+       sha, not stale any more.
 [7] THE STEP LINE. ``outfit_body_steps`` of [6a]'s sidecar holds the row
     ``posture_match`` "Posture matched to base", status done, detail
     "forward +14.0° → +5.0° (base +5.0°) · sideways +0.0° → +0.0° (base
@@ -358,7 +362,7 @@ def main():
         meta_t["blender"] = model3d._read_sidecar(source).get("blender") or {}
         model3d._publish_sidecar(target, meta_t)
         return {"ok": True, "applied": True}
-    model3d.rebuild_extension_rig = fake_rebuild
+    real_rebuild, model3d.rebuild_extension_rig = model3d.rebuild_extension_rig, fake_rebuild
     in_place = []
     real_auto = model3d._auto_posture_match
 
@@ -375,6 +379,34 @@ def main():
           posture.record_of(model3d._read_sidecar(body2)).get("base_sha256") == base_sha)
     check("b) only the prerig was matched (no in-place pass)", in_place == ["prerig"], str(in_place))
     model3d._auto_posture_match = real_auto
+
+    bid3 = "ob11223344"
+    body3 = mdir / f"{bid3}.glb"
+    prerig3 = mdir / "prerig" / f"{bid3}.glb"
+    shutil.copy2(work / "body.glb", body3)
+    shutil.copy2(work / "body.glb", prerig3)
+    model3d._publish_sidecar(body3, {"rig": "mixamo", "outfit_body": {**parent, "body_id": bid3}, "signature": bid3,
+                                     "extension_rig": {"status": "applied", "has_applied": False, "attempted": True,
+                                                       "metrics": {"mouth_channel": {"status": "applied"}}},
+                                     "blender": {"steps": ["normalize"]}})
+    model3d._publish_sidecar(prerig3, {"rig": "mixamo", "blender": {"steps": ["normalize"]}})
+    model3d.rebuild_extension_rig = real_rebuild
+    mouths = []
+
+    def fake_mouth(name, staged, groups, state):
+        mouths.append(Path(staged).name)
+        for group in groups:
+            state["metrics"][group["id"]] = {"status": "applied", "reason": ""}
+        return True
+    real_mouth, model3d._run_mouth = model3d._run_mouth, fake_mouth
+    out3 = model3d.match_outfit_body_posture(char, bid3)
+    model3d._run_mouth = real_mouth
+    check("c) mouth only: ok", out3.get("ok"), str(out3)[:300])
+    check("c) the mouth was built again", mouths == [f"{bid3}.glb"], str(mouths))
+    check("c) body lean 5.0", near(posture.rest_lean(body3.read_bytes())["forward_deg"], 5.0, 0.5))
+    check("c) body record names the base sha",
+          posture.record_of(model3d._read_sidecar(body3)).get("base_sha256") == base_sha)
+    check("c) not stale any more", not posture.is_stale(char, bid3))
 
     print("[7] the step line")
     from app.core.model_overview import outfit_body_steps

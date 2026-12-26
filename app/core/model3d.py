@@ -2573,6 +2573,14 @@ def _with_mouth_channel(character_name: str, path: Path, clean: bytes, mouth_gro
         return staged.read_bytes()
 
 
+def _take_source_record(meta: Dict[str, Any], source: Path) -> None:
+    """A model published from the bytes of its ``prerig`` source is described by the source's ``blender`` record
+    (its posture match among them); a source without one leaves the model's own."""
+    blender = _read_sidecar(source).get("blender")
+    if blender:
+        meta["blender"] = blender
+
+
 def _mouth_only(character_name: str, path: Path, meta: Dict[str, Any], state: Dict[str, Any], mouth_groups,
                 previous: Dict[str, Any], source: Path) -> Dict[str, Any]:
     """The extension step of a humanoid model that carries no package group and never had one applied: at most
@@ -2600,9 +2608,11 @@ def _mouth_only(character_name: str, path: Path, meta: Dict[str, Any], state: Di
             changed = path.read_bytes() != clean
             if changed:
                 _publish_model_bytes(path, clean)
+                _take_source_record(meta, source)
             return {"ok": True, "applied": changed, "extension_rig": state}
         return {"ok": True, "applied": False, "extension_rig": state}
-    if source.exists():
+    from_source = source.exists()
+    if from_source:
         clean = source.read_bytes()
     else:
         clean = path.read_bytes()
@@ -2634,6 +2644,8 @@ def _mouth_only(character_name: str, path: Path, meta: Dict[str, Any], state: Di
     changed = path.read_bytes() != result
     if changed:
         _publish_model_bytes(path, result)
+        if from_source:
+            _take_source_record(meta, source)
     state["status"] = "applied"
     state["per_tier"][LOW_TIER if path.parent.name == LOW_TIER else FULL_TIER] = {
         key: state[key] for key in ("fingerprint", "groups", "status", "reason", "metrics", "attempted", "attempted_at")}
