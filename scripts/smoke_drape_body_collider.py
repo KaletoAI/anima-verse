@@ -27,8 +27,9 @@ Items: TR template trousers (bottom), SL template briefs (underwear_bottom), TL 
 Hand derivation (``body_colliders``: a group with ``drape_collider``, ``cover_state`` over ``lower`` + the piece is
 COVERED, and the piece itself touches the group's ``covered_by``; token
 ``body:<g>:<inflate>:<radius or ->:<flatten>`` joined by "," plus ``:v2``):
-  K1 a figure whose package declares no drape_collider (the same fixture without the key), TL alone:
-     ``under_tokens`` equals BASE d0bae1f34's (the old module run on the same fixture).
+  K1 a figure whose package declares no drape_collider (the same fixture without the key): no body token anywhere.
+     TL and TR alone lie on the body: []. TR over SL: SL's drape key, then "cut:body" (trousers are fitted, A237);
+     SL's key is ``tsig`` over nothing below it, so no token reached it either.
   K2 TR alone: G covered (bottom is in covered_by, not in hide_under), TR touches bottom -> "body:G:0.003:-:1.0:v2";
      T exposed (nothing on top) -> only G. Entry {group G, inflate 0.003, radius None, flatten 1.0 (not declared), bones [mixamorig:PkgdG]}.
   K3 TR over SL (lower [SL]): G hidden (SL fully on a hide_under slot) -> no body token.
@@ -50,12 +51,10 @@ import os
 import subprocess
 import sys
 import tempfile
-import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-BASE = "d0bae1f34"
 FAILS = []
 
 
@@ -131,20 +130,14 @@ def main():
         def body(item_id, lower):
             return [t for t in gt.under_tokens("Smoke", item_id, gt.params_of(items[item_id]), base_sha="b1",
                                                lower=list(lower), item=items[item_id]) if t.startswith("body:")]
-        # K1 against BASE (package without the key)
+        # K1 (package without the key)
         load(False)
-        src = subprocess.run(["git", "-C", str(ROOT), "show", f"{BASE}:app/core/garment_template.py"],
-                             capture_output=True, text=True, check=True).stdout
-        old = types.ModuleType("gt_base")
-        old.__file__ = str(ROOT / "app/core/garment_template.py")
-        exec(compile(src, old.__file__, "exec"), old.__dict__)
-        patch(old)
-        for item_id, lower in (("TL", []), ("TR", []), ("TR", ["SL"])):
-            new_t = gt.under_tokens("Smoke", item_id, gt.params_of(items[item_id]), base_sha="b1", lower=lower,
-                                    item=items[item_id])
-            old_t = old.under_tokens("Smoke", item_id, old.params_of(items[item_id]), base_sha="b1", lower=lower,
-                                     item=items[item_id])
-            check(new_t == old_t, f"K1 {item_id} over {lower}: under_tokens == BASE ({new_t})")
+        sl_key = gt.tsig(gt.params_of(items["SL"]), base_sha="b1", lower=[],
+                         texture_sha=gt.texture_sha_of({"front": str(pic), "back": str(pic)}))
+        for item_id, lower, want in (("TL", [], []), ("TR", [], []), ("TR", ["SL"], [f"SL:{sl_key}", "cut:body"])):
+            got = gt.under_tokens("Smoke", item_id, gt.params_of(items[item_id]), base_sha="b1", lower=lower,
+                                  item=items[item_id])
+            check(got == want, f"K1 {item_id} over {lower}: {got}, expected {want}")
         load(True)
         k2 = body("TR", [])
         check(k2 == ["body:G:0.003:-:1.0:v2"], f"K2 TR alone: {k2}")

@@ -144,8 +144,9 @@ def _base_terms(socket, seen):
 
     The glTF importer puts a MULTIPLY Mix (Factor 1) in front of Base Color
     whenever baseColorFactor != 1 or the primitive carries COLOR_0, so both of
-    its colour inputs are followed; any other node is followed through its
-    first linked input, as ``picture_areas._base_image`` does."""
+    its colour inputs are followed. COLOR_0 itself arrives as a Color Attribute
+    node or (Blender 5.3) as an Attribute node, linked to Base Color directly
+    when no factor remains; any other node is followed through its first linked input, as ``picture_areas._base_image`` does."""
     if not socket.is_linked:
         return [("const", tuple(socket.default_value[:3]))]
     node = socket.links[0].from_node
@@ -154,7 +155,7 @@ def _base_terms(socket, seen):
     seen.add(node.name)
     if node.type == "TEX_IMAGE":
         return [("image", node.image)] if node.image is not None else []
-    if node.type == "VERTEX_COLOR":
+    if node.type == "VERTEX_COLOR" or (node.type == "ATTRIBUTE" and node.attribute_type == "GEOMETRY"):
         return [("vcol", None)]
     if node.type == "MIX" and node.data_type == "RGBA" and node.blend_type == "MULTIPLY":
         fac = _input(node, "Factor_Float")
