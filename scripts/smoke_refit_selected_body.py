@@ -301,7 +301,8 @@ def test_numbers(tmp: Path) -> None:
         check("[4e] the settings are the piece's", box["settings"],
               {"allowance": "auto", "sleeves_left": "auto", "sleeves_right": "auto", "depth": 0, "trunk": "auto",
                "shaft": "split", "shaft_overlap": 10, "body_overlap": 20, "shell_offset": 4, "shell_margin": 3,
-               "shell_fill": 2, "shell_sides": False})
+               "shell_fill": 2, "shell_sides": False, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "off_x": 0.0,
+               "off_y": 0.0, "off_z": 0.0})
         check("[4e] nothing shown, no fit", fa.body_fit_view("item_jacket", {}, {}, accepted=False), None)
         from app.core import garment_fit as gfit
         check("[4e] a body shape's fit gates", sorted(gfit.clothing_gates(torso_mapped=True)),
@@ -316,6 +317,7 @@ class _Fig:
         self.signature, self.bsig, self.shape, self.texture = "sig000000001", "bsig", OB, texture
         self.own, self.left_out, self.in_body, self.accessory = ("item_jacket",), (), ("item_shirt",), ()
         self.fit_refused, self.interim, self.notes = {}, {}, {}
+        self.free_text = False
 
     def as_dict(self):
         return {"signature": self.signature, "texture": self.texture}
