@@ -4,7 +4,7 @@
 No world, no DB, no server, no GPU: a throwaway props directory in /tmp gets
 two variants written through the real store, and `props.reference_front` is
 asked WHICH picture the next render would slot as its appearance reference.
-The route half (`world._view_args`) is asked what it makes of a request body.
+The route half (`prop_route_ops.view_args`) is asked what it makes of a request body.
 Every expectation is derived BY HAND from one law, never from what the code
 prints:
 
@@ -53,7 +53,7 @@ Then variant 1 is GIVEN a front image F1, which flips exactly two answers:
       Cross-variant works on an extra view too — nothing in the law is about
       the view.
 
-And the request body (`_view_args`), where one trap decides the feature:
+And the request body (`view_args`), where one trap decides the feature:
 
   (k) an ABSENT reference_variant is None, not 0. 0 is a real variant index.
   (l) reference_variant 0 survives as 0, not as None — the falsy-index trap.
@@ -147,22 +147,22 @@ def main() -> int:
     check("(j) back of variant 1 referencing 0 → variant 0's front",
           ref(pid, 1, "back", 0) == f0, str(ref(pid, 1, "back", 0)))
 
-    print("\n[4] what the request body means (_view_args)")
+    print("\n[4] what the request body means (view_args)")
     from fastapi import HTTPException
-    from app.routes.world import _view_args
-    view, front_ref, ref_variant, views = _view_args({})
+    from app.core.prop_route_ops import view_args
+    view, front_ref, ref_variant, views = view_args({})
     check("(k) an empty body: front view, no reference, no reference variant",
           (view, front_ref, ref_variant, views) == ("front", False, None, []),
           str((view, front_ref, ref_variant, views)))
-    _, front_ref, ref_variant, _ = _view_args(
+    _, front_ref, ref_variant, _ = view_args(
         {"front_reference": True, "reference_variant": 0})
     check("(l) reference_variant 0 survives as 0, not as None",
           front_ref is True and ref_variant == 0, str(ref_variant))
-    _, _, ref_variant, _ = _view_args({"reference_variant": "2"})
+    _, _, ref_variant, _ = view_args({"reference_variant": "2"})
     check("(m) the string \"2\" becomes the index 2", ref_variant == 2,
           str(ref_variant))
     try:
-        _view_args({"reference_variant": "winter"})
+        view_args({"reference_variant": "winter"})
         check("(n) a non-numeric reference_variant is rejected", False,
               "no HTTPException")
     except HTTPException as e:

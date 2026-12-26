@@ -16,7 +16,7 @@ partial file may survive an abort.
 
 Expectations, derived by hand from the code, not recorded from a run:
 
-  [1] `_max_pack_mb()` — default 500, clamp [1, 4096]:
+  [1] `marketplace_catalog.max_pack_mb()` — default 500, clamp [1, 4096]:
         missing key / None / ""  -> 500  (schema default)
         "not-a-number"           -> 500  (unparsable = unset)
         0, -5                    -> 1    (clamped up)
@@ -83,6 +83,7 @@ paths.init(STORAGE)
 import httpx as _real_httpx  # noqa: E402
 from app.core import config  # noqa: E402
 from app.core.config_schema import SECTIONS  # noqa: E402
+from app.core import marketplace_catalog  # noqa: E402
 from app.routes import content_packs as cp  # noqa: E402
 
 MAX_PACK_FIELD = SECTIONS["content_marketplace"]["fields"]["max_pack_mb"]
@@ -172,31 +173,31 @@ MB = 1024 * 1024
 
 print("\n[1] max_pack_mb: default 500, clamp [1, 4096]")
 set_cfg()
-check("missing key -> default", cp._max_pack_mb(), 500)
+check("missing key -> default", marketplace_catalog.max_pack_mb(), 500)
 set_cfg(max_pack_mb=None)
-check("None -> default", cp._max_pack_mb(), 500)
+check("None -> default", marketplace_catalog.max_pack_mb(), 500)
 set_cfg(max_pack_mb="")
-check("empty string -> default", cp._max_pack_mb(), 500)
+check("empty string -> default", marketplace_catalog.max_pack_mb(), 500)
 set_cfg(max_pack_mb="   ")
-check("blank string -> default", cp._max_pack_mb(), 500)
+check("blank string -> default", marketplace_catalog.max_pack_mb(), 500)
 set_cfg(max_pack_mb="not-a-number")
-check("unparsable -> default", cp._max_pack_mb(), 500)
+check("unparsable -> default", marketplace_catalog.max_pack_mb(), 500)
 set_cfg(max_pack_mb=0)
-check("0 -> clamped up to 1", cp._max_pack_mb(), 1)
+check("0 -> clamped up to 1", marketplace_catalog.max_pack_mb(), 1)
 set_cfg(max_pack_mb=-5)
-check("-5 -> clamped up to 1", cp._max_pack_mb(), 1)
+check("-5 -> clamped up to 1", marketplace_catalog.max_pack_mb(), 1)
 set_cfg(max_pack_mb=1)
-check("1 -> 1 (lower bound)", cp._max_pack_mb(), 1)
+check("1 -> 1 (lower bound)", marketplace_catalog.max_pack_mb(), 1)
 set_cfg(max_pack_mb=250)
-check("250 -> 250", cp._max_pack_mb(), 250)
+check("250 -> 250", marketplace_catalog.max_pack_mb(), 250)
 set_cfg(max_pack_mb="250")
-check("'250' -> 250", cp._max_pack_mb(), 250)
+check("'250' -> 250", marketplace_catalog.max_pack_mb(), 250)
 set_cfg(max_pack_mb=12.9)
-check("12.9 -> 12 (truncating)", cp._max_pack_mb(), 12)
+check("12.9 -> 12 (truncating)", marketplace_catalog.max_pack_mb(), 12)
 set_cfg(max_pack_mb=4096)
-check("4096 -> 4096 (upper bound inclusive)", cp._max_pack_mb(), 4096)
+check("4096 -> 4096 (upper bound inclusive)", marketplace_catalog.max_pack_mb(), 4096)
 set_cfg(max_pack_mb=9999)
-check("9999 -> clamped down to 4096", cp._max_pack_mb(), 4096)
+check("9999 -> clamped down to 4096", marketplace_catalog.max_pack_mb(), 4096)
 check("the admin field advertises the same default",
       MAX_PACK_FIELD["default"], 500)
 check("...the same bounds",

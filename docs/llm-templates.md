@@ -41,7 +41,7 @@ can add a template, not override one. That is where
 | `consolidation_monthly.md` | `consolidation` | `memory_service._consolidate_weekly_to_monthly` | Compress a month's weekly summaries (5-10 sentences) |
 | `consolidation_today.md` | `consolidation` | `history_manager._create_daily_summary` | Roleplay summary of today's chat (5-8 sentences, past tense) |
 | `consolidation_history_summary.md` | `consolidation` | `history_manager.create_summary` | Sliding-window summary of older chat history (2-3 sentences) |
-| `consolidation_daily_diary.md` | `consolidation` | `routes/diary._generate_summary_sync` | First-person diary entry from a day's events |
+| `consolidation_daily_diary.md` | `consolidation` | `core/day_consolidation.write_diary_page` | First-person diary entry from a day's events |
 | `perceive_action.md` | `thought` | `act_engine` (passed as `perception_template="tasks/perceive_action.md"`) | Perception prompt of an AgentLoop bump: a character notices someone else's action and may react |
 | `spell_detect.md` | `spell_detect` | `spell_engine` | Detect whether the avatar's chat message contains a magical/ritual cast that matches one of the spells in their inventory |
 | `extraction_thought.md` | `extraction` | `memory_service.extract_memories_from_exchange` (the monologue branch) | Same extraction as `extraction_memory.md`, but for a turn without a partner |

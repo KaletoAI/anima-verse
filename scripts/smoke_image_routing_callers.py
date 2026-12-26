@@ -436,10 +436,10 @@ H7 the character mesh route with backend "Cloud" — an IMAGE backend,
    media "mesh"); trigger_generation not called.
 H8 static: every thread-spawning route with an explicit pick calls the ONE
    helper (require_explicit_backend or its async twin; the prop routes
-   through _require_prop_picks, which calls the async twin) in its body:
+   through require_prop_picks, which calls the async twin) in its body:
    world.py generate_gallery_image, _location_model3d_generate_sync,
    _room_model3d_generate_sync, _prop_generate_sync, prop_regenerate,
-   _require_prop_picks; prop_variants.py prop_variant_generate;
+   prop_route_ops.py require_prop_picks; prop_variants.py prop_variant_generate;
    characters.py _regenerate_character_image_sync,
    generate_character_model3d; instagram.py _regenerate_post_image_sync,
    _animate_instagram_post_sync; inventory.py generate_item_image_route —
@@ -1943,7 +1943,8 @@ def part_h():
     want = {
         "app/routes/world.py": ["generate_gallery_image", "_location_model3d_generate_sync",
                                 "_room_model3d_generate_sync", "_prop_generate_sync",
-                                "prop_regenerate", "_require_prop_picks"],
+                                "prop_regenerate"],
+        "app/core/prop_route_ops.py": ["require_prop_picks"],
         "app/routes/prop_variants.py": ["prop_variant_generate"],
         "app/routes/characters.py": ["_regenerate_character_image_sync",
                                      "generate_character_model3d"],
@@ -1952,7 +1953,7 @@ def part_h():
         "app/routes/inventory.py": ["generate_item_image_route"],
     }
     helpers = {"require_explicit_backend", "require_explicit_backend_async",
-               "_require_prop_picks"}
+               "require_prop_picks"}
     missing, copies = [], []
     for rel, funcs in want.items():
         tree = ast.parse((root / rel).read_text())
@@ -1966,7 +1967,7 @@ def part_h():
             called = {(c.func.id if isinstance(c.func, ast.Name) else
                        c.func.attr if isinstance(c.func, ast.Attribute) else "")
                       for c in ast.walk(node) if isinstance(c, ast.Call)}
-            own = helpers - ({"_require_prop_picks"} if fn == "_require_prop_picks" else set())
+            own = helpers - ({"require_prop_picks"} if fn == "require_prop_picks" else set())
             if not called & own:
                 missing.append(f"{rel}:{fn}")
             if "_wait_for_explicit_backend" in called:

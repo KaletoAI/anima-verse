@@ -255,9 +255,9 @@ def phase_b(packs: dict) -> None:
     check("prop installed", props.get_prop("crate", read_only=True) is not None)
     print("(h) missing entity dependency")
     zed = _repack(blob, lambda d: d.update(dependencies=[{"role": "giver", "binding": {"name": "Zed"}}]))
-    from app.routes import content_packs
-    with patch.object(content_packs, "_list_catalogs", return_value=[{"_id": "c1", "name": "Shop"}]), \
-            patch.object(content_packs, "_read_cache", return_value={"packs": [{"id": "character-zed"}]}):
+    from app.core import marketplace_catalog
+    with patch.object(marketplace_catalog, "list_catalogs", return_value=[{"_id": "c1", "name": "Shop"}]), \
+            patch.object(marketplace_catalog, "read_cache", return_value={"packs": [{"id": "character-zed"}]}):
         pz = quest_packs.preview(zed)
     giver = next(r for r in pz["roles"] if r["key"] == "giver")
     place_row = next(r for r in pz["roles"] if r["key"] == "place")

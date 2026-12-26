@@ -11,15 +11,15 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from typing import Any, Dict, List, Optional
 
 from app.core.auth_dependency import require_admin
+from app.core.day_consolidation import write_diary_page
 from app.core.log import get_logger
-from app.core.variant_gate import active_character, inactive_reason
+from app.core.variant_gate import active_character
 from app.models.diary import (
     day_label,
     generate_for_day,
     get_available_dates_fast,
     has_daily_summary,
     build_daily_summary_input,
-    add_summary,
     resolve_day_key,
     diary_source_types,
     diary_source_icons,
@@ -102,63 +102,10 @@ async def generate_daily_summary(character_name: str, request: Request
 
     import asyncio
     asyncio.get_event_loop().run_in_executor(
-        None, _generate_summary_sync, character_name, day_key, day_text)
+        None, write_diary_page, character_name, day_key, day_text)
 
     return {"status": "generating", "date": day_key,
             "date_label": day_label(day_key)}
-
-
-def _generate_summary_sync(character_name: str, day_key: str, day_text: str):
-    """Background: LLM generates a personal diary entry from the day's events."""
-    from app.models.character import get_character_profile
-    from app.core.llm_router import llm_call
-
-    profile = get_character_profile(character_name)
-    char_name = profile.get("character_name", character_name)
-    personality = profile.get("character_personality", "")
-
-    # Write the diary in the character's language (otherwise the LLM often
-    # defaults to English). Same pattern as history_manager.
-    lang_instruction = ""
-    lang_code = profile.get("language", "")
-    if lang_code and lang_code != "en":
-        from app.models.character import LANGUAGE_MAP
-        lang_name = LANGUAGE_MAP.get(lang_code, lang_code)
-        lang_instruction = f"\nWrite the diary entry in {lang_name}."
-
-    # Inner life of that day (plan-thought-journal.md) — a diary is exactly the
-    # place for it. Thoughts carry their own game stamp, so the day window is
-    # exact here, not a projection.
-    try:
-        from app.core.day_consolidation import thoughts_of_date
-        thoughts_of_day = thoughts_of_date(character_name, day_key)
-    except Exception:
-        thoughts_of_day = ""
-
-    from app.core.prompt_templates import render_task
-    system_prompt, user_prompt = render_task(
-        "consolidation_daily_diary",
-        character_name=char_name,
-        # The diary is dated in-world. The label is rendered in the
-        # character's own language, like the entry it heads.
-        game_date=day_label(day_key, lang_code or "en"),
-        personality=personality,
-        lang_instruction=lang_instruction,
-        day_text=day_text,
-        thoughts_of_day=thoughts_of_day)
-
-    try:
-        response = llm_call(
-            task="consolidation",
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-            agent_name=character_name)
-        summary = (response.content or "").strip() if response else ""
-        if summary and not inactive_reason(character_name):     # retired in a world variant while the model wrote
-            add_summary(character_name, summary, day_key)
-            logger.info("Diary summary generated: %s/%s", character_name, day_key)
-    except Exception as e:
-        logger.error("Diary summary error for %s: %s", character_name, e)
 
 
 @router.delete("/{user_id}/{character_name}/entries/{entry_id}",

@@ -585,8 +585,8 @@ async def _pack_source(file: UploadFile | None, catalog_id: str, pack_id: str) -
     """The pack bytes from an upload, or from a catalog (catalog_id + pack_id)."""
     if file is not None and file.filename:
         from app.core.upload_limits import read_upload_capped
-        from app.routes.content_packs import _max_pack_mb
-        return await read_upload_capped(file, max_bytes=_max_pack_mb() * 1024 * 1024, what="pack")
+        from app.core.upload_limits import max_pack_bytes
+        return await read_upload_capped(file, max_bytes=max_pack_bytes(), what="pack")
     if pack_id.strip():
         from app.routes.content_packs import fetch_pack_bytes
         _pack, blob = await fetch_pack_bytes(catalog_id.strip(), pack_id.strip())

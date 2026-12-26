@@ -301,9 +301,9 @@ def _catalog_offers() -> Dict[str, List[str]]:
     """pack id -> names of the configured catalogs (cached listing) that offer it. Never raises."""
     out: Dict[str, List[str]] = {}
     try:
-        from app.routes import content_packs
-        for cat in content_packs._list_catalogs():
-            cached = content_packs._read_cache(cat["_id"]) or {}
+        from app.core import marketplace_catalog
+        for cat in marketplace_catalog.list_catalogs():
+            cached = marketplace_catalog.read_cache(cat["_id"]) or {}
             for p in cached.get("packs") or []:
                 if isinstance(p, dict) and p.get("id"):
                     out.setdefault(str(p["id"]), []).append(str(cat.get("name") or cat["_id"]))

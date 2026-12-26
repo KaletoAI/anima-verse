@@ -169,10 +169,10 @@ class GenerationConcurrency(unittest.TestCase):
         added = store.add_variant(self.pid)
         store.set_variant_active(self.pid, added, False)
         from fastapi import HTTPException
-        from app.routes.world import _start_prop_generation
+        from app.core.prop_route_ops import start_prop_generation
         before = store.read_sidecar(self.pid)
         with self.assertRaises(HTTPException) as caught:
-            _start_prop_generation(self.pid, {"generation_target": confirmed},
+            start_prop_generation(self.pid, {"generation_target": confirmed},
                                    mesh_backend_glob="private-mesh")
         self.assertEqual(caught.exception.status_code, 409)
         self.assertEqual(store.read_sidecar(self.pid), before)
@@ -245,7 +245,7 @@ class GenerationConcurrency(unittest.TestCase):
 
     def test_legacy_ready_mesh_survives_resume_and_replacement_until_explicit_repair(self):
         from app.core import hub_ops
-        from app.routes.world import _start_prop_generation
+        from app.core.prop_route_ops import start_prop_generation
         from fastapi import HTTPException
         op = self.legacy_mesh_op()
         old_uid = store.list_variants(self.pid)[0]["uid"]
@@ -274,7 +274,7 @@ class GenerationConcurrency(unittest.TestCase):
             {"resume_op_id": op.op_id, "variant_uid": row["uid"], "base_revision": "stale"},
         ]:
             with self.assertRaises(HTTPException) as caught:
-                _start_prop_generation(self.pid, body, variant=0)
+                start_prop_generation(self.pid, body, variant=0)
             self.assertEqual(caught.exception.status_code, 409)
             self.assertIsNotNone(hub_ops.get(op.op_id))
         # Retention releases the old running claim. A different live operation
@@ -283,7 +283,7 @@ class GenerationConcurrency(unittest.TestCase):
             "prop_id": self.pid, "variant": 0, "variant_uid": row["uid"],
         }, thread_owned=True)
         with self.assertRaises(HTTPException) as caught:
-            _start_prop_generation(self.pid, {
+            start_prop_generation(self.pid, {
                 "resume_op_id": op.op_id, "variant_uid": row["uid"], "base_revision": revision,
             }, variant=0)
         self.assertEqual(caught.exception.status_code, 409)
@@ -291,7 +291,7 @@ class GenerationConcurrency(unittest.TestCase):
         self.assertTrue(retained.abs("mesh/model.glb").exists())
         self.assertEqual(self.threads, [])
         hub_ops.delete(competing)
-        self.assertTrue(_start_prop_generation(self.pid, {
+        self.assertTrue(start_prop_generation(self.pid, {
             "resume_op_id": op.op_id, "variant_uid": row["uid"], "base_revision": revision,
         }, variant=0))
         self.threads[0].join(10)

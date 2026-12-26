@@ -324,11 +324,12 @@ except ms.MarketplaceError:
     check("catalog without token fails", True, True)
 
 print("\n[12] route: a 404 on a cached download refreshes the catalog once")
+from app.core import marketplace_catalog  # noqa: E402
 from app.routes import content_packs as cp  # noqa: E402
 
-cp._list_catalogs = lambda: [{"_id": "test", "name": "Test", "url": "https://github.com/o/r",
+marketplace_catalog.list_catalogs = lambda: [{"_id": "test", "name": "Test", "url": "https://github.com/o/r",
                               "auth_token": ""}]
-cp._write_cache("test", {"packs": [{"id": "prop-x", "type": "prop", "name": "X",
+marketplace_catalog.write_cache("test", {"packs": [{"id": "prop-x", "type": "prop", "name": "X",
                                     "download_url": "https://old/x.zip",
                                     "checksum_sha256": ""}],
                          "source_url": "https://github.com/o/r"})
@@ -366,12 +367,12 @@ check("installed", out["status"], "success")
 check("downloads", downloads, ["https://old/x.zip", "https://new/x.zip"])
 check("catalog fetched once", len(fetched), 1)
 check("cache now names the new URL",
-      cp._read_cache("test")["packs"][0]["download_url"], "https://new/x.zip")
+      marketplace_catalog.read_cache("test")["packs"][0]["download_url"], "https://new/x.zip")
 
 print("\n[12b] fetch_pack_bytes: stale cache refreshed once, one download serves the import dialog")
 cp._assert_readable_zip = lambda p: None
 cp._PACK_BYTES_CACHE.clear()
-cp._write_cache("test", {"packs": [{"id": "prop-x", "type": "prop", "name": "X",
+marketplace_catalog.write_cache("test", {"packs": [{"id": "prop-x", "type": "prop", "name": "X",
                                     "download_url": "https://old/x.zip", "checksum_sha256": ""}],
                          "source_url": "https://github.com/o/r"})
 downloads.clear()
@@ -382,7 +383,7 @@ asyncio.run(cp.fetch_pack_bytes("test", "prop-x"))
 asyncio.run(cp.fetch_pack_bytes("test", "prop-x"))
 check("second and third request download nothing", len(downloads), 2)
 cp._PACK_BYTES_CACHE.clear()
-cp._write_cache("test", {"packs": [], "source_url": "https://github.com/o/r"})
+marketplace_catalog.write_cache("test", {"packs": [], "source_url": "https://github.com/o/r"})
 downloads.clear()
 fetched.clear()
 asyncio.run(cp.fetch_pack_bytes("test", "prop-x"))

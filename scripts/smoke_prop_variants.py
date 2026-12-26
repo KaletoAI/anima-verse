@@ -1288,22 +1288,22 @@ def face_targets_section() -> None:
 
     # The route is where the shapes have to survive the JSON body — all four
     # of them, because the collapse that broke this ruling happened in the
-    # PARSER and not in the store (`_mesh_int([])` is 0, and `0 or None` is
+    # PARSER and not in the store (`mesh_int([])` is 0, and `0 or None` is
     # None: the explicit OFF became "nobody said").
-    from app.routes.world import _mesh_lod
+    from app.core.prop_route_ops import mesh_lod
     check("the route reads an ABSENT lod_faces as None",
-          _mesh_lod({}) is None, str(_mesh_lod({})))
+          mesh_lod({}) is None, str(mesh_lod({})))
     check("...an explicit null as None as well — both mean 'nobody said'",
-          _mesh_lod({"lod_faces": None}) is None,
-          str(_mesh_lod({"lod_faces": None})))
+          mesh_lod({"lod_faces": None}) is None,
+          str(mesh_lod({"lod_faces": None})))
     check("...an empty list as the explicit OFF, NOT as None",
-          _mesh_lod({"lod_faces": []}) == []
-          and _mesh_lod({"lod_faces": []}) is not None,
-          str(_mesh_lod({"lod_faces": []})))
+          mesh_lod({"lod_faces": []}) == []
+          and mesh_lod({"lod_faces": []}) is not None,
+          str(mesh_lod({"lod_faces": []})))
     check("...and a number as that one stage",
-          _mesh_lod({"lod_faces": 3000}) == 3000
-          and _mesh_lod({"lod_faces": [3000, 0]}) == [3000],
-          str(_mesh_lod({"lod_faces": 3000})))
+          mesh_lod({"lod_faces": 3000}) == 3000
+          and mesh_lod({"lod_faces": [3000, 0]}) == [3000],
+          str(mesh_lod({"lod_faces": 3000})))
 
 
     print("\n[21c] the improvement engine inherits the same default")

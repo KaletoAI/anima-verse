@@ -33,14 +33,13 @@ import httpx
 from fastapi import (APIRouter, Depends, File, Form, HTTPException, Query,
                      Request, Response, UploadFile)
 
-from app.core import config, write_gate
+from app.core import marketplace_catalog, write_gate
 from app.core.auth_dependency import require_admin
 from app.core.log import get_logger
 from app.core.marketplace_publish import (BulkJobRunning, build_upload, get_job,
                                           start_bulk)
 from app.core.marketplace_store import CatalogRepo, MarketplaceError, fetch_catalog
 from app.core.marketplace_store import publish as store_publish
-from app.core.paths import get_storage_dir
 from app.core.upload_limits import read_upload_capped
 from app.core.variant_gate import AgeRefused
 
@@ -59,79 +58,6 @@ CODE_PACK_TYPES = {"skill_package"}
 
 _inflight_catalog: Dict[str, float] = {}
 
-# Download cap for a single pack. The schema default in
-# `config_schema.SECTIONS["content_marketplace"]["fields"]["max_pack_mb"]`
-# mirrors these three numbers — keep them in sync.
-DEFAULT_MAX_PACK_MB = 500
-MIN_MAX_PACK_MB = 1
-MAX_MAX_PACK_MB = 4096
-
-
-# ── Config / catalog selection ────────────────────────────────────────────
-
-def _cfg() -> Dict[str, Any]:
-    return config.get("content_marketplace", {}) or {}
-
-
-def _max_pack_mb() -> int:
-    """Configured pack-size cap in MB (`content_marketplace.max_pack_mb`).
-
-    Unset, empty or unparsable falls back to the schema default; anything
-    else is clamped into [MIN_MAX_PACK_MB, MAX_MAX_PACK_MB] so a typo in the
-    config can neither disable the cap nor make every install fail.
-    """
-    raw = _cfg().get("max_pack_mb")
-    if raw is None or (isinstance(raw, str) and not raw.strip()):
-        return DEFAULT_MAX_PACK_MB
-    try:
-        mb = int(float(raw))
-    except (TypeError, ValueError):
-        return DEFAULT_MAX_PACK_MB
-    return max(MIN_MAX_PACK_MB, min(MAX_MAX_PACK_MB, mb))
-
-
-def _slugify(name: str) -> str:
-    """Stable on-disk slug derived from the catalog name."""
-    s = re.sub(r"[^a-zA-Z0-9._-]+", "_", name.strip()).strip("_") or "default"
-    return s.lower()[:60]
-
-
-def _list_catalogs() -> List[Dict[str, Any]]:
-    """Return enabled catalog entries with `_id` (slug) added."""
-    raw = _cfg().get("catalogs") or []
-    if not isinstance(raw, list):
-        return []
-    out: List[Dict[str, Any]] = []
-    for entry in raw:
-        if not isinstance(entry, dict):
-            continue
-        if entry.get("enabled") is False:
-            continue
-        url = (entry.get("url") or "").strip()
-        if not url:
-            continue
-        name = (entry.get("name") or url).strip()
-        out.append({
-            "_id": _slugify(name),
-            "name": name,
-            "url": url,
-            "auth_token": entry.get("auth_token") or "",
-        })
-    return out
-
-
-def _resolve_catalog(catalog_id: Optional[str]) -> Optional[Dict[str, Any]]:
-    catalogs = _list_catalogs()
-    if not catalogs:
-        return None
-    if not catalog_id:
-        return catalogs[0]
-    for c in catalogs:
-        if c["_id"] == catalog_id:
-            return c
-    return None
-
-
 def _auth_header(token: str) -> Dict[str, str]:
     token = (token or "").strip()
     if not token:
@@ -142,39 +68,6 @@ def _auth_header(token: str) -> Dict[str, str]:
     else:
         value = f"token {token}"
     return {"Authorization": value}
-
-
-# ── Cache ────────────────────────────────────────────────────────────────
-
-def _cache_dir() -> Path:
-    """`worlds/<w>/.cache` — the catalog caches and the download temp files."""
-    p = get_storage_dir() / ".cache"
-    p.mkdir(parents=True, exist_ok=True)
-    return p
-
-
-def _cache_path(slug: str) -> Path:
-    return _cache_dir() / f"content_catalog_{slug}.json"
-
-
-def _read_cache(slug: str) -> Optional[Dict[str, Any]]:
-    p = _cache_path(slug)
-    if not p.exists():
-        return None
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except Exception as e:
-        logger.warning("catalog cache parse failed (%s): %s", slug, e)
-        return None
-
-
-def _write_cache(slug: str, data: Dict[str, Any]) -> None:
-    try:
-        _cache_path(slug).write_text(
-            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8",
-        )
-    except Exception as e:
-        logger.warning("catalog cache write failed (%s): %s", slug, e)
 
 
 # ── HTTP ─────────────────────────────────────────────────────────────────
@@ -208,9 +101,9 @@ async def _download(url: str, headers: Dict[str, str], *,
 
     `max_bytes` overrides the configured cap (`content_marketplace.max_pack_mb`).
     """
-    limit = int(max_bytes) if max_bytes is not None else _max_pack_mb() * 1024 * 1024
+    limit = int(max_bytes) if max_bytes is not None else marketplace_catalog.max_pack_mb() * 1024 * 1024
     fd, tmp_name = tempfile.mkstemp(prefix="pack_", suffix=".zip.part",
-                                    dir=str(_cache_dir()))
+                                    dir=str(marketplace_catalog.cache_dir()))
     tmp = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as fh:
@@ -256,7 +149,7 @@ def _thumbnail_url(catalog_id: str, pack: Dict[str, Any]) -> str:
 def _sweep_thumb_cache(catalog_id: str, packs: List[Dict[str, Any]]) -> None:
     """Drop cached thumbnails no pack of the freshly fetched catalog names —
     every republish with new content leaves one behind otherwise."""
-    d = _cache_dir() / "content_thumbs" / catalog_id
+    d = marketplace_catalog.cache_dir() / "content_thumbs" / catalog_id
     if not d.is_dir():
         return
     keep = {str((p.get("thumbnail") or {}).get("asset") or "") for p in packs}
@@ -297,7 +190,7 @@ def list_catalogs() -> Dict[str, Any]:
     return {
         "catalogs": [
             {"id": c["_id"], "name": c["name"], "url": c["url"], "host_limit": limit(c)}
-            for c in _list_catalogs()
+            for c in marketplace_catalog.list_catalogs()
         ],
     }
 
@@ -308,15 +201,15 @@ async def get_catalog(
     force: bool = Query(False),
 ) -> Dict[str, Any]:
     """Return one catalog. Cached unless `force=true` or the TTL has expired."""
-    catalog = _resolve_catalog(catalog_id)
+    catalog = marketplace_catalog.resolve_catalog(catalog_id)
     if not catalog:
         return {"packs": [], "configured": False, "stale": False, "catalog_id": "", "catalog_name": ""}
 
     slug = catalog["_id"]
     url = catalog["url"]
-    ttl = int(_cfg().get("cache_ttl_minutes") or 60)
+    ttl = int(marketplace_catalog.settings().get("cache_ttl_minutes") or 60)
 
-    cached = _read_cache(slug)
+    cached = marketplace_catalog.read_cache(slug)
     if not force and cached and cached.get("source_url") == url and _is_fresh(cached, ttl):
         cached["configured"] = True
         return _annotate(cached, stale=False, catalog=catalog)
@@ -331,7 +224,7 @@ async def get_catalog(
         data["_fetched_at"] = time.time()
         data["source_url"] = url
         data["configured"] = True
-        _write_cache(slug, data)
+        marketplace_catalog.write_cache(slug, data)
         _sweep_thumb_cache(slug, data.get("packs") or [])
         return _annotate(data, stale=False, catalog=catalog)
     except Exception as e:
@@ -348,7 +241,7 @@ async def _refresh_catalog_cache(catalog: Dict[str, Any]) -> Dict[str, Any]:
     """Load the catalog fresh, write its cache and return it (raises MarketplaceError)."""
     fresh = await asyncio.to_thread(fetch_catalog, _catalog_repo(catalog))
     fresh.update({"_fetched_at": time.time(), "source_url": catalog["url"], "configured": True})
-    _write_cache(catalog["_id"], fresh)
+    marketplace_catalog.write_cache(catalog["_id"], fresh)
     return fresh
 
 
@@ -404,10 +297,10 @@ async def fetch_pack_bytes(catalog_id: str, pack_id: str) -> Tuple[Dict[str, Any
     importer that needs a decision before it installs (the quest/story binding dialog). A stale catalog cache is
     loaded fresh once (_download_catalog_pack); the bytes are kept _PACK_BYTES_TTL_S seconds for the dialog's next
     request, as long as the cached catalog names the same checksum. Raises HTTPException."""
-    catalog = _resolve_catalog(catalog_id)
+    catalog = marketplace_catalog.resolve_catalog(catalog_id)
     if not catalog:
         raise HTTPException(status_code=400, detail="no catalog configured")
-    cached = _read_cache(catalog["_id"])
+    cached = marketplace_catalog.read_cache(catalog["_id"])
     if not cached:
         raise HTTPException(status_code=409, detail="catalog not loaded — fetch /api/content/catalog first")
     key = (catalog["_id"], pack_id)
@@ -596,10 +489,10 @@ async def install_pack(request: Request) -> Dict[str, Any]:
     if not pack_id:
         raise HTTPException(status_code=400, detail="pack_id required")
 
-    catalog = _resolve_catalog(catalog_id)
+    catalog = marketplace_catalog.resolve_catalog(catalog_id)
     if not catalog:
         raise HTTPException(status_code=400, detail="no catalog configured")
-    cached = _read_cache(catalog["_id"])
+    cached = marketplace_catalog.read_cache(catalog["_id"])
     if not cached:
         raise HTTPException(status_code=409, detail="catalog not loaded — fetch /api/content/catalog first")
     pack = _find_pack(cached, pack_id)
@@ -657,7 +550,7 @@ async def install_pack_url(request: Request) -> Dict[str, Any]:
     given, it overrides any per-catalog token. Character packs additionally
     accept `overwrite`, `mode` ("full" | "fresh") and `intro`.
     """
-    if not bool(_cfg().get("allow_install_url")):
+    if not bool(marketplace_catalog.settings().get("allow_install_url")):
         raise HTTPException(
             status_code=403,
             detail="ad-hoc URL install disabled — enable in content_marketplace settings",
@@ -763,7 +656,7 @@ async def install_pack_upload(
         raise HTTPException(status_code=400, detail=f"unsupported pack type: {pack_type!r}")
     if not file.filename or not file.filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Only ZIP files are allowed")
-    content = await read_upload_capped(file, max_bytes=_max_pack_mb() * 1024 * 1024,
+    content = await read_upload_capped(file, max_bytes=marketplace_catalog.max_pack_mb() * 1024 * 1024,
                                        what="pack")
     declared = _archive_declared_type(content)
     if declared and declared != pack_type and (declared in CODE_PACK_TYPES
@@ -996,7 +889,7 @@ async def preview_import(file: UploadFile = File(...)) -> Dict[str, Any]:
     without importing. Generic across all export types."""
     if not file.filename or not file.filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Only ZIP files are allowed")
-    content = await read_upload_capped(file, max_bytes=_max_pack_mb() * 1024 * 1024,
+    content = await read_upload_capped(file, max_bytes=marketplace_catalog.max_pack_mb() * 1024 * 1024,
                                        what="pack")
     from app.core.content_io import preview_import_zip
     try:
@@ -1017,7 +910,7 @@ async def import_selected(
     `overwrite` are honoured per element. `mode`/`intro` apply to character imports."""
     if not file.filename or not file.filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Only ZIP files are allowed")
-    content = await read_upload_capped(file, max_bytes=_max_pack_mb() * 1024 * 1024,
+    content = await read_upload_capped(file, max_bytes=marketplace_catalog.max_pack_mb() * 1024 * 1024,
                                        what="pack")
     sel = {s.strip() for s in selected_ids.split(",") if s.strip()} or None
     try:
@@ -1043,7 +936,7 @@ async def character_intro_suggest(
     and uses the per-world briefing (world_setup). Returns {character, intro}."""
     if not file.filename or not file.filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Only ZIP files are allowed")
-    content = await read_upload_capped(file, max_bytes=_max_pack_mb() * 1024 * 1024,
+    content = await read_upload_capped(file, max_bytes=marketplace_catalog.max_pack_mb() * 1024 * 1024,
                                        what="pack")
 
     char_name = ""
@@ -1223,14 +1116,14 @@ async def pack_thumbnail(request: Request, catalog_id: str = Query(""),
     query only makes the URL change with it (see :func:`_thumbnail_url`) — the
     file served is always the one the cached catalog names."""
     from app.core.http_files import etag_file_response
-    catalog = _resolve_catalog(catalog_id)
-    cached = _read_cache(catalog["_id"]) if catalog else None
+    catalog = marketplace_catalog.resolve_catalog(catalog_id)
+    cached = marketplace_catalog.read_cache(catalog["_id"]) if catalog else None
     pack = _find_pack(cached or {}, pack_id) if cached else None
     thumb = (pack or {}).get("thumbnail") or {}
     name, url = str(thumb.get("asset") or ""), str(thumb.get("download_url") or "")
     if not catalog or not _THUMB_ASSET.match(name) or not url:
         raise HTTPException(status_code=404, detail="no thumbnail")
-    base = (_cache_dir() / "content_thumbs").resolve()
+    base = (marketplace_catalog.cache_dir() / "content_thumbs").resolve()
     target = (base / catalog["_id"] / name).resolve()
     if base not in target.parents:
         raise HTTPException(status_code=404, detail="no thumbnail")
@@ -1272,7 +1165,7 @@ def _publish_body(body: Dict[str, Any]) -> Tuple[str, str, str, str, List[str]]:
 
 
 def _publish_catalog(catalog_id: str) -> Tuple[Dict[str, Any], CatalogRepo]:
-    catalog = _resolve_catalog(catalog_id)
+    catalog = marketplace_catalog.resolve_catalog(catalog_id)
     if not catalog:
         raise HTTPException(status_code=400, detail="catalog not found")
     if not (catalog.get("auth_token") or "").strip():
@@ -1296,10 +1189,10 @@ async def inspect_publish(request: Request) -> Dict[str, Any]:
     try:
         upload, warnings = await asyncio.to_thread(
             build_upload, pack_type, entity_id, name or entity_id, description, tags,
-            max_pack_mb=_max_pack_mb())
+            max_pack_mb=marketplace_catalog.max_pack_mb())
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    catalog = _resolve_catalog((body.get("catalog_id") or "").strip())
+    catalog = marketplace_catalog.resolve_catalog((body.get("catalog_id") or "").strip())
     if catalog:
         try:
             limit = _catalog_repo(catalog).host_limit
@@ -1346,7 +1239,7 @@ async def publish_pack(request: Request) -> Dict[str, Any]:
     try:
         upload, warnings = await asyncio.to_thread(
             build_upload, pack_type, entity_id, name, description, tags,
-            max_pack_mb=_max_pack_mb())
+            max_pack_mb=marketplace_catalog.max_pack_mb())
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if len(upload.zip_bytes) > repo.host_limit:
@@ -1355,7 +1248,7 @@ async def publish_pack(request: Request) -> Dict[str, Any]:
             detail=f"Pack is {len(upload.zip_bytes) // (1024 * 1024)} MB — over the "
                    f"host's per-file limit of {repo.host_limit // (1024 * 1024)} MB.")
 
-    ttl_s = int(_cfg().get("cache_ttl_minutes") or 60) * 60
+    ttl_s = int(marketplace_catalog.settings().get("cache_ttl_minutes") or 60) * 60
     try:
         results = await asyncio.to_thread(
             store_publish, repo, pack_type, [upload], sweep_age_s=ttl_s)
@@ -1367,7 +1260,7 @@ async def publish_pack(request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=502, detail=f"publish failed: {result['error']}")
 
     # The next /catalog fetch must see the new pack.
-    _cache_path(catalog["_id"]).unlink(missing_ok=True)
+    marketplace_catalog.cache_path(catalog["_id"]).unlink(missing_ok=True)
     if result["status"] == "no_change":
         return {"status": "no_change", "pack_id": result["pack_id"],
                 "message": "Pack content identical to what's already in the catalog.",
@@ -1408,12 +1301,12 @@ async def publish_bulk(request: Request) -> Dict[str, Any]:
     catalog, repo = _publish_catalog((body.get("catalog_id") or "").strip())
     try:
         job = start_bulk(repo, catalog["_id"], pack_type, ids, _parse_tags(body.get("tags")),
-                         max_pack_mb=_max_pack_mb(),
-                         sweep_age_s=int(_cfg().get("cache_ttl_minutes") or 60) * 60)
+                         max_pack_mb=marketplace_catalog.max_pack_mb(),
+                         sweep_age_s=int(marketplace_catalog.settings().get("cache_ttl_minutes") or 60) * 60)
     except BulkJobRunning as e:
         raise HTTPException(status_code=409, detail=str(e))
     # The next /catalog fetch must not answer from a cache that predates it.
-    _cache_path(catalog["_id"]).unlink(missing_ok=True)
+    marketplace_catalog.cache_path(catalog["_id"]).unlink(missing_ok=True)
     return job
 
 
@@ -1425,7 +1318,7 @@ def publish_job(job_id: str) -> Dict[str, Any]:
     if job["status"] != "running" and job_id not in _BULK_CACHE_BUSTED:
         # Once, when the job has ended: the catalog changed under the cache.
         _BULK_CACHE_BUSTED.add(job_id)
-        catalog = _resolve_catalog(job["catalog_id"])
+        catalog = marketplace_catalog.resolve_catalog(job["catalog_id"])
         if catalog:
-            _cache_path(catalog["_id"]).unlink(missing_ok=True)
+            marketplace_catalog.cache_path(catalog["_id"]).unlink(missing_ok=True)
     return job

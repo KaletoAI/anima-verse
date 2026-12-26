@@ -2113,6 +2113,49 @@ def apply_outfit_imagegen(character_name: str, body: Dict[str, Any]) -> Dict[str
     return {"status": "ok", **globs, **lora_lists}
 
 
+def status_payload(character_name: str) -> Dict[str, Any]:
+    """What a card or panel shows of the status: ``build_status_effects`` plus ``stat_boosts``, the stats that
+    something raises or lowers right now."""
+    from app.core.stat_boosts import effective_stats
+    from app.models.character import get_character_profile
+    out = build_status_effects(character_name)
+    profile = dict(get_character_profile(character_name), status_effects=out.get("status_effects", {}))
+    out["stat_boosts"] = {key: stat for key, stat in effective_stats(profile).items() if stat["boost"] != 0}
+    return out
+
+
+def image_listing(character_name: str) -> Dict[str, Any]:
+    """The gallery of a character: its images with comments, prompts, metadata and the video of each."""
+    from pathlib import Path
+    from app.models.character import (get_character_image_comments, get_character_image_metadata,
+                                      get_character_image_prompts, get_character_images,
+                                      get_character_images_dir, get_character_profile_image)
+    images = get_character_images(character_name)
+    profile_image = get_character_profile_image(character_name)
+    comments = get_character_image_comments(character_name)
+    prompts = get_character_image_prompts(character_name)
+    metadata = get_character_image_metadata(character_name)
+
+    # Find images with an accompanying video ({stem}.mp4).
+    images_dir = get_character_images_dir(character_name)
+    image_videos = {}
+    for img_name in images:
+        video_path = images_dir / (Path(img_name).stem + ".mp4")
+        if video_path.exists():
+            image_videos[img_name] = video_path.name
+
+    return {
+        "character": character_name,
+        "images": images,
+        "profile_image": profile_image,
+        "urls": [f"/characters/{character_name}/images/{img}" for img in images],
+        "image_comments": comments,
+        "image_prompts": prompts,
+        "image_metadata": metadata,
+        "image_videos": image_videos,
+    }
+
+
 def build_status_effects(character_name: str) -> Dict[str, Any]:
     """Returns the current status values of a character.
 

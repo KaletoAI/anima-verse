@@ -96,11 +96,10 @@ def max_pack_bytes() -> int:
     than a picture — so it gets the marketplace's cap
     (``content_marketplace.max_pack_mb``, default 500 MB) instead of
     ``server.max_upload_mb``. Delegates to the ONE function that reads that
-    field, so an upload and a catalog download can never drift apart; the
-    import is local because that function lives in the marketplace route.
+    field, so an upload and a catalog download can never drift apart.
     """
-    from app.routes.content_packs import _max_pack_mb
-    return _max_pack_mb() * 1024 * 1024
+    from app.core.marketplace_catalog import max_pack_mb
+    return max_pack_mb() * 1024 * 1024
 
 
 def mb(nbytes: int) -> str:

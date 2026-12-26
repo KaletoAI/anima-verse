@@ -679,9 +679,8 @@ def during(root):
     check("i) a post", (refused(lambda: instagram.create_post("Gone", "a.png", "hi")), len(instagram.load_feed())), ("refused", 1))
 
     # the texts an admin asks for
-    from app.core import secret_engine
+    from app.core import day_consolidation, secret_engine
     from app.models import account, notifications, secrets
-    from app.routes import diary
 
     def written(call, table, meanwhile):
         back()
@@ -694,7 +693,7 @@ def during(root):
             refused(call)
         return count(table) - before
     for label, table, call in (("a secret", "secrets", lambda: secret_engine.generate_secrets("Gone", 1)),
-                               ("a diary page", "diary_entries", lambda: diary._generate_summary_sync("Gone", "Y0001-D001", "a walk"))):
+                               ("a diary page", "diary_entries", lambda: day_consolidation.write_diary_page("Gone", "Y0001-D001", "a walk"))):
         check(f"i) {label}: control, retired", (written(call, table, nothing), written(call, table, retire)), (1, 0))
 
     # whoever calls a model: the queue itself, and the call in front of it

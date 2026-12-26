@@ -12,8 +12,8 @@ needs (list, add, toggle, delete). THE MESH GALLERY IS ADDRESSED HERE AND
 NOWHERE ELSE (2026-09-21): the unqualified shorthands for the primary variant
 that used to sit in ``routes/world.py`` are gone, because a panel that used
 them would silently edit variant 1 while the admin looks at variant 3. The
-gallery bodies and the HTTP mapping still share their helpers with
-``routes/world.py`` — they are imported, not copied.
+gallery bodies and the HTTP mapping share their helpers with
+``routes/world.py`` (``core/prop_route_ops.py``).
 
 PICTURE VARIANTS (spec-picture-props.md § 5, 2026-08-27) are three more verbs
 of the same list: ``POST /variants/picture`` appends a variant that carries a
@@ -41,7 +41,8 @@ from fastapi import (APIRouter, Depends, File, Form, HTTPException, Request,
 
 from app.core.auth_dependency import require_admin
 from app.core.log import get_logger
-
+from app.core.prop_route_ops import (lod_result, mesh_int, mesh_lod, prop_source_upload, require_prop_picks,
+                                     shrink_body, shrink_start, start_prop_generation, tier_name, view_args)
 from app.core.scene_recipe import invalidate_prop_lib_token
 
 logger = get_logger("prop_variants")
@@ -305,11 +306,10 @@ async def prop_variant_model_select(prop_id: str, index: int,
     bake, re-encode, measurement, each waiting for a Blender slot), so it runs
     in the threadpool — on the event loop it froze every client."""
     from app.core.props import select_model
-    from app.routes.world import _tier
     await asyncio.to_thread(_variant, prop_id, index)
     data = await _body(request)
     filename = str(data.get("file") or "").strip()
-    tier = _tier(data.get("tier"))
+    tier = tier_name(data.get("tier"))
     if not await asyncio.to_thread(select_model, prop_id, filename,
                                    tier=tier, variant=index):
         raise HTTPException(status_code=404, detail="Model not found")
@@ -350,12 +350,11 @@ async def prop_variant_model_shrink(prop_id: str, index: int,
                                     request: Request) -> Dict[str, Any]:
     """Reduce a stored mesh of THIS variant to its low tier (mesh→mesh)."""
     from app.core.props import model_file_path, trigger_shrink
-    from app.routes.world import _shrink_body, _shrink_start
     _variant(prop_id, index)
-    body = _shrink_body(await request.json())
+    body = shrink_body(await request.json())
     if not model_file_path(prop_id, body["source_file"], variant=index):
         raise HTTPException(status_code=404, detail="Model not found")
-    result_payload = _shrink_start(trigger_shrink, prop_id, variant=index, **body)
+    result_payload = shrink_start(trigger_shrink, prop_id, variant=index, **body)
     invalidate_prop_lib_token()
     return result_payload
 
@@ -365,12 +364,11 @@ def prop_variant_model_lod(prop_id: str, index: int,
                            ratio: float = 0) -> Dict[str, Any]:
     """Build THIS variant's distance mesh from its full mesh (Blender, CPU)."""
     from app.core.props import build_low_tier
-    from app.routes.world import _lod_result
     _variant(prop_id, index)
-    # `_lod_result` forwards only `ratio`/`force` to the builder (it serves
+    # `lod_result` forwards only `ratio`/`force` to the builder (it serves
     # locations and characters too), so the variant is bound here instead of
     # widening a helper three other routes share.
-    result_payload = _lod_result(
+    result_payload = lod_result(
         lambda pid, **kw: build_low_tier(pid, variant=index, **kw),
         prop_id, ratio=ratio, kind="prop")
     invalidate_prop_lib_token()
@@ -393,7 +391,6 @@ async def prop_variant_upload(prop_id: str, index: int,
     from app.core.props import save_uploaded_glb
     from app.core.upload_limits import (MODEL_UPLOAD_MAX_BYTES,
                                         read_upload_capped)
-    from app.routes.world import _tier
     await asyncio.to_thread(_variant, prop_id, index)
     contents = await read_upload_capped(file, max_bytes=MODEL_UPLOAD_MAX_BYTES,
                                         what="Prop model")
@@ -406,7 +403,7 @@ async def prop_variant_upload(prop_id: str, index: int,
             "warnings": result["warnings"],
         })
     if not await asyncio.to_thread(save_uploaded_glb, prop_id, contents,
-                                   _tier(tier), variant=index):
+                                   tier_name(tier), variant=index):
         raise HTTPException(status_code=404, detail="Prop not found")
     result_payload = {"status": "ok", "warnings": result["warnings"]}
     invalidate_prop_lib_token()
@@ -421,9 +418,7 @@ async def prop_variant_source_upload(prop_id: str, index: int,
     four views; default front) — the picture its re-mesh works from. The
     image belongs to the variant like its meshes do, so an upload here can
     never overwrite another version's picture."""
-    from app.routes.world import _prop_source_upload
-    result_payload = await _prop_source_upload(prop_id, file, _variant(prop_id, index),
-                                     view=view)
+    result_payload = await prop_source_upload(prop_id, file, _variant(prop_id, index), view=view)
     invalidate_prop_lib_token()
     return result_payload
 
@@ -493,29 +488,27 @@ async def prop_variant_generate(prop_id: str, index: int,
     variant. It requires its current ``variant_uid`` and ``base_revision``;
     the operation's frozen images, backend, budgets and result are reused.
     """
-    from app.routes.world import (_mesh_int, _mesh_lod, _require_prop_picks,
-                                  _tier, _view_args, _start_prop_generation)
     _variant(prop_id, index)
     data = await _body(request)
     if bool(data.get("mesh_only")) and bool(data.get("image_only")):
         raise HTTPException(status_code=400,
                             detail="mesh_only and image_only are exclusive")
-    view, front_reference, reference_variant, views = _view_args(data)
-    await _require_prop_picks(data)
-    started = _start_prop_generation(
+    view, front_reference, reference_variant, views = view_args(data)
+    await require_prop_picks(data)
+    started = start_prop_generation(
         prop_id, data,
         prompt=str(data.get("prompt") or ""),
         negative=str(data.get("negative") or ""),
         image_backend_glob=str(data.get("image_backend") or "").strip(),
         mesh_backend_glob=str(data.get("mesh_backend") or "").strip(),
-        face_num=_mesh_int(data.get("face_num")) or None,
-        texture_size=_mesh_int(data.get("texture_size")) or None,
+        face_num=mesh_int(data.get("face_num")) or None,
+        texture_size=mesh_int(data.get("texture_size")) or None,
         mesh_only=bool(data.get("mesh_only")),
         image_only=bool(data.get("image_only")),
-        tier=_tier(data.get("tier")),
+        tier=tier_name(data.get("tier")),
         # Three-valued (ruling V9): absent = the variant's own low budget may
         # apply, `[]` = the dialog switched the stage OFF, a number = that one.
-        lod_faces=_mesh_lod(data),
+        lod_faces=mesh_lod(data),
         variant=index,
         view=view,
         front_reference=front_reference,

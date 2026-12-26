@@ -35,10 +35,7 @@ from app.models.character import (
     get_character_dir,
     get_character_images_dir,
     add_character_image,
-    get_character_images,
-    get_character_image_comments,
     get_character_image_prompts,
-    get_character_image_metadata,
     get_character_profile_image,
     set_character_profile_image,
     delete_character,
@@ -410,14 +407,7 @@ def get_status_effects_route(
                              character_name: str) -> Dict[str, Any]:
     """Return base status values and the active boosts used by the UI."""
     try:
-        from app.core.stat_boosts import effective_stats
-        from app.models.character import get_character_profile
-        out = character_ops.build_status_effects(character_name)
-        profile = get_character_profile(character_name)
-        profile = dict(profile, status_effects=out.get("status_effects", {}))
-        out["stat_boosts"] = {key: stat for key, stat in effective_stats(profile).items()
-                              if stat["boost"] != 0}
-        return out
+        return character_ops.status_payload(character_name)
     except HTTPException:
         raise
     except Exception as e:
@@ -1272,30 +1262,7 @@ async def upload_character_image(character_name: str, request: Request) -> Dict[
 def get_character_images_list(character_name: str) -> Dict[str, Any]:
     """Return all character images."""
     try:
-        images = get_character_images(character_name)
-        profile_image = get_character_profile_image(character_name)
-        comments = get_character_image_comments(character_name)
-        prompts = get_character_image_prompts(character_name)
-        metadata = get_character_image_metadata(character_name)
-
-        # Find images with an accompanying video ({stem}.mp4).
-        images_dir = get_character_images_dir(character_name)
-        image_videos = {}
-        for img_name in images:
-            video_path = images_dir / (Path(img_name).stem + ".mp4")
-            if video_path.exists():
-                image_videos[img_name] = video_path.name
-
-        return {
-            "character": character_name,
-            "images": images,
-            "profile_image": profile_image,
-            "urls": [f"/characters/{character_name}/images/{img}" for img in images],
-            "image_comments": comments,
-            "image_prompts": prompts,
-            "image_metadata": metadata,
-            "image_videos": image_videos,
-        }
+        return character_ops.image_listing(character_name)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

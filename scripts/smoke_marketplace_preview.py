@@ -136,6 +136,7 @@ check("rule", pack_preview("rule", "x"), {"image": None, "facts": {}, "labels": 
 check("states", pack_preview("states", ""), {"image": None, "facts": {}, "labels": {}})
 
 print("\n[5] catalog annotation")
+from app.core import marketplace_catalog  # noqa: E402
 from app.routes import content_packs as cp  # noqa: E402
 CAT = {"_id": "main", "name": "Main", "url": "https://github.com/o/r", "auth_token": ""}
 out = cp._annotate({"packs": [
@@ -149,8 +150,8 @@ check("preview_image", out["packs"][0].get("preview_image"), want)
 check("no thumbnail → no url", "thumbnail_url" in out["packs"][1], False)
 
 print("\n[6] thumbnail route: one download, then the cache")
-cp._list_catalogs = lambda: [CAT]
-cp._write_cache("main", {"packs": [
+marketplace_catalog.list_catalogs = lambda: [CAT]
+marketplace_catalog.write_cache("main", {"packs": [
     {"id": "prop-chair", "thumbnail": {"asset": "chair-1a2b3c4d.webp",
                                        "download_url": "https://h/chair.webp"}},
     {"id": "prop-evil", "thumbnail": {"asset": "../x.webp",

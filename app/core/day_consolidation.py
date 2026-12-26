@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.core.db import get_connection, transaction
 from app.core.game_time import DAY_SECONDS, GameTime
 from app.core.linked_characters import family_of, mind_of
-from app.core.log import get_logger
+from app.core.log import get_logger, swallowed
 from app.core.timeutils import (_start_of_day_key, game_time, game_time_at,
                                 parse_iso, utc_now, utc_now_iso)
 
@@ -418,3 +418,58 @@ def note_wake(character_name: str) -> None:
         _kv_set(f"woke_main_sleep:{character_name}", utc_now_iso())
         logger.info("%s: main sleep detected (%.1fh ≥ %.1fh) → day consolidation queued",
                     character_name, slept_h, min_h)
+
+
+def write_diary_page(character_name: str, day_key: str, day_text: str):
+    """The personal diary entry an LLM writes from the day's events (blocking; the diary route runs it in a thread)."""
+    from app.models.character import get_character_profile
+    from app.core.llm_router import llm_call
+    from app.core.variant_gate import inactive_reason
+    from app.models.diary import add_summary, day_label
+
+    profile = get_character_profile(character_name)
+    char_name = profile.get("character_name", character_name)
+    personality = profile.get("character_personality", "")
+
+    # Write the diary in the character's language (otherwise the LLM often
+    # defaults to English). Same pattern as history_manager.
+    lang_instruction = ""
+    lang_code = profile.get("language", "")
+    if lang_code and lang_code != "en":
+        from app.models.character import LANGUAGE_MAP
+        lang_name = LANGUAGE_MAP.get(lang_code, lang_code)
+        lang_instruction = f"\nWrite the diary entry in {lang_name}."
+
+    # Inner life of that day (plan-thought-journal.md) — a diary is exactly the
+    # place for it. Thoughts carry their own game stamp, so the day window is
+    # exact here, not a projection.
+    try:
+        thoughts_of_day = thoughts_of_date(character_name, day_key)
+    except Exception:
+        swallowed(logger, "day_consolidation.write_diary_page: thoughts")
+        thoughts_of_day = ""
+
+    from app.core.prompt_templates import render_task
+    system_prompt, user_prompt = render_task(
+        "consolidation_daily_diary",
+        character_name=char_name,
+        # The diary is dated in-world. The label is rendered in the
+        # character's own language, like the entry it heads.
+        game_date=day_label(day_key, lang_code or "en"),
+        personality=personality,
+        lang_instruction=lang_instruction,
+        day_text=day_text,
+        thoughts_of_day=thoughts_of_day)
+
+    try:
+        response = llm_call(
+            task="consolidation",
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            agent_name=character_name)
+        summary = (response.content or "").strip() if response else ""
+        if summary and not inactive_reason(character_name):     # retired in a world variant while the model wrote
+            add_summary(character_name, summary, day_key)
+            logger.info("Diary summary generated: %s/%s", character_name, day_key)
+    except Exception as e:
+        logger.error("Diary summary error for %s: %s", character_name, e)

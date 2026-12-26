@@ -2347,8 +2347,8 @@ def play_self(user=Depends(get_current_user)):
     except Exception as e:
         logger.debug("play_self follow offer failed: %s", e)
     try:
-        from app.routes.characters import get_status_effects_route
-        s = get_status_effects_route(avatar)
+        from app.core.character_ops import status_payload
+        s = status_payload(avatar)
         out["status_effects"] = s.get("status_effects", {}) or {}
         out["bar_meta"] = s.get("bar_meta", {}) or {}
         out["stat_boosts"] = s.get("stat_boosts", {}) or {}
@@ -2443,8 +2443,8 @@ def _state_block(name: str, lang: str = "en") -> dict:
     except Exception:
         swallowed(logger, "play._state_block: profile image")
     try:
-        from app.routes.characters import get_status_effects_route
-        s = get_status_effects_route(name)
+        from app.core.character_ops import status_payload
+        s = status_payload(name)
         blk["status_effects"] = s.get("status_effects", {}) or {}
         blk["bar_meta"] = s.get("bar_meta", {}) or {}
         blk["stat_boosts"] = s.get("stat_boosts", {}) or {}
@@ -3519,8 +3519,8 @@ def _build_gallery_payload(character: str) -> dict:
     if not character:
         return out
     try:
-        from app.routes.characters import get_character_images_list
-        d = get_character_images_list(character)
+        from app.core.character_ops import image_listing
+        d = image_listing(character)
         prof = d.get("profile_image") or ""
         vids = d.get("image_videos") or {}
         meta_all = d.get("image_metadata") or {}

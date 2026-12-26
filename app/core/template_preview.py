@@ -474,7 +474,7 @@ def _drive_consolidation_history_summary(agent: str, avatar: str) -> PreviewResu
 
 
 def _drive_consolidation_daily_diary(agent: str, avatar: str) -> PreviewResult:
-    """routes/diary._generate_summary_sync expects pre-built day_text.
+    """day_consolidation.write_diary_page expects pre-built day_text.
     Build it via diary.build_daily_summary_input."""
     try:
         from app.models.diary import build_daily_summary_input
@@ -487,10 +487,10 @@ def _drive_consolidation_daily_diary(agent: str, avatar: str) -> PreviewResult:
     if not day_text:
         return {"ok": False, "output": "",
                 "note": "No events for today — nothing to diary about."}
-    from app.routes.diary import _generate_summary_sync
-    task, sys, user = _capture_render(lambda: _generate_summary_sync(agent, "", day_text))
+    from app.core.day_consolidation import write_diary_page
+    task, sys, user = _capture_render(lambda: write_diary_page(agent, "", day_text))
     return {"ok": True, "output": _format(task, sys, user),
-            "note": "Production: routes/diary._generate_summary_sync with today's diary input."}
+            "note": "Production: day_consolidation.write_diary_page with today's diary input."}
 
 
 def _drive_retrospect(agent: str, avatar: str) -> PreviewResult:
