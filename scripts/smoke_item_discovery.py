@@ -50,6 +50,10 @@ def main():
         from app.core import paths
         paths.init(tmp)
         paths.init_instance(tmp)
+        # A pickup writes a memory, whose embedding loads the ONNX model in a daemon thread; a process that ends meanwhile
+        # aborts after its OK (see smoke_pickup.py). Nothing here reads an embedding.
+        from app.core import memory_situational
+        memory_situational.schedule_embedding = lambda *a, **k: None
         from app.models.inventory import (placement_visible_to, discovery_value,
             discovered_by, add_item, add_item_to_room, remove_item_from_room,
             get_room_items, pick_up_item)
