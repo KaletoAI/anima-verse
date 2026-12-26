@@ -1189,8 +1189,10 @@ def render_character_image(character_name: str, *, output_stem: Path,
             _tid = _render_profile.get("template") or ""
             appearance = resolve_face_prompt(
                 _render_profile, character_name,
-                get_template(_tid) if _tid else None,
-                apply_modifiers=apply_state_modifiers) or appearance
+                get_template(_tid) if _tid else None) or appearance
+            if apply_state_modifiers:
+                from app.core.prompt_filters import apply_image_modifiers
+                appearance = apply_image_modifiers(character_name, appearance)
             if framing == "upper_body":
                 from app.core.body_slots import appearance_suffix
                 _torso = appearance_suffix(character_name, profile=_render_profile,

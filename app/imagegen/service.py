@@ -2942,7 +2942,9 @@ class ImageService:
             if photographer_mode:
                 logger.info("PHOTOGRAPHER MODE active for %s", character_name)
 
-            builder = PromptBuilder(character_name)
+            # A profile image shows the normal look: no active state in the
+            # person description its metadata keeps either.
+            builder = PromptBuilder(character_name, apply_state_modifiers=not set_profile)
 
             # Set by the simple photo form (Magic Prompt on) below; None = the usual composition.
             _simple_subject = None

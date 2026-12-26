@@ -479,13 +479,8 @@ def _character_steps(name: str, profile: Dict[str, Any]) -> List[StepSpec]:
     template = str(profile.get("template") or "")
     # Neutral inputs, like the mesh/reference fingerprints: a temporary
     # state's image modifier is not part of the character's look, so it must
-    # not make the portrait due. Known consequence: the render itself
-    # (npc_assets.render_profile_image, the profile-image route's request)
-    # still applies the states active at render time, and a later state change
-    # does not make that portrait due again — only a change of the neutral face
-    # prompt does.
-    face = resolve_face_prompt(profile, name, get_template(template) if template else None,
-                               apply_modifiers=False)
+    # not make the portrait due — the render itself leaves states out too.
+    face = resolve_face_prompt(profile, name, get_template(template) if template else None)
     steps.append(StepSpec("portrait", "portrait", ("profile",), face, "portrait"))
     if pipeline:
         steps.append(StepSpec("build", "Figure Build", (), _figure_fp(name, profile), "build"))

@@ -111,8 +111,8 @@ path = building_models 'mesh'; the hull path is covered by smoke_world_dev_build
       (the generic state mechanism, no state name in the smoke). A fifth run
       takes the baseline of "Demo Lean" (note_touch, restore inverse) with the
       modifier off; then the modifier goes on (no look change) -> due [] for
-      "Demo Lean" (the portrait fp is resolve_face_prompt(...,
-      apply_modifiers=False), like the neutral mesh/reference inputs; with
+      "Demo Lean" (the portrait fp is resolve_face_prompt(...),
+      which leaves states out, like the neutral mesh/reference inputs; with
       the modifier applied it was ["portrait"]). Then face_appearance changes
       to "a demo face" -> ["portrait"] (the face text is the fp input; the
       build fp, the wanted figure, does not read it).

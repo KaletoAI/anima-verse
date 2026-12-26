@@ -635,7 +635,7 @@ function DraftForm({ draft, blockKeys, statKeys, overrideFields, clipKinds, onUp
       <Field
         label={t('Image modifier')}
         help="image_modifier"
-        hint={t("One directive per line. Plain text is appended to the person description; 'A -> B' replaces a matching fragment (e.g. neat hair -> messy tousled hair). Applies to ordinary images while the state is active. Mesh input images remain neutral.")}
+        hint={t("One directive per line. Plain text is appended to the person description; 'A -> B' replaces a matching fragment (e.g. neat hair -> messy tousled hair). Applies to scene pictures and photos while the state is active. Profile, expression and mesh input images remain neutral.")}
       >
         <textarea
           className="ga-textarea"

@@ -64,8 +64,7 @@ def seed_default_skills(character_name: str) -> None:
 
 # === Pure helpers ===
 
-def resolve_face_prompt(profile: dict, character_name: str, tmpl, *,
-                         apply_modifiers: bool = True) -> str:
+def resolve_face_prompt(profile: dict, character_name: str, tmpl) -> str:
     """Profile-image prompt = face prompt (face_appearance), tokens resolved
     (target_key 'character_appearance' — this resolves both appearance fields).
     Falls back to the body appearance when face_appearance is empty.
@@ -74,8 +73,9 @@ def resolve_face_prompt(profile: dict, character_name: str, tmpl, *,
     manifest — hair/eyes/skin) are appended: after the body-slot migration
     those attributes live in slots, not in the text anymore.
 
-    ``apply_modifiers=False`` leaves out the active states' image modifiers —
-    for renders made in the neutral state (expression images)."""
+    Active states never enter it (user ruling 2026-12-26): the profile image
+    is the character's normal look and the start of the figure chain, so a
+    passing state would stay in the face and in the model."""
     from app.models.character import get_character_appearance
     from app.models.character_template import resolve_profile_tokens
     face = ((profile or {}).get("face_appearance") or "").strip()
@@ -92,12 +92,6 @@ def resolve_face_prompt(profile: dict, character_name: str, tmpl, *,
         suffix = ""
     if suffix:
         face = f"{face}, {suffix}" if face else suffix
-    if apply_modifiers:
-        try:
-            from app.core.prompt_filters import apply_image_modifiers
-            face = apply_image_modifiers(character_name, face)
-        except Exception:
-            pass
     return face.strip()
 
 
