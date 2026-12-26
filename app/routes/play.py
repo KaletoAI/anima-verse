@@ -6,6 +6,7 @@ active avatar to the native client; ``GET /play`` itself is a plain hint page
 pointing browsers to the native client (the browser 3D scene was deleted in
 plan E3).
 """
+import hashlib
 import json
 import threading
 import time
@@ -20,6 +21,7 @@ from pydantic import BaseModel, StrictStr
 from app.core import avatar_position, users
 from app.core.auth_dependency import get_current_user, require_admin
 from app.core.body_slots import DEFAULT_PIECE_SLOT_LABELS
+from app.core.http_files import etag_matches
 from app.core.log import get_logger, swallowed
 from app.core.perception import STORYTELLER_SPEAKER
 
@@ -72,7 +74,6 @@ def _expr_version(name: str) -> str:
     embeddings an unknown mood versions the set's default member, and the
     version moves to the real member once the background resolution is done
     (nothing here caches beyond one request)."""
-    import hashlib
     from app.core.expression_regen import expression_snapshot, expression_status
     from app.models.character import get_character_current_feeling
     try:
@@ -117,7 +118,6 @@ def _bg_version(location_id: str, room: str) -> str:
     """Cache-buster token for the background image: it changes when an event
     image becomes active / finishes generating (or the regular background file
     changes)."""
-    import hashlib
     import os
     p = None
     try:
@@ -1305,7 +1305,6 @@ def play_location_scene(location_id: str, request: Request):
     from fastapi.responses import JSONResponse, Response
     from app.models.world import get_location_by_id
     from app.core.scene_recipe import scene_and_etag, scene_etag
-    from app.core.http_files import etag_matches
     loc = get_location_by_id(location_id)
     if not loc:
         raise HTTPException(status_code=404, detail="Location not found")
@@ -1332,7 +1331,6 @@ def play_location_items(location_id: str, request: Request, user=Depends(get_cur
     active avatar via ``placement_seen_by`` (never writes discovery rows).
     """
     from fastapi.responses import Response
-    from app.core.http_files import etag_matches
     from app.core.item_world import build_items_payload, items_etag
     from app.models.account import get_active_character
     from app.models.character import get_character_language
@@ -1360,7 +1358,6 @@ def play_section_art(request: Request, _user=Depends(get_current_user)):
     contract § A1.10): ``{"version", "channels", "parts"}``, cleaned to the schema.
     Any signed-in user may read it; ETag = content hash, 304 when unchanged."""
     from fastapi.responses import JSONResponse, Response
-    from app.core.http_files import etag_matches
     from app.core.section_art import etag as _art_etag, payload as _art_payload
 
     body = _art_payload()
@@ -3881,8 +3878,14 @@ def get_terrain_route(user=Depends(get_current_user)):
 _LAYER_KEY_WARNED: Dict[str, bool] = {}
 
 
+def _signature_etag(sig: str, *shape: Any) -> str:
+    """ETag of a payload that is a function of its world signature ``sig`` and of ``shape``, the constants of the
+    code it was built with (a new server version may ship other ones under the same signature)."""
+    return f'"{sig}-{hashlib.md5(repr(shape).encode()).hexdigest()[:8]}"'
+
+
 @router.get("/play/terrain-layers")
-def get_terrain_layers_route(keys: str = "", user=Depends(get_current_user)):
+def get_terrain_layers_route(request: Request, keys: str = "", user=Depends(get_current_user)):
     """The BAKED LAYER CUT of the ground — id + sd masks (E3, § G3).
 
     Auth and fog exactly like ``/play/terrain``: any logged-in user, never
@@ -3917,10 +3920,22 @@ def get_terrain_layers_route(keys: str = "", user=Depends(get_current_user)):
     client already knows they are bare ground, the same bargain
     ``/play/heightfield/tiles`` strikes.
     ``_json_off_loop`` keeps JSON encoding and rendering off the event loop.
+
+    THE INDEX CARRIES AN ETAG made of its ``sig``; a matching ``If-None-Match`` is answered 304 without building it.
     """
     from app.core import terrain_layers
     if not (keys or "").strip():
-        return _json_off_loop(terrain_layers.index_payload())
+        def index_headers(sig: str) -> Dict[str, str]:
+            return {"ETag": _signature_etag(sig, terrain_layers.format_block("")), "Cache-Control": "no-cache"}
+        asked = request.headers.get("if-none-match")
+        if asked:
+            headers = index_headers(terrain_layers.layers_sig())
+            if etag_matches(asked, headers["ETag"]):
+                return Response(status_code=304, headers=headers)
+        payload = terrain_layers.index_payload()
+        response = _json_off_loop(payload)
+        response.headers.update(index_headers(payload["sig"]))
+        return response
     from app.core.heightfield import overflow_tile_keys, unusable_tile_tokens
     junk = unusable_tile_tokens(keys)
     if junk and not _LAYER_KEY_WARNED.get("junk"):
@@ -4009,7 +4024,7 @@ def _json_in_slices(payload: Dict[str, Any], bulk: str) -> Response:
 
 
 @router.get("/play/heightfield")
-def get_heightfield_route(user=Depends(get_current_user)):
+def get_heightfield_route(request: Request, user=Depends(get_current_user)):
     """The world relief as a grid of support points (§ A16).
 
     Auth and fog exactly like ``/play/terrain``: any logged-in user, never
@@ -4043,9 +4058,17 @@ def get_heightfield_route(user=Depends(get_current_user)):
     on the EVENT LOOP even for a plain ``def`` (2026-10-19 watchdog).
     One JSONResponse dump in the worker still held the GIL for ~120 ms;
     sliced dumps keep the loop free, encoding overview rows one at a time.
+
+    CARRIES AN ETAG made of the height signature; a matching ``If-None-Match`` is answered 304 without a raster. The
+    signature is read BEFORE the payload is built: a write landing in between leaves newer ground under the older
+    tag, which the next request corrects.
     """
-    from app.core.heightfield import (TILE_M, TILE_STEP_M, get_field,
-                                      index_stats_payload, tile_index_keys)
+    from app.core.heightfield import (MIP_LEVELS_M, TILE_M, TILE_STATS_MAX, TILE_STEP_M, current_sig,
+                                      get_field, index_stats_payload, tile_index_keys)
+    headers = {"ETag": _signature_etag(current_sig(), TILE_M, TILE_STEP_M, MIP_LEVELS_M, TILE_STATS_MAX),
+               "Cache-Control": "no-cache"}
+    if etag_matches(request.headers.get("if-none-match"), headers["ETag"]):
+        return Response(status_code=304, headers=headers)
     field = get_field()
     payload = {
         "origin_x": field.get("origin_x", 0.0),
@@ -4065,7 +4088,9 @@ def get_heightfield_route(user=Depends(get_current_user)):
         # the overview grid sees exactly the fields it always saw.
         **index_stats_payload(),
     }
-    return _json_in_slices(payload, "heights")
+    response = _json_in_slices(payload, "heights")
+    response.headers.update(headers)
+    return response
 
 
 #: One-shot state of the two warnings below, one flag per channel — the route

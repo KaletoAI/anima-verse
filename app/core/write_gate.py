@@ -79,6 +79,11 @@ def syncs() -> int:
     return _syncs
 
 
+def sync_in_progress() -> bool:
+    """A sync waits for the gate or holds it. For background work that would rather look again later than wait inside."""
+    return _sync is not None
+
+
 def applies() -> bool:
     """Whether this world has a gate. A damaged variant has none: no sync runs in it."""
     try:

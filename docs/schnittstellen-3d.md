@@ -6582,6 +6582,8 @@ Downsampling.
   "tile_stats": { "1,0": { "min": -9.0, "max": 10.445,
                            "err": [0.5862, 0.85, 1.0, 1.1636, 3.3132] } },
   "tile_stats_complete": true }   // false: der Rest kommt mit den Kacheln
+// Antwort trägt einen ETag aus der Signatur, `If-None-Match` ergibt 304 ohne Raster;
+// ebenso der Index von `GET /play/terrain-layers` (ohne `keys`).
 
 // GET /play/heightfield/tiles?keys=tx:tz,tx:tz   (BATCH_MAX 64 Schlüssel)
 { "sig": "…", "tile_m": 256.0, "step_m": 2.0,

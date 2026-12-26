@@ -1093,8 +1093,13 @@ async def lifespan(app: FastAPI):
     from app.core import loop_guard
     loop_guard.register_server_loop()
 
+    # Last: nothing at boot waits for it.
+    from app.core import map_warmup
+    map_warmup.start()
+
     yield
 
+    map_warmup.stop()
     loop_guard.unregister()
     event_loop_watchdog.stop()
     _consolidation_task.cancel()

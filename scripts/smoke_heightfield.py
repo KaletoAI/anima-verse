@@ -631,6 +631,7 @@ THE SHAPES USED BELOW (step 4 m, the default, throughout)
 Usage:  ./.venv/bin/python scripts/smoke_heightfield.py
 """
 import asyncio
+from types import SimpleNamespace
 import json
 import math
 import os
@@ -1071,7 +1072,7 @@ check("...and the limits are the same ones the walk gate reads",
      (areas_payload["max_slope_deg"], areas_payload["max_step_height_m"]),
      (relief.get_max_slope_deg(), relief.get_max_step_height_m()))
 
-payload = route_json(get_heightfield_route(user={"role": "user"}))
+payload = route_json(get_heightfield_route(SimpleNamespace(headers={}), user={"role": "user"}))
 # The three pyramid fields are ADDITIVE (E1, § G2): everything a pre-E1
 # client read is still there and still means the same thing.
 check("payload keys", sorted(payload.keys()),

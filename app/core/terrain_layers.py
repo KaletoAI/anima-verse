@@ -1386,7 +1386,7 @@ def index_payload() -> Dict[str, Any]:
                 _INDEX = cached
     model = world_model()
     return {
-        **_format_block(sig),
+        **format_block(sig),
         "layers": model.layers,
         "overview": cached[2],
         "tile_keys": [_format_key(tx, tz) for tx, tz in cached[1]],
@@ -1409,10 +1409,10 @@ def batch_payload(keys: Sequence[Tuple[int, int]]) -> Dict[str, Any]:
         if (tx, tz) not in index:
             continue
         tiles[_format_key(tx, tz)] = get_tile(tx, tz, sig)
-    return {**_format_block(sig), "layers": model.layers, "tiles": tiles}
+    return {**format_block(sig), "layers": model.layers, "tiles": tiles}
 
 
-def _format_block(sig: str) -> Dict[str, Any]:
+def format_block(sig: str) -> Dict[str, Any]:
     """The numbers a renderer needs to READ the bytes — shipped with every
     answer, because a client that guessed them would decode a different
     landscape than the one that was baked."""
