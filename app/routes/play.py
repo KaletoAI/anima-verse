@@ -20,7 +20,7 @@ from pydantic import BaseModel, StrictStr
 from app.core import avatar_position, users
 from app.core.auth_dependency import get_current_user, require_admin
 from app.core.body_slots import DEFAULT_PIECE_SLOT_LABELS
-from app.core.log import get_logger
+from app.core.log import get_logger, swallowed
 from app.core.perception import STORYTELLER_SPEAKER
 
 logger = get_logger("play")
@@ -2409,11 +2409,11 @@ def _state_block(name: str, lang: str = "en") -> dict:
     try:
         blk["mood"] = get_character_current_feeling(name) or ""
     except Exception:
-        pass
+        swallowed(logger, "play._state_block: mood")
     try:
         blk["activity"] = get_effective_activity(name) or ""
     except Exception:
-        pass
+        swallowed(logger, "play._state_block: activity")
     try:
         from app.core.pose_catalog import needs_place
         held = places.place_of(name)
@@ -2422,7 +2422,7 @@ def _state_block(name: str, lang: str = "en") -> dict:
             blk["place_group"] = held["group"]
             blk["place_phrase"] = places.phrase_for(held)
     except Exception:
-        pass
+        swallowed(logger, "play._state_block: place")
     try:
         from app.core.interaction_engine import get_interaction, members_of
         from app.core.pose_catalog import pose_label
@@ -2437,11 +2437,11 @@ def _state_block(name: str, lang: str = "en") -> dict:
                                   "meters": (pose_scene.meters(run["id"], name)
                                              if run.get("execution_kind") != "prop_action" else [])}
     except Exception:
-        pass
+        swallowed(logger, "play._state_block: interaction")
     try:
         blk["profile_image"] = get_character_profile_image(name) or ""
     except Exception:
-        pass
+        swallowed(logger, "play._state_block: profile image")
     try:
         from app.routes.characters import get_status_effects_route
         s = get_status_effects_route(name)
@@ -2449,12 +2449,12 @@ def _state_block(name: str, lang: str = "en") -> dict:
         blk["bar_meta"] = s.get("bar_meta", {}) or {}
         blk["stat_boosts"] = s.get("stat_boosts", {}) or {}
     except Exception:
-        pass
+        swallowed(logger, "play._state_block: status effects")
     try:
         from app.core.character_ops import build_active_conditions
         blk["conditions"] = build_active_conditions(name).get("conditions", []) or []
     except Exception:
-        pass
+        swallowed(logger, "play._state_block: conditions")
     return blk
 
 

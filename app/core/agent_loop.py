@@ -48,7 +48,7 @@ from app.core.turn_trace import begin_trace, bind_trace, set_trace
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from app.core.config_schema import field_default
-from app.core.log import get_logger
+from app.core.log import get_logger, swallowed
 from app.core.perception import CONTENTLESS_KINDS, STORYTELLER_SPEAKER
 
 logger = get_logger("agent_loop")
@@ -2718,30 +2718,35 @@ def _loop_gates() -> tuple:
 
 
 def _is_paused() -> bool:
-    """Pause autonomous turns and ordinary room reactions."""
+    """Pause autonomous turns and ordinary room reactions. Paused as well when that cannot be read, like
+    ``_is_reaction_paused``."""
     try:
         from app.models.world import is_world_frozen
-        if is_world_frozen():
+        if is_world_frozen(strict=True):
             return True
     except Exception:
-        pass
+        swallowed(logger, "agent_loop._is_paused")
+        return True
     return _is_reaction_paused()
 
 
 def _is_reaction_paused() -> bool:
-    """Queue pause and world sleep block even explicitly requested answers."""
+    """Queue pause and world sleep block even explicitly requested answers. A state that cannot be read counts as
+    paused: a turn nobody may take writes into the world, a missed one comes back with the next beat."""
     try:
         from app.models.world import is_world_sleeping
-        if is_world_sleeping():
+        if is_world_sleeping(strict=True):
             return True
     except Exception:
-        pass
+        swallowed(logger, "agent_loop._is_reaction_paused: world sleep")
+        return True
     try:
         from app.core.task_queue import get_task_queue
         tq = get_task_queue()
         return bool(tq and tq.is_paused("default"))
     except Exception:
-        return False
+        swallowed(logger, "agent_loop._is_reaction_paused: queue pause")
+        return True
 
 
 def _chat_llm_available() -> bool:
@@ -2853,12 +2858,14 @@ def _minutes_since_last_chat_with_avatar(character_name: str) -> Optional[float]
 
 def _out_of_world(character_name: str) -> bool:
     """A pooled or DORMANT character stands nowhere: it never thinks, is
-    never bumped and never answers (linked characters, spec anti-goals)."""
+    never bumped and never answers (linked characters, spec anti-goals).
+    Nor does one whose status cannot be read: two bodies of one mind would act."""
     try:
         from app.models.character import get_character_status, is_out_of_world
-        return is_out_of_world(get_character_status(character_name))
+        return is_out_of_world(get_character_status(character_name, strict=True))
     except Exception:
-        return False
+        swallowed(logger, "agent_loop._out_of_world")
+        return True
 
 
 def _is_agent_eligible(character_name: str) -> bool:
@@ -2874,7 +2881,7 @@ def _is_agent_eligible(character_name: str) -> bool:
         if is_player_controlled(character_name):
             return False
     except Exception:
-        pass
+        swallowed(logger, "agent_loop._is_agent_eligible: avatar")
     # Avatar-only presence: not controlled -> stays gone, no autonomous
     # acting and NOT pulled back via wake_from_offmap.
     try:
@@ -2883,7 +2890,7 @@ def _is_agent_eligible(character_name: str) -> bool:
         if str(cfg.get("avatar_only_presence", "")).strip().lower() == "true":
             return False
     except Exception:
-        pass
+        swallowed(logger, "agent_loop._is_agent_eligible: config")
     try:
         from app.models.character import is_character_sleeping, wake_from_offmap
         if is_character_sleeping(character_name):
@@ -2892,12 +2899,13 @@ def _is_agent_eligible(character_name: str) -> bool:
         # Pull them back lazily so the loop works with them normally afterwards.
         wake_from_offmap(character_name)
     except Exception:
-        pass
+        swallowed(logger, "agent_loop._is_agent_eligible: sleep")
     try:
         from app.models.character_template import is_feature_enabled
         if not is_feature_enabled(character_name, "thoughts_enabled"):
             return False
     except Exception:
+        swallowed(logger, "agent_loop._is_agent_eligible: thoughts_enabled")
         return False
     return True
 
@@ -2959,7 +2967,7 @@ def _is_respond_eligible(character_name: str) -> bool:
         if is_player_controlled(character_name):
             return False
     except Exception:
-        pass
+        swallowed(logger, "agent_loop._is_respond_eligible: avatar")
     return True
 
 

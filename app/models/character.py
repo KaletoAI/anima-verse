@@ -19,7 +19,7 @@ import math
 import threading
 import uuid
 
-from app.core.log import get_logger
+from app.core.log import get_logger, swallowed
 from app.core.character_name import (JS_NULL_NAMES, LEGACY_PLACEHOLDER_NAME,
                                      RESERVED_NAMES as _RESERVED_NAMES,
                                      character_name_problem)
@@ -379,6 +379,7 @@ def _load_character_state(character_name: str, *, strict: bool = False) -> Dict[
             except Exception:
                 if strict:
                     raise
+                swallowed(logger, "character._load_character_state: meta")
                 meta = {}
             for k in _STATE_META_KEYS:
                 if k in meta:
@@ -386,7 +387,7 @@ def _load_character_state(character_name: str, *, strict: bool = False) -> Dict[
     except Exception:
         if strict:
             raise
-        pass
+        swallowed(logger, "character._load_character_state: row")
     # Remove None placeholders so profile.get(k) reports missing keys.
     return {k: v for k, v in result.items() if v is not None}
 
@@ -446,7 +447,7 @@ def _load_character_profile(character_name: str, *, strict: bool = False) -> Dic
             except Exception:
                 if strict:
                     raise
-                pass
+                swallowed(logger, "character._load_character_profile: config")
             # Inject the template name from its column: is_feature_enabled()
             # reads profile["template"] to resolve feature defaults. Without
             # it every character would use human-default with features off.
@@ -959,9 +960,10 @@ def list_temporary_npcs() -> List[str]:
     return [n for n in list_available_characters() if is_temporary_npc(n)]
 
 
-def get_character_status(character_name: str) -> str:
+def get_character_status(character_name: str, *, strict: bool = False) -> str:
     """Lifecycle status of the character row: '' (in the world), 'pooled',
-    'dormant' or 'retired' (see ``OUT_OF_WORLD_STATUSES``)."""
+    'dormant' or 'retired' (see ``OUT_OF_WORLD_STATUSES``). A read error answers '' as well — or raises with
+    ``strict``, for a caller that must not take "unreadable" for "in the world"."""
     if not character_name:
         return ""
     try:
@@ -969,8 +971,10 @@ def get_character_status(character_name: str) -> str:
             "SELECT COALESCE(status,'') FROM characters WHERE name=?",
             (character_name,)).fetchone()
         return (row[0] or "") if row else ""
-    except Exception as e:
-        logger.debug("get_character_status(%s): %s", character_name, e)
+    except Exception:
+        if strict:
+            raise
+        swallowed(logger, "character.get_character_status")
         return ""
 
 
@@ -1493,6 +1497,7 @@ def get_character_config(character_name: str, *, profile=None,
     except Exception:
         if strict:
             raise
+        swallowed(logger, "character.get_character_config: profile")
         _prof = {}
 
     # Inject the profile language as tts_language (profile takes precedence).
@@ -1913,6 +1918,7 @@ def _room_in_location(room_id: str, location_id: str) -> bool:
         loc = get_location_by_id(location_id) or {}
         return any((r.get("id") or "") == room_id for r in (loc.get("rooms") or []))
     except Exception:
+        swallowed(logger, "character._room_in_location")
         return False
 
 
@@ -3149,7 +3155,7 @@ def get_effective_activity(character_name: str,
         if is_character_sleeping(character_name, profile=profile):
             return "Sleeping"
     except Exception:
-        pass
+        swallowed(logger, "character.get_effective_activity")
     return profile.get("pose_flavor") or profile.get("pose_key") or ""
 
 
@@ -3167,7 +3173,7 @@ def get_effective_pose_key(character_name: str,
         if is_character_sleeping(character_name, profile=profile):
             return "sleeping"
     except Exception:
-        pass
+        swallowed(logger, "character.get_effective_pose_key")
     return get_character_pose_key(character_name, profile=profile)
 
 
@@ -3792,10 +3798,12 @@ def _load_outfits_file(character_name: str) -> List[Dict]:
         try:
             pieces = json.loads(r[2] or "[]")
         except Exception:
+            swallowed(logger, "character._load_outfits_file: pieces")
             pieces = []
         try:
             meta = json.loads(r[4] or "{}")
         except Exception:
+            swallowed(logger, "character._load_outfits_file: meta")
             meta = {}
         outfit = {
             "id": r[0],
@@ -4337,6 +4345,7 @@ def character_exists(name: str) -> bool:
     try:
         return n in {c.lower() for c in list_existing_characters()}
     except Exception:
+        swallowed(logger, "character.character_exists")
         return False
 
 
@@ -4557,6 +4566,7 @@ def list_active_journeys() -> List[Dict[str, Any]]:
             try:
                 journey = json.loads(journey_raw)
             except Exception:
+                swallowed(logger, "character.list_active_journeys: journey")
                 journey = None
         out.append({
             "name": name,
@@ -4886,7 +4896,7 @@ def get_character_skill_config(character_name: str, skill_name: str) -> Dict[str
         try:
             return json.loads(config_path.read_text())
         except:
-            pass
+            swallowed(logger, "character.get_character_skill_config")
 
     return {}
 
@@ -5220,7 +5230,7 @@ def get_character_daily_schedule(character_name: str, *, strict: bool = False) -
             except Exception:
                 if strict:
                     raise
-                pass
+                swallowed(logger, "character.get_character_daily_schedule: json file")
             schedule = meta if isinstance(meta, dict) and "slots" in meta else {"character": character_name}
             schedule["enabled"] = bool(row[0])
             try:
@@ -5230,6 +5240,7 @@ def get_character_daily_schedule(character_name: str, *, strict: bool = False) -
             except Exception:
                 if strict:
                     raise
+                swallowed(logger, "character.get_character_daily_schedule: slots")
                 schedule["slots"] = []
     except Exception as e:
         if strict:
@@ -5241,7 +5252,7 @@ def get_character_daily_schedule(character_name: str, *, strict: bool = False) -
             try:
                 schedule = json.loads(path.read_text(encoding="utf-8"))
             except Exception:
-                pass
+                swallowed(logger, "character.get_character_daily_schedule: json file")
     schedule["slots"] = _normalize_schedule_slots(schedule.get("slots"))
     schedule.setdefault("enabled", False)
     return schedule
@@ -5547,6 +5558,7 @@ def is_character_sleeping(character_name: str,
             profile = get_character_profile(character_name) or {}
         return bool(profile.get("is_sleeping"))
     except Exception:
+        swallowed(logger, "character.is_character_sleeping")
         return False
 
 

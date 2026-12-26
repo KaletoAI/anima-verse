@@ -805,9 +805,9 @@ WORLD_SLEEPING_KEY = "world_sleeping"
 WORLD_SLEEP_PRIOR_KEY = "world_sleep_prior"
 
 
-def is_world_sleeping() -> bool:
-    """Return whether world sleep mode is active."""
-    return get_world_setting(WORLD_SLEEPING_KEY, "0") == "1"
+def is_world_sleeping(*, strict: bool = False) -> bool:
+    """Return whether world sleep mode is active. ``strict`` raises when it cannot be read."""
+    return get_world_setting(WORLD_SLEEPING_KEY, "0", strict=strict) == "1"
 
 
 def set_world_sleeping(sleeping: bool) -> None:

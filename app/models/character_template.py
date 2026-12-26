@@ -21,7 +21,7 @@ from threading import RLock
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
 
-from app.core.log import get_logger
+from app.core.log import get_logger, swallowed
 
 logger = get_logger("char_template")
 
@@ -310,7 +310,7 @@ def is_feature_enabled(character_name: str, feature: str, *, profile=None, confi
                     return val.lower() in ("true", "1", "yes", "ja")
                 return bool(val)
         except Exception:
-            pass
+            swallowed(logger, "character_template.is_feature_enabled: config")
         # 2) Template default
         profile = profile if profile is not None else (get_character_profile(character_name) or {})
         tmpl_name = profile.get("template", "human-default")
@@ -319,6 +319,7 @@ def is_feature_enabled(character_name: str, feature: str, *, profile=None, confi
             return True
         return bool(features.get(feature, True))
     except Exception:
+        swallowed(logger, "character_template.is_feature_enabled: template")
         return True
 
 

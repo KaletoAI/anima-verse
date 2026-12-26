@@ -27,7 +27,7 @@ from app.core import read_scope
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from app.core.log import get_logger
+from app.core.log import get_logger, swallowed
 from app.core.db import get_connection, transaction
 from app.core.play_origin import ORIGIN_KEY, add_units, item_origin, take_units
 
@@ -210,6 +210,7 @@ def get_shared_items_meta(*, strict: bool = False) -> Dict[str, Any]:
     except Exception:
         if strict:
             raise
+        swallowed(logger, "inventory.get_shared_items_meta")
         return {}
     if not isinstance(data, dict):
         return {}
@@ -280,7 +281,7 @@ def _load_items(*, strict: bool = False) -> List[Dict[str, Any]]:
             except Exception:
                 if strict:
                     raise
-                pass
+                swallowed(logger, "inventory._load_items: meta")
             item = {
                 "id": r[0],
                 "name": r[1],
@@ -298,7 +299,7 @@ def _load_items(*, strict: bool = False) -> List[Dict[str, Any]]:
             except Exception:
                 if strict:
                     raise
-                pass
+                swallowed(logger, "inventory._load_items: pieces")
             try:
                 slots = json.loads(r[5] or "[]")
                 if slots:
@@ -306,7 +307,7 @@ def _load_items(*, strict: bool = False) -> List[Dict[str, Any]]:
             except Exception:
                 if strict:
                     raise
-                pass
+                swallowed(logger, "inventory._load_items: slots")
             items.append(item)
         return items
     except Exception as e:
@@ -322,6 +323,7 @@ def _load_items(*, strict: bool = False) -> List[Dict[str, Any]]:
             return [{"world_placeable": False, "world_size_m": None, **it}
                     for it in data.get("items", [])]
         except Exception:
+            swallowed(logger, "inventory._load_items: json file")
             return []
 
 
@@ -414,7 +416,7 @@ def get_item(item_id: str, *, strict: bool = False) -> Optional[Dict[str, Any]]:
             except Exception:
                 if strict:
                     raise
-                pass
+                swallowed(logger, "inventory.get_item: meta")
             item = {
                 "id": row[0],
                 "name": row[1],
@@ -432,7 +434,7 @@ def get_item(item_id: str, *, strict: bool = False) -> Optional[Dict[str, Any]]:
             except Exception:
                 if strict:
                     raise
-                pass
+                swallowed(logger, "inventory.get_item: pieces")
             return item
     except Exception as e:
         if strict:
@@ -2009,6 +2011,10 @@ def remove_item_everywhere(item_id: str) -> dict:
 # 3. CHARACTER INVENTORY
 # ============================================================
 
+#: How many entries a character carries at most; outfit pieces are not counted (``add_to_inventory``).
+MAX_SLOTS = 20
+
+
 def _load_inventory(character_name: str, *, strict: bool = False) -> Dict[str, Any]:
     """Load a character inventory from the database. A DB error is logged
     and reads as an empty inventory — or raises with ``strict`` (a boot
@@ -2026,7 +2032,7 @@ def _load_inventory(character_name: str, *, strict: bool = False) -> Dict[str, A
             try:
                 meta = json.loads(r[3] or "{}")
             except Exception:
-                pass
+                swallowed(logger, "inventory._load_inventory: item meta")
             entry = {
                 "item_id": r[0],
                 "quantity": r[1] or 1,
@@ -2034,25 +2040,13 @@ def _load_inventory(character_name: str, *, strict: bool = False) -> Dict[str, A
                 **meta,
             }
             inventory.append(entry)
-        # Read max_slots from character_state when available.
-        max_slots = 20
-        try:
-            row = conn.execute(
-                "SELECT state_json FROM character_state WHERE character_name=?",
-                (character_name,),
-            ).fetchone()
-            if row and row[0]:
-                st = json.loads(row[0])
-                max_slots = int(st.get("max_inventory_slots", 20))
-        except Exception:
-            pass
-        return {"inventory": inventory, "max_slots": max_slots, "last_updated": None}
+        return {"inventory": inventory, "max_slots": MAX_SLOTS, "last_updated": None}
     except Exception as e:
         if strict:
             raise
         # No JSON fallback reader: the DB is the only source of character data.
         logger.warning("_load_inventory DB error for %s: %s", character_name, e)
-        return {"inventory": [], "max_slots": 20, "last_updated": None}
+        return {"inventory": [], "max_slots": MAX_SLOTS, "last_updated": None}
 
 
 def _load_inventory_for_write(character_name: str) -> Optional[Dict[str, Any]]:
@@ -2577,7 +2571,7 @@ def has_item(character_name: str, item_id: str, *, strict: bool = False) -> bool
     except Exception:
         if strict:
             raise
-        pass
+        swallowed(logger, "inventory.has_item")
     data = _load_inventory(character_name)
     return any(e.get("item_id") == item_id for e in data.get("inventory", []))
 
