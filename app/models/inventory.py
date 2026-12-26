@@ -2263,6 +2263,25 @@ def _obtain_method(name: str) -> str:
     return name if name in VALID_OBTAIN_METHODS else "manual"
 
 
+def _stack_room(item: Dict[str, Any], held: int) -> int:
+    """How many units a stack of ``held`` still takes up to ``max_stack``."""
+    return max(0, int(item.get("max_stack", 99) or 1) - held)
+
+
+def _units_that_fit(character_name: str, item: Dict[str, Any], quantity: int) -> Optional[int]:
+    """How many of ``quantity`` units the character can still hold of this item:
+    a stack takes up to ``max_stack``, an item that does not stack is held
+    once. The slots are ``_add_units``' question. None when the inventory could
+    not be read. Holds only as long as the caller holds the profile lock."""
+    data = _load_inventory_for_write(character_name)
+    if data is None:
+        return None
+    held = _entry_of(data, item["id"])
+    if item.get("stackable"):
+        return min(quantity, _stack_room(item, held.get("quantity", 1) if held else 0))
+    return 0 if held else quantity
+
+
 def _add_units(character_name: str, item: Dict[str, Any], quantity: int, *,
                obtained_from: str, obtained_method: str,
                locked: bool = False) -> Optional[int]:
@@ -2270,7 +2289,9 @@ def _add_units(character_name: str, item: Dict[str, Any], quantity: int, *,
 
     Returns the change of the stored quantity (0 for a stack already at
     ``max_stack``), or None when nothing was stored: the inventory is full, or
-    it could not be read or written. The caller signals the change.
+    it could not be read or written. The caller signals the change. What does not
+    fit is not kept: whoever moves units that exist elsewhere asks
+    ``_units_that_fit`` first.
     """
     from app.core.keyed_lock import keyed_lock
     item_id = item["id"]
@@ -2281,10 +2302,12 @@ def _add_units(character_name: str, item: Dict[str, Any], quantity: int, *,
         held = _entry_of(data, item_id)
         before = held.get("quantity", 1) if held else 0
 
-        # Increase an existing stack unless locked:
-        # forced casts require a separate instance.
-        if held and item.get("stackable") and not locked:
-            held["quantity"] = min(before + quantity, item.get("max_stack", 99))
+        # One row per item id: more of a stackable item joins the stack, and a
+        # locked arrival locks it.
+        if held and item.get("stackable"):
+            held["quantity"] = before + min(quantity, _stack_room(item, before))
+            if locked:
+                held["locked"] = True
             if not _write_inventory_rows(character_name, upsert=[held]):
                 return None
             return held["quantity"] - before
@@ -2312,10 +2335,9 @@ def _add_units(character_name: str, item: Dict[str, Any], quantity: int, *,
         }
         if locked:
             new_entry["locked"] = True
-        # A second entry with the same item_id (non-stackable item already held,
-        # or a locked add onto a stack) is upserted OVER the stored row, so the
-        # stored quantity is replaced, not increased: the delta is measured
-        # against what was stored before.
+        # A second entry of a non-stackable item is upserted OVER the stored row,
+        # so the stored quantity is replaced, not increased: the delta is
+        # measured against what was stored before.
         if not _write_inventory_rows(character_name, upsert=[new_entry]):
             return None
     logger.info("Item %s added to the inventory of %s%s", item_id, character_name,
@@ -2643,17 +2665,21 @@ def consume_item(character_name: str, item_id: str) -> Dict[str, Any]:
 
 def transfer_item(from_character: str,
     to_character: str,
-    item_id: str,
-    quantity: int = 1) -> bool:
-    """Hand an item over as a character does it: ``move_item`` for an item that
+    item_id: str) -> bool:
+    """Hand one unit over as a character does it: ``move_item`` for an item that
     may be given away and is not locked."""
+    return _hand_over(from_character, to_character, item_id) == ""
+
+
+def _hand_over(from_character: str, to_character: str, item_id: str) -> str:
+    """``transfer_item`` with the answer of ``move_item``."""
     item = get_item(item_id)
     if not item:
-        return False
+        return "not_taken"
     if not item.get("transferable", True):
         logger.info("Item %s cannot be given away", item_id)
-        return False
-    return move_item(from_character, to_character, item_id, quantity) == ""
+        return "not_taken"
+    return move_item(from_character, to_character, item_id)
 
 
 def move_item(from_character: str,
@@ -2665,32 +2691,63 @@ def move_item(from_character: str,
     obtained_from: Optional[str] = None,
     obtained_method: str = "manual",
     locked: bool = False) -> str:
+    """``move_units`` without the count: "" when everything moved, "partial" when
+    the receiver had no room for all of it, "not_taken" or "not_received"."""
+    return move_units(from_character, to_character, item_id, quantity, force=force,
+                      obtained_from=obtained_from, obtained_method=obtained_method,
+                      locked=locked)[0]
+
+
+def move_units(from_character: str,
+    to_character: str,
+    item_id: str,
+    quantity: int = 1,
+    *,
+    force: bool = False,
+    obtained_from: Optional[str] = None,
+    obtained_method: str = "manual",
+    locked: bool = False) -> tuple[str, int]:
     """Move up to ``quantity`` units from one inventory into another.
 
-    Returns "" when they moved, "not_taken" when the sender could not give them
-    (not held, locked without ``force``, failed write), "not_received" when the
-    receiver could not take them. The units leave the sender first, and only
-    what really left arrives; on "not_received" and on an exception the sender
-    has them back. ``obtained_from`` defaults to the sender; ``locked`` locks the
-    entry at the receiver.
+    Returns ``(answer, units that moved)``. The answer is "" when all the sender
+    holds of ``quantity`` moved, "partial" when only some fit at the receiver
+    (a stack up to its ``max_stack``), "not_taken" when the sender could not give
+    them (not held, locked without ``force``, failed write), "not_received" when
+    the receiver could not take any (no room in the stack, an item that does not
+    stack is held already, inventory full). What does not fit never leaves the
+    sender; the units that do leave the sender first, and only what really left
+    arrives; on "not_received" and on an exception the sender has them back.
+    ``obtained_from`` defaults to the sender; ``locked`` locks the entry at the
+    receiver.
 
     Both profile locks are held in sorted-name order, so a caller must not hold
     the lock of the later name alone.
     """
     if from_character == to_character:
-        return "not_taken"
+        return "not_taken", 0
     item = get_item(item_id)
     if not item:
-        return "not_taken"
+        return "not_taken", 0
     if _is_part_item(item) or _is_hair_item(item):
         logger.warning("item %s is worn through its host or a hairstyle, not handed over", item_id)
-        return "not_received"
+        return "not_received", 0
     obtained_method = _obtain_method(obtained_method)
     from app.core.interaction_engine import pair_profile_locks
     with pair_profile_locks(from_character, to_character):
-        taken = _take_units(from_character, item_id, quantity, force=force)
+        data = _load_inventory_for_write(from_character)
+        held = _entry_of(data, item_id) if data else None
+        if held is None or (held.get("locked") and not force):
+            return "not_taken", 0
+        wanted = min(quantity, held.get("quantity", 1))
+        if wanted < 1:
+            return "not_taken", 0
+        fits = _units_that_fit(to_character, item, wanted)
+        if not fits:
+            logger.info("%s cannot carry more of %s, %s keeps it", to_character, item_id, from_character)
+            return "not_received", 0
+        taken = _take_units(from_character, item_id, fits, force=force)
         if taken is None:
-            return "not_taken"
+            return "not_taken", 0
         entry, units = taken
         delta: Optional[int] = None
         try:
@@ -2701,12 +2758,12 @@ def move_item(from_character: str,
             if delta is None:
                 _put_back(from_character, entry, units)
         if delta is None:
-            return "not_received"
+            return "not_received", 0
         _emit_inventory_changed(from_character, item_id, -units)
         _emit_inventory_changed(to_character, item_id, delta)
     if obtained_method != "manual":
         _trigger_secret_reveal(item, to_character)
-    return ""
+    return ("" if units == wanted else "partial"), units
 
 
 def gift_item(from_character: str,
@@ -2723,10 +2780,13 @@ def gift_item(from_character: str,
     if not item:
         return {"success": False, "error": t("This item no longer exists", lang)}
 
-    if not transfer_item(from_character, to_character, item_id, quantity=1):
+    failed = _hand_over(from_character, to_character, item_id)
+    if failed == "not_received":
+        return {"success": False, "error": t("{receiver} cannot carry this any more — you keep it.", lang).format(
+            receiver=to_character)}
+    if failed:
         return {"success": False, "error": t(
-            "The item could not be handed over: it is missing, it cannot be given away, or the other inventory is full",
-            lang)}
+            "The item could not be handed over: it is missing or it cannot be given away", lang)}
 
     rarity = (item.get("rarity") or "common").lower()
     boost = GIFT_RELATIONSHIP_BOOST.get(rarity, 2)
@@ -2803,7 +2863,10 @@ def pick_up_item(character_name: str,
     A hidden room item is pickable only when visible to this character,
     using the same discovery rule as room listings and prompts.
 
-    Returns: {success: bool, error?: str, item_name: str, quantity: int}
+    What the character cannot carry any more (a full stack) stays lying there.
+
+    Returns: {success: bool, error?: str, item_name: str, quantity: int, left: int}
+    (``quantity`` picked up, ``left`` of the wanted units left lying)
     """
     from app.core.i18n import t
     from app.core.keyed_lock import keyed_lock
@@ -2829,6 +2892,9 @@ def pick_up_item(character_name: str,
     if not placement_visible_to(character_name, location_id, room_id, in_room):
         return {"success": False, "error": t("You cannot see that here", lang)}
 
+    # Only what fits is claimed; the inventory side below checks it again.
+    wanted, fits = quantity, _units_that_fit(character_name, item, quantity)
+
     # --- Room side: check and claim in ONE critical section ---------------
     with world_write_lock:
         room_items = get_room_items(location_id, room_id)
@@ -2841,6 +2907,9 @@ def pick_up_item(character_name: str,
             return {"success": False, "error": t("That cannot be taken", lang)}
         if int(in_room.get("quantity", 1) or 1) < quantity:
             return {"success": False, "error": t("There are not that many lying here", lang)}
+        if fits == 0:
+            return {"success": False, "error": t("You cannot carry any more of this", lang)}
+        quantity = quantity if fits is None else fits
         # Remember the placement so a failed hand-over can put it back exactly
         # as it lay (a note or a discovery difficulty must not be lost).
         was_hidden = bool(in_room.get("hidden"))
@@ -2865,9 +2934,10 @@ def pick_up_item(character_name: str,
     # The same key the equip/unequip paths take, so a pickup cannot interleave
     # with a wardrobe change of the same character.
     with keyed_lock("character_profile", character_name):
-        added = add_to_inventory(character_name, item_id, quantity=quantity,
-                                 obtained_from=f"{location_id}/{room_id}",
-                                 obtained_method="found")
+        added = (_units_that_fit(character_name, item, quantity) == quantity
+                 and add_to_inventory(character_name, item_id, quantity=quantity,
+                                      obtained_from=f"{location_id}/{room_id}",
+                                      obtained_method="found"))
     if not added:
         # Hand-over failed (inventory full) — put the claim back. Until this
         # line the item is out of the world; nobody else can take it, because
@@ -2899,7 +2969,7 @@ def pick_up_item(character_name: str,
         logger.debug("pickup memory failed: %s", e)
 
     logger.info("%s picked '%s' up in %s/%s", character_name, item_name, location_id, room_id)
-    return {"success": True, "item_name": item_name, "quantity": quantity}
+    return {"success": True, "item_name": item_name, "quantity": quantity, "left": wanted - quantity}
 
 
 def drop_item(character_name: str,

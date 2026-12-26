@@ -565,12 +565,13 @@ def _move_items(src: str, dst: str, item_ids: Any) -> List[str]:
 
     ``transferable`` and a lock do not block (the swap moves the mind's own
     things into the other body). Worn clothing (``equipped_pieces``) never
-    moves; another equipped item is unequipped on ``src`` first. Returns the
-    ids that moved.
+    moves; another equipped item is unequipped on ``src`` first. What ``dst``
+    cannot hold (a full stack, an item it has already) stays with ``src``.
+    Returns the ids of which something moved.
     """
     from app.core.interaction_engine import profile_locks
     from app.models.inventory import (_load_inventory, get_equipped_items,
-                                      get_equipped_pieces, move_item, unequip_item)
+                                      get_equipped_pieces, move_units, unequip_item)
     moved: List[str] = []
     wanted = [str(i).strip() for i in (item_ids or ()) if str(i).strip()]
     if not wanted:
@@ -588,10 +589,12 @@ def _move_items(src: str, dst: str, item_ids: Any) -> List[str]:
                 continue
             if item_id in get_equipped_items(src):
                 unequip_item(src, item_id, source="linked_swap")
-            failed = move_item(src, dst, item_id, int(entry.get("quantity") or 1), force=True,
-                               locked=bool(entry.get("locked")))
+            quantity = int(entry.get("quantity") or 1)
+            failed, units = move_units(src, dst, item_id, quantity, force=True, locked=bool(entry.get("locked")))
             if failed:
-                logger.warning("swap %s -> %s: %s could not be moved (%s) — stays", src, dst, item_id, failed)
+                logger.warning("swap %s -> %s: %d of %d %s could not be moved (%s) — stays",
+                               src, dst, quantity - units, quantity, item_id, failed)
+            if not units:
                 continue
             moved.append(item_id)
     return moved

@@ -51,6 +51,17 @@ Hand-derived expectations:
       each coin went exactly one way: moved + used = 100.
   [l] A quest takes 2 of Wren's 3 coins for Osric, whose 20 slots are full -> the
       effect fails and Wren keeps 3. For Mira -> Wren 1, Mira 2.
+  [m] What does not fit is never destroyed. "Ore" stacks to 10, "Ring" does not
+      stack.
+      Wren 5 ore, Mira 9, move 5 -> 10 - 9 = 1 fits: "partial", Wren 4, Mira 10.
+      Move again: 0 fit -> "not_received", still 4 and 10. A gift then is refused
+      and names Mira. A locked entry of 2 onto a stack of 3 -> 5, locked.
+      Both hold a ring -> "not_received", both still do. 0 units -> "not_taken".
+      Quest, 4 ore for Mira who holds 8 -> 2 go, Wren keeps 2, both notices say 2.
+      A swap of 4 ore onto 9 -> the id counts as moved, 3 stay; a ring Mira holds
+      already does not move.
+      Pick-up: 5 ore lie in the hall, Wren holds 8, takes 5 -> 2 picked up, 3 left
+      lying, Wren 10. Again -> refused, 3 still lie there. A second ring -> refused.
 """
 import logging
 import os
@@ -315,7 +326,7 @@ empty("Wren")
 put("Wren", COIN, 3)
 with patch.object(inventory, "_add_units", broken):
     try:
-        raised = inventory.transfer_item("Wren", "Mira", COIN, 2)
+        raised = inventory.move_item("Wren", "Mira", COIN, 2)
     except RuntimeError as e:
         raised = str(e)
 check("[j] comes through", raised, "disk gone")
@@ -355,6 +366,57 @@ check("[l] a full receiver", take_for("Osric"), ("failed", False))
 check("[l] the giver keeps them", (rows("Wren"), rows("Osric").get(COIN, 0)), ({COIN: 3}, 0))
 check("[l] a receiver with room", take_for("Mira"), [])
 check("[l] both sides", (rows("Wren"), rows("Mira")), ({COIN: 1}, {COIN: 2}))
+
+print("[m] what does not fit stays")
+ORE = inventory.add_item("Ore", stackable=True, max_stack=10)["id"]
+RING = inventory.add_item("Ring")["id"]
+
+
+def ore():
+    return rows("Wren").get(ORE, 0), rows("Mira").get(ORE, 0)
+
+
+empty("Wren", "Mira")
+put("Wren", ORE, 5)
+put("Mira", ORE, 9)
+check("[m] a part fits", (inventory.move_item("Wren", "Mira", ORE, 5), ore()), ("partial", (4, 10)))
+check("[m] nothing fits", (inventory.move_item("Wren", "Mira", ORE, 5), ore()), ("not_received", (4, 10)))
+gift = inventory.gift_item("Wren", "Mira", ORE)
+check("[m] the refused gift names the receiver", (gift["success"], "Mira" in gift.get("error", ""), ore()),
+      (False, True, (4, 10)))
+put("Wren", ORE, 2, '{"locked": true}')
+put("Mira", ORE, 3)
+check("[m] a locked entry joins the stack",
+      (inventory.move_item("Wren", "Mira", ORE, 2, force=True, locked=True), ore(),
+       inventory._load_inventory("Mira")["inventory"][0].get("locked")), ("", (0, 5), True))
+put("Wren", RING, 1)
+put("Mira", RING, 1)
+check("[m] a second ring", (inventory.move_item("Wren", "Mira", RING), rows("Wren").get(RING), rows("Mira").get(RING)),
+      ("not_received", 1, 1))
+empty("Mira")
+check("[m] zero units", (inventory.move_item("Wren", "Mira", RING, 0), rows("Mira")), ("not_taken", {}))
+put("Wren", ORE, 4)
+put("Mira", ORE, 8)
+notices = []
+with patch.object(quest_effects, "_target_ref", lambda *a: {"item_id": ORE}), \
+        patch.object(quest_effects, "_role_value", lambda *a: "Mira"), \
+        patch.object(quest_effects, "_notify", lambda who, *a, **kw: notices.append((who, kw.get("quantity")))):
+    quest_effects._apply_take_item({"item": "ore", "to": "guard", "quantity": 4}, ctx)
+check("[m] a quest takes what fits", (ore(), notices), ((2, 10), [("Wren", 2), ("Mira", 2)]))
+put("Wren", ORE, 4)
+put("Mira", ORE, 9)
+put("Mira", RING, 1)
+check("[m] a swap", (linked_characters._move_items("Wren", "Mira", [ORE, RING]), ore(), rows("Wren").get(RING)),
+      ([ORE], (3, 10), 1))
+put("Wren", ORE, 8)
+inventory.add_item_to_room("inn", "hall", ORE, quantity=5)
+inventory.add_item_to_room("inn", "hall", RING)
+got = inventory.pick_up_item("Wren", "inn", "hall", ORE, quantity=5)
+check("[m] pick up what fits", (got["success"], got.get("quantity"), got.get("left"), rows("Wren")[ORE], in_hall(ORE)),
+      (True, 2, 3, 10, 3))
+check("[m] pick up at the cap", (inventory.pick_up_item("Wren", "inn", "hall", ORE)["success"], in_hall(ORE)), (False, 3))
+check("[m] pick up a second ring", (inventory.pick_up_item("Wren", "inn", "hall", RING)["success"], in_hall(RING)),
+      (False, 1))
 
 pool.shutdown()
 print(f"\n{'FAIL: ' + ', '.join(FAILURES) if FAILURES else 'ALL GREEN'}")

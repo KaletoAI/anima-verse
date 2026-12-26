@@ -1044,12 +1044,18 @@ def _apply_take_item(params: dict, ctx: EffectContext) -> List[CreatedObject]:
         elif receiver == giver:
             failed = ""
         else:
-            failed = inventory.move_item(giver, receiver, item_id, n,
-                                         obtained_from=f"quest:{ctx.run['id']}", obtained_method="given")
+            # Only what the receiver can hold goes over; the notices name that number.
+            failed, moved = inventory.move_units(giver, receiver, item_id, n,
+                                                 obtained_from=f"quest:{ctx.run['id']}", obtained_method="given")
+            if moved:
+                if moved < n:
+                    logger.info("quest %s: %s took %d of %d %s, %s keeps the rest",
+                                ctx.run["id"], receiver, moved, n, item_id, giver)
+                failed, n = "", moved
     if failed == "not_taken":
         raise EffectFailed(f"Could not take {name} from {giver}", retryable=True)
     if failed:
-        raise EffectFailed(f"{receiver} could not receive {name}: the inventory is full or the write failed")
+        raise EffectFailed(f"{receiver} could not receive {name}: no room for more of it, or the write failed")
 
     try:
         from_lang = get_character_language(giver) or ""

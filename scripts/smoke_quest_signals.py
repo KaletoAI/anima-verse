@@ -47,8 +47,7 @@ Hand-derived expectations:
       item_id is upserted over the row (UNIQUE(character_name, item_id)), so
       the stored quantity stays 1 -> 1 - 1 = 0 -> True, but NO event.
   [k] A locked add onto a stack: add 5 coins -> +5. add(..., 1, locked=True)
-      skips the stack path, the new entry of 1 replaces the stored 5, so
-      1 - 5 = -4 -> one event with delta -4, quantity 1.
+      joins the stack and locks it: 5 + 1 = 6 -> one event with delta +1.
   [l] Max-stack cap: "Pebble" stackable, max_stack 3. add 2 -> +2. add 5 ->
       min(2 + 5, 3) = 3, so only 3 - 2 = +1 landed -> delta +1. add 1 more ->
       min(3 + 1, 3) = 3, delta 0 -> no event, add still returns True.
@@ -264,8 +263,8 @@ def main() -> int:
     inv_events.clear()
     check("locked add returns",
           inventory.add_to_inventory("Mira", coin, 1, locked=True), True)
-    check("delta", last_deltas(), [-4])
-    check("quantity", quantity("Mira", coin), 1)
+    check("delta", last_deltas(), [1])
+    check("quantity", quantity("Mira", coin), 6)
 
     SECTION[0] = "[l]"
     print("[l] max-stack cap")

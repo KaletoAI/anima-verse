@@ -3317,7 +3317,9 @@ def _play_pickup_sync(user, body: Any):
     return {
         "ok": True,
         **res,
-        "message": t("{item} picked up.", lang).format(item=item_label),
+        "message": (t("{quantity} × {item} picked up — you cannot carry more of it.", lang).format(
+            quantity=res["quantity"], item=item_label) if res.get("left")
+            else t("{item} picked up.", lang).format(item=item_label)),
     }
 
 
