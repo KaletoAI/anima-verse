@@ -4871,13 +4871,16 @@ _BASE_ONLY_META = ("base", "created_at", "signature", "source", "lod_error", "di
                    "mesh_token", "mesh_items", "garment_warnings", "texture_signature", "texture_reused")
 
 
-def _snapshot_base_model(character_name: str, bsig: str) -> Dict[str, Any]:
+def _snapshot_base_model(character_name: str, bsig: str, *, need_source: bool = True) -> Dict[str, Any]:
     """The current base model's files, read under the publication lock of
     the REAL model directory (the outfit run is staged on its own
     signature): rigged GLB + sidecar, the unrigged checkpoint, the clean
     prerig source + sidecar when it exists, and the covered variant
     (``model3d/covered/<bsig>.glb`` + sidecar) when it was built from THAT
-    prerig source (``source_sha256``) — else ``covered`` is None."""
+    prerig source (``source_sha256``) — else ``covered`` is None.
+    ``need_source`` False: a base without its unrigged checkpoint (an
+    exported world leaves those out) is taken too, ``unrigged`` None then —
+    only the garment fits read it."""
     from app.core.keyed_lock import keyed_lock
     from app.core.model3d import _read_sidecar
     from app.models.character import get_character_dir
@@ -4888,7 +4891,7 @@ def _snapshot_base_model(character_name: str, bsig: str) -> Dict[str, Any]:
         if not rigged.is_file() or not meta.get("base") or meta.get("rig") != "mixamo" or meta.get("rig_error"):
             raise OutfitError(BASE_MODEL_MISSING)
         unrigged = directory / "unrigged" / f"{bsig}.glb"
-        if not unrigged.is_file():
+        if need_source and not unrigged.is_file():
             raise OutfitError("Base body model has no unrigged source — regenerate the base model")
         prerig = directory / "prerig" / f"{bsig}.glb"
         prerig_bytes = prerig.read_bytes() if prerig.is_file() else None
@@ -4896,7 +4899,8 @@ def _snapshot_base_model(character_name: str, bsig: str) -> Dict[str, Any]:
         covered_meta = _read_sidecar(covered_path) if covered_path.is_file() else {}
         covered = (covered_path.read_bytes() if prerig_bytes is not None and covered_meta.get("source_sha256")
                    == hashlib.sha256(prerig_bytes).hexdigest() else None)
-        return {"rigged": rigged.read_bytes(), "meta": meta, "unrigged": unrigged.read_bytes(),
+        return {"rigged": rigged.read_bytes(), "meta": meta,
+                "unrigged": unrigged.read_bytes() if unrigged.is_file() else None,
                 "prerig": prerig_bytes,
                 "prerig_meta": _read_sidecar(prerig) if prerig.is_file() else {},
                 "covered": covered, "covered_meta": covered_meta if covered is not None else {}}
@@ -4994,7 +4998,7 @@ def build_outfit_model(character_name: str, signature: str, *, force: bool = Fal
         # A dressed temporary NPC has no plain body and needs none (``figure.needs_plain_body``).
         base = None
         if figure_mod.needs_plain_body(figure_mod.delivered_figure(character_name, profile=profile)):
-            base = _snapshot_base_model(character_name, bsig)
+            base = _snapshot_base_model(character_name, bsig, need_source=False)
             if find_ref_image(character_name, _kind("front"), bsig) is None:
                 raise OutfitError(BASE_IMAGES_MISSING)
         front_now = dressed_image(character_name, "front", signature, bsig)
