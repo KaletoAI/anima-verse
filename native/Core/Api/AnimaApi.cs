@@ -72,6 +72,12 @@ public partial interface IWorldSource
     Task<byte[]> GetBytesAsync(string url);
     /// <summary><c>GET /characters/{name}/model3d</c> (§ A7); null on 404 (no model — the normal state).</summary>
     Task<JsonDocument?> GetCharacterModelAsync(string name);
+    /// <summary>
+    /// <c>GET /play/figure-models?names=…&amp;names=…</c> (§ A7): <c>{models: {name: the same object as model3d}}</c> for at most
+    /// <see cref="AnimaApi.FigureModelsMax"/> characters; one the server leaves out is asked for singly. Null = this server
+    /// (or source) has no such route.
+    /// </summary>
+    Task<JsonDocument?> GetFigureModelsAsync(IReadOnlyList<string> names) => Task.FromResult<JsonDocument?>(null);
     /// <summary><c>GET /assets/animation-clips</c> (§ A7/§ A8): <c>{clips: [{kind, role, set, url, loop, …}], locomotion, …}</c>.</summary>
     Task<JsonDocument> GetAnimationClipsAsync();
     /// <summary><c>GET /play/terrain</c> (§ A9): painted areas with their scatter rows, the type catalog, prop boxes.</summary>
@@ -347,6 +353,16 @@ public sealed partial class AnimaApi : IWorldSource, IDisposable
 
     public Task<JsonDocument?> GetCharacterModelAsync(string name)
         => GetJsonOrNull($"/characters/{Uri.EscapeDataString(name)}/model3d");
+
+    /// <summary>Server cap of <c>/play/figure-models</c> (FIGURE_MODELS_MAX).</summary>
+    public const int FigureModelsMax = 64;
+
+    public Task<JsonDocument?> GetFigureModelsAsync(IReadOnlyList<string> names)
+    {
+        if (names.Count == 0 || names.Count > FigureModelsMax)
+            throw new ArgumentOutOfRangeException(nameof(names), $"1..{FigureModelsMax} names per call");
+        return GetJsonOrNull("/play/figure-models?" + string.Join('&', names.Select(n => "names=" + Uri.EscapeDataString(n))));
+    }
 
     public Task<JsonDocument> GetAnimationClipsAsync() => GetJson("/assets/animation-clips");
 

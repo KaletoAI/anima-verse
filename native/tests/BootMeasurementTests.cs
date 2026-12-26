@@ -9,6 +9,7 @@ public sealed class BootMeasurementTests
     [Theory]
     [InlineData("/characters/A/model3d/texture", "texture")]
     [InlineData("/characters/A/model3d/file", "character GLB")]
+    [InlineData("/characters/A/model/hair-strands", "JSON")]
     [InlineData("/assets/props/p/source", "texture")]
     [InlineData("/play/rooms/p/model", "scene GLB")]
     public void ByteCategoriesMatchTheirParseCategories(string path, string category)

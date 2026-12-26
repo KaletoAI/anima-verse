@@ -42,5 +42,5 @@ public sealed class BootMeasurements
          : path.EndsWith("/model", StringComparison.Ordinal) || path.EndsWith("/model.glb", StringComparison.Ordinal)
             || path.EndsWith(".glb", StringComparison.Ordinal) || path.EndsWith(".fbx", StringComparison.Ordinal) ? "scene GLB"
          : path.StartsWith("/assets/audio/", StringComparison.Ordinal) ? "audio"
-         : path.EndsWith(".json", StringComparison.Ordinal) ? "JSON" : "texture";
+         : path.EndsWith(".json", StringComparison.Ordinal) || path.EndsWith("/model/hair-strands", StringComparison.Ordinal) ? "JSON" : "texture";
 }

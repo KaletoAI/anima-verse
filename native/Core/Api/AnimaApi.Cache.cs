@@ -43,7 +43,8 @@ public sealed partial class AnimaApi
             || p.StartsWith("/assets/surface-textures/", StringComparison.Ordinal) || p.StartsWith("/assets/audio/", StringComparison.Ordinal)
             || p.StartsWith("/static/fallback-models/", StringComparison.Ordinal)
             || (p.StartsWith("/characters/", StringComparison.Ordinal) && (p.Contains("/model3d/file", StringComparison.Ordinal)
-                || p.Contains("/model3d/texture", StringComparison.Ordinal) || p.Contains("/images/", StringComparison.Ordinal)))
+                || p.Contains("/model3d/texture", StringComparison.Ordinal) || p.Contains("/images/", StringComparison.Ordinal)
+                || p.EndsWith("/model/hair-strands", StringComparison.Ordinal)))
             || ((p.StartsWith("/play/locations/", StringComparison.Ordinal) || p.StartsWith("/play/rooms/", StringComparison.Ordinal))
                 && p.EndsWith("/model", StringComparison.Ordinal));
     }

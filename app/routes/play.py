@@ -3740,6 +3740,42 @@ def play_worldmap(user=Depends(get_current_user),
     return response
 
 
+#: How many characters one GET /play/figure-models may name (native: AnimaApi.FigureModelsMax).
+FIGURE_MODELS_MAX = 64
+
+
+@router.get("/play/figure-models")
+def play_figure_models(request: Request, names: List[str] = Query(default=[]), user=Depends(get_current_user)):
+    """The model3d answers of several characters in one request, for the start of a 3D client.
+
+    ``names`` is repeated (``?names=A&names=B``), at most FIGURE_MODELS_MAX. Answer
+    ``{"models": {name: <the object of GET /characters/{name}/model3d>}}``, made by that route's own function and open to
+    the same callers: every logged-in user, any character. A name that is no character of this world, or whose answer
+    failed, is left out; the client then asks the single route.
+    """
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+    from app.core.route_limits import MODEL3D_POLL_LIMIT
+    from app.models.character import list_available_characters
+    from app.routes import characters
+    if len(names) > FIGURE_MODELS_MAX:
+        raise HTTPException(status_code=400, detail=f"at most {FIGURE_MODELS_MAX} names per request")
+    known = set(list_available_characters()) if names else set()
+    asked = [name for name in dict.fromkeys(names) if name in known]
+
+    def one(name: str) -> Optional[Dict[str, Any]]:
+        try:
+            return characters.get_character_model3d(name, request)
+        except Exception:  # noqa: BLE001 — one broken character must not take the others' models along
+            logger.exception("Figure models: %s failed", name)
+            return None
+
+    # One worker less than the pool the single route shares: the avatar's own request finds a free slot.
+    with ThreadPoolExecutor(max_workers=max(1, MODEL3D_POLL_LIMIT - 1), thread_name_prefix="figure-models") as pool:
+        answers = list(pool.map(lambda job: job[0].run(one, job[1]), [(contextvars.copy_context(), n) for n in asked]))
+    return _json_off_loop({"models": {name: info for name, info in zip(asked, answers) if info is not None}})
+
+
 @router.get("/play/orders")
 def play_orders(user=Depends(get_current_user), since: int = Query(0),
                 windows: int = Query(0)):

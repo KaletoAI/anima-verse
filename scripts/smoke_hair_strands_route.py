@@ -16,11 +16,12 @@ record_for_fit`` -> the fixture record; ``model3d.find_model3d_serving`` -> a fi
 
 [1] GET /characters/demo/model/hair-strands as a PLAYER session -> 200, body == the fixture bytes (JSON equal),
     ETag == '"<sha>"', Content-Type application/json; again with If-None-Match: '"<sha>"' -> 304, empty body; a
-    weak 'W/"<sha>"' matches too (``etag_matches``); another tag -> 200.
+    weak 'W/"<sha>"' matches too (``etag_matches``); another tag -> 200. Cache-Control: with ``?v=`` = the first 16
+    digits of the sha immutable (the 304 too), with another v or without one no-cache.
 [2] served_file() None -> 404 (also for the admin).
 [3] GET /characters/demo/garments/it1/hair-strands as player -> 403; as admin -> 200 with the same bytes and ETag;
     record_for_fit None -> 404.
-[4] GET /characters/demo/model3d (admin) -> model.hair_strands == {"url": "/characters/demo/model/hair-strands",
+[4] GET /characters/demo/model3d (admin) -> model.hair_strands == {"url": "/characters/demo/model/hair-strands?v=<sha[:16]>",
     "sha256": sha}; served_file() None -> model.hair_strands None.
 [5] scripts/smoke_auth_gate.py still passes (run as a subprocess).
 [6] GET /characters/demo/garments/it1/model (the Hairstyles preview GLB, Ruling H-R5) with ``hair_strands.
@@ -127,6 +128,14 @@ def run_checks(tmp):
     r = player.get(url, headers={"If-None-Match": '"other"'})
     check(r.status_code == 200 and r.content == data, f"[1] another tag -> 200 (got {r.status_code})")
 
+    def policy(query, **headers):
+        return player.get(url + query, headers=headers).headers.get("cache-control")
+    forever = "public, max-age=31536000, immutable"
+    check(policy(f"?v={sha[:16]}") == forever, f"[1] its own v -> immutable (got {policy(f'?v={sha[:16]}')})")
+    check(policy(f"?v={sha[:16]}", **{"If-None-Match": f'"{sha}"'}) == forever, "[1] the 304 of its own v -> immutable")
+    check(policy("?v=0123456789abcdef") == "no-cache" and policy("") == "no-cache" and policy("?v=") == "no-cache",
+          "[1] another v or none -> no-cache")
+
     # [2] no strands
     state["served"] = None
     check(player.get(url).status_code == 404 and admin.get(url).status_code == 404, "[2] served_file None -> 404")
@@ -147,7 +156,7 @@ def run_checks(tmp):
     # [4] the model info
     r = admin.get(f"/characters/{CHAR}/model3d")
     model = (r.json() if r.status_code == 200 else {}).get("model") or {}
-    check(r.status_code == 200 and model.get("hair_strands") == {"url": url, "sha256": sha},
+    check(r.status_code == 200 and model.get("hair_strands") == {"url": f"{url}?v={sha[:16]}", "sha256": sha},
           f"[4] model.hair_strands == {{url, sha256}} (got {r.status_code}, {model.get('hair_strands')})")
     state["served"] = None
     model = (admin.get(f"/characters/{CHAR}/model3d").json() or {}).get("model") or {}

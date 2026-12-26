@@ -427,7 +427,8 @@ Polling, push stream, boot stages (Task 10) — the browser's, ported to `Core/S
   ring, the world props and the scatter before `visible`; there `scenes` and `tiles` mean all of the ring.
 - **What starts when**: with `world` the clip listing, the clips and the models of the first map's characters
   (`FigureManager.PreloadModels`, the avatar first; whoever stands more than 35 m from it with the low model, and its
-  figure begins on that tier), the scene recipes (8 at a time) and the surface library, all
+  figure begins on that tier; the avatar's `/model3d` by itself, those of all others in one
+  `GET /play/figure-models`, singly when the server has no such route), the scene recipes (8 at a time) and the surface library, all
   beside the ground. Places are mounted two at a time, the own ones first. A place asks for all its models at once, the nearest first (`WorldBuilder.RequestModels`).
   Downloads side by side: 8 models of places and scenery (`ModelCache.DownloadWidth`), 12 files in all
   (`AnimaApi.DownloadWidth`). `--check start` holds the answers back one by one and checks this.
@@ -1811,9 +1812,9 @@ Kahan sum); the capsule push inside the step is `Collision.PushOutOfCapsules` (`
 **The runtime (wired, ON wherever a full-tier model names `hair_strands`):**
 
 - the record: `ModelInfo.HairStrands` (api.ts: both `url` and `sha256` non-empty, else none),
-  `IWorldSource.GetHairStrandRecordAsync` (`Core/Api/StrandRecordApi.cs`, 401 announced like every call) and
+  `IWorldSource.GetHairStrandRecordAsync` (`Core/Api/StrandRecordApi.cs`, through the byte cache) and
   `StrandRecordCache` (`Core/Figures/StrandRecordCache.cs`, one per manager, keyed by sha256): 404 = none for good,
-  any other failure, a network error or an `ETag` other than `"<sha256>"` = forgotten and asked again after 30 s
+  any other failure, a network error or bytes with another SHA-256 = forgotten and asked again after 30 s
   (`STRAND_RETRY_MS`), a record of another version = none;
 - the attributes: `StrandGlb.Read` (`Core/Figures/StrandGlb.cs`) reads every primitive carrying `_STRAND*` accessors
   from the plain GLB bytes in the template's parse task, with Godot's kept-vertex order (`KeptVertices`: the

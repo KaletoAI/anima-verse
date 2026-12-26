@@ -637,8 +637,9 @@ def preview_glb(character_name: str, fit_path: Path) -> Optional[Tuple[bytes, st
     return blob, version
 
 
-def strands_url(character_name: str) -> str:
-    return f"/characters/{quote(character_name)}/model/hair-strands"
+def strands_url(character_name: str, sha256: str) -> str:
+    """The record's address with its content version (the first 16 digits of its sha256), like every model file's."""
+    return f"/characters/{quote(character_name)}/model/hair-strands?v={sha256[:16]}"
 
 
 def served_file(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
@@ -681,4 +682,4 @@ def served(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     found = served_file(character_name, profile=profile, path=path)
     if found is None:
         return None
-    return {"url": strands_url(character_name), "sha256": found[1]}
+    return {"url": strands_url(character_name, found[1]), "sha256": found[1]}

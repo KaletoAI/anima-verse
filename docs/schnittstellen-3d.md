@@ -2692,6 +2692,7 @@ GET /play/rooms/{id}/model/meta?location_id=… → { format, rotation, offset_y
 GET /play/rooms/{id}/model?location_id=… → GLB (ETag)
 GET /characters/{name}/model3d      → { model: {url, format, rig,
       low_url?, texture_url?, model_rev}, signature } | 404
+GET /play/figure-models?names=…&names=… → { models: {name: dasselbe Objekt} } (siehe "Mehrere Figuren")
 GET /play/test-figure/meta|/model   → Referenz-Figur der Admin-Vorschau
 GET /assets/props                   → Bare Array (§ A2 Props)
 GET /assets/props/{id}/model        → GLB (ETag; 404 = kein Mesh)
@@ -2719,6 +2720,13 @@ Versionen liefern aktuelle Bytes mit `no-cache`. Passendes `If-None-Match` ergib
 bereitgestellte Dateien per `atomic_replace`, niemals durch In-place-Schreiben.
 Der Prozess-LRU umfasst 4096 Einträge und nutzt Gerät, Inode, Größe, mtime und
 ctime; gleiche Werte innerhalb eines groben Dateisystem-Ticks bleiben ein Restrisiko.
+
+**Mehrere Figuren.** `GET /play/figure-models?names=A&names=B` beantwortet `/characters/{name}/model3d` für bis zu
+64 Charaktere in einer Anfrage: `{"models": {"A": {…}, "B": {…}}}`, je Charakter genau das Objekt der Einzelroute (dieselbe
+Funktion, dasselbe Zugriffsrecht: jeder angemeldete Nutzer). Wer in dieser Welt nicht existiert oder wessen Antwort
+scheitert, fehlt im Objekt; der Client fragt ihn dann einzeln ab. Gedacht für den Start eines Clients (die Figur des
+Spielers fragt er weiterhin einzeln, sie soll nicht auf alle anderen warten); für spätere Änderungen (§ A11a) bleibt die
+Einzelroute. Mehr als 64 Namen: 400. Ein älterer Server hat die Route nicht (404) — dann einzeln fragen.
 
 **Clip-Paket.** `pack` der Clip-Liste nennt eine Datei mit den Bytes aller Clips aus `clips` und
 `alt_clips` (`null` ohne Clips), für einen Client, dem der größte Teil der Bibliothek fehlt; fehlen nur
@@ -14912,7 +14920,8 @@ hair on its skin — never scrambled.
   assembly with grafted hair, or without a record.
 - `GET /characters/{name}/model/hair-strands` (public segment `model`): the record whose sha256 the CURRENT served
   full assembly carries. `ETag: "<sha256>"`, compared with `http_files.etag_matches`; a match is a 304 that reads
-  and builds nothing; 404 is the normal "no strands" state.
+  and builds nothing; 404 is the normal "no strands" state. `model.hair_strands.url` carries `?v=` = the first 16
+  digits of the sha256; only that `v` is `immutable`, another or none is `no-cache`.
 - `GET /characters/{name}/garments/{item_id}/hair-strands` (admin): the record of the Hairstyles preview's fit
   (`garments.preview_path`), built when missing, regardless of Swing; same ETag rule. The hair GET names it as
   `preview_strands_url` (`null` without a preview fit).

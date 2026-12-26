@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -96,6 +97,8 @@ public sealed class ByteCacheTests : IDisposable
     [InlineData("/play/locations/p/model?tier=full", "no-cache", 1)]
     [InlineData("/play/rooms/p/model", "no-cache", 1)]
     [InlineData("/characters/A/images/p.png?transparent=1", "no-cache", 1)]
+    [InlineData("/characters/A/model/hair-strands?v=one", "public, max-age=31536000, immutable", 0)]
+    [InlineData("/characters/A/model/hair-strands", "no-cache", 1)]
     [InlineData("/static/fallback-models/manifest.json", "no-cache", 1)]
     [InlineData("/assets/audio/music.ogg", "no-cache", 1)]
     public async Task RestartReusesBodiesByResponsePolicy(string url, string policy, int requests)
@@ -111,6 +114,41 @@ public sealed class ByteCacheTests : IDisposable
         Assert.Equal(requests, second.Requests);
         Assert.Equal(requests, second.NotModified);
         Assert.DoesNotContain("DO_NOT_STORE", File.ReadAllText(Path.Combine(Cache().DirectoryPath, "index.json")));
+    }
+
+    [Fact]
+    public async Task AStrandRecordIsReadThroughTheCache()
+    {
+        const string url = "/characters/A/model/hair-strands?v=one";
+        var first = new Server { Policy = "public, immutable" };
+        using (var api = new AnimaApi("https://fixture.test", first, Cache())) Assert.Equal(4, (await api.GetHairStrandRecordAsync(url))!.Length);
+        var second = new Server { Policy = "public, immutable" };
+        using (var api = new AnimaApi("https://fixture.test", second, Cache())) Assert.Equal(4, (await api.GetHairStrandRecordAsync(url))!.Length);
+        Assert.Equal((1, 0), (first.Requests, second.Requests));
+    }
+
+    private sealed class Paths(Func<string, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        public List<string> Asked { get; } = new();
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        { Asked.Add(r.RequestUri!.PathAndQuery); return Task.FromResult(answer(Asked[^1])); }
+    }
+
+    [Fact]
+    public async Task MissingRecordAndMissingModelRouteAreNoErrors()
+    {
+        using var api = new AnimaApi("https://fixture.test", new Paths(_ => new HttpResponseMessage(HttpStatusCode.NotFound)), Cache());
+        Assert.Null(await api.GetHairStrandRecordAsync("/characters/A/model/hair-strands"));
+        Assert.Null(await api.GetFigureModelsAsync(new[] { "A" }));
+    }
+
+    [Fact]
+    public async Task TheModelsOfSeveralFiguresAreOneRequest()
+    {
+        var server = new Paths(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"models\":{}}") });
+        using var api = new AnimaApi("https://fixture.test", server, Cache());
+        using var doc = await api.GetFigureModelsAsync(new[] { "Ada Wren", "O'Neil" });
+        Assert.Equal(new[] { "/play/figure-models?names=Ada%20Wren&names=O%27Neil" }, server.Asked);
     }
 
     [Theory]
@@ -153,6 +191,7 @@ public sealed class ByteCacheTests : IDisposable
     [InlineData("/play/worldmap")]
     [InlineData("/assets/animation-clips")]
     [InlineData("/characters/A/model3d")]
+    [InlineData("/play/figure-models?names=A")]
     [InlineData("/play/locations/p/scene")]
     [InlineData("/play/heightfield/tiles?keys=0,0")]
     [InlineData("/play/terrain-layers?keys=0,0")]

@@ -2,17 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using AnimaNative.Api;
 using AnimaNative.Figures;
-using AnimaNative.Sync;
 using Xunit;
 
 namespace AnimaNative.Tests;
 
 /// <summary>
-/// The Godot-free parts of the per-strand hair RUNTIME (stage 4 wiring): the record cache's ETag / retry rules
+/// The Godot-free parts of the per-strand hair RUNTIME (stage 4 wiring): the record cache's hash / retry rules
 /// (the browser scene's deleted smoke_strand_record.mjs [a]–[d], ported case for case), the GLB attribute reader with Godot's
 /// vertex order (an unreferenced vertex dropped, an interleaved buffer view), the vertex-buffer encoding of the upload
 /// (hand values of Godot's octahedral normal) and <c>withoutHairGroups</c>.
@@ -21,57 +22,65 @@ public class StrandRuntimeTests
 {
     // ---- smoke_strand_record.mjs ---------------------------------------------------------------------------------
 
-    private static JsonElement Record(string sha) => JsonDocument.Parse($"{{\"version\":3,\"item_id\":\"hair\",\"fit_sha256\":\"{sha}\"}}").RootElement;
+    private static byte[] Record(string fit, int version = 3) => Encoding.UTF8.GetBytes($"{{\"version\":{version},\"item_id\":\"hair\",\"fit_sha256\":\"{fit}\"}}");
+
+    private static string Sha(byte[] body) => Convert.ToHexString(SHA256.HashData(body)).ToLowerInvariant();
 
     private sealed class Server
     {
-        public readonly Queue<ConditionalAnswer> Answers = new();
+        public readonly Queue<Func<byte[]?>> Answers = new();
         public int Downloads;
-        public Task<ConditionalAnswer> Fetch(string url) { Downloads++; return Task.FromResult(Answers.Dequeue()); }
+        public Task<byte[]?> Fetch(string url)
+        {
+            Downloads++;
+            try { return Task.FromResult(Answers.Dequeue()()); }
+            catch (Exception e) { return Task.FromException<byte[]?>(e); }
+        }
     }
 
     [Fact]
-    public void RecordCacheFollowsTheEtagAndRetryRules()
+    public void RecordCacheFollowsTheHashAndRetryRules()
     {
         var server = new Server();
         double now = 1000;
         var lib = new StrandRecordCache(server.Fetch, () => now);
         const string url = "/characters/demo/model/hair-strands";
+        string a = Sha(Record("a")), c = Sha(Record("c")), old = Sha(Record("e", version: 1));
 
-        // [a] an answer for another sha is not kept; no second download inside the retry time, one after it; [d]
-        server.Answers.Enqueue(new ConditionalAnswer(200, "\"bbb\"", Record("bbb")));
-        Assert.Equal(StrandRecordState.Pending, lib.Get(url, "aaa").State);
-        Assert.Equal(StrandRecordState.Pending, lib.Get(url, "aaa").State);
+        // [a] the bytes of another record are not kept; no second download inside the retry time, one after it; [d]
+        server.Answers.Enqueue(() => Record("b"));
+        Assert.Equal(StrandRecordState.Pending, lib.Get(url, a).State);
+        Assert.Equal(StrandRecordState.Pending, lib.Get(url, a).State);
         Assert.Equal(1, server.Downloads);
-        lib.SetRetryAt("aaa", 0);
-        server.Answers.Enqueue(new ConditionalAnswer(200, "\"aaa\"", Record("aaa")));
-        Assert.Equal(StrandRecordState.Pending, lib.Get(url, "aaa").State);
+        lib.SetRetryAt(a, 0);
+        server.Answers.Enqueue(() => Record("a"));
+        Assert.Equal(StrandRecordState.Pending, lib.Get(url, a).State);
         Assert.Equal(2, server.Downloads);
-        var (state, record) = lib.Get(url, "aaa");
+        var (state, record) = lib.Get(url, a);
         Assert.Equal(StrandRecordState.Ready, state);
-        Assert.Equal("aaa", record!.FitSha256);
+        Assert.Equal("a", record!.FitSha256);
 
         // [b] a 503 is a passing failure: pending, asked again after the retry time
-        server.Answers.Enqueue(new ConditionalAnswer(503, "", null));
-        lib.Get(url, "ccc");
-        Assert.Equal(StrandRecordState.Pending, lib.Get(url, "ccc").State);
+        server.Answers.Enqueue(() => throw new ApiException(503, url, "busy"));
+        lib.Get(url, c);
+        Assert.Equal(StrandRecordState.Pending, lib.Get(url, c).State);
         Assert.Equal(3, server.Downloads);
         now += StrandRecordCache.RetryMs + 1;
-        server.Answers.Enqueue(new ConditionalAnswer(200, "\"ccc\"", Record("ccc")));
-        lib.Get(url, "ccc");
-        Assert.Equal("ccc", lib.Get(url, "ccc").Record!.FitSha256);
+        server.Answers.Enqueue(() => Record("c"));
+        lib.Get(url, c);
+        Assert.Equal("c", lib.Get(url, c).Record!.FitSha256);
 
         // [c] 404 = no strands, no further download
-        server.Answers.Enqueue(new ConditionalAnswer(404, "", null));
+        server.Answers.Enqueue(() => null);
         lib.Get(url, "ddd");
         Assert.Equal(StrandRecordState.None, lib.Get(url, "ddd").State);
         Assert.Equal(5, server.Downloads);
 
         // another record version is none, a network failure is pending
-        server.Answers.Enqueue(new ConditionalAnswer(200, "\"eee\"", JsonDocument.Parse("{\"version\":1}").RootElement));
-        lib.Get(url, "eee");
-        Assert.Equal(StrandRecordState.None, lib.Get(url, "eee").State);
-        var failing = new StrandRecordCache(_ => Task.FromException<ConditionalAnswer>(new IOException("down")), () => now);
+        server.Answers.Enqueue(() => Record("e", version: 1));
+        lib.Get(url, old);
+        Assert.Equal(StrandRecordState.None, lib.Get(url, old).State);
+        var failing = new StrandRecordCache(_ => Task.FromException<byte[]?>(new IOException("down")), () => now);
         failing.Get(url, "fff");
         Assert.Equal(StrandRecordState.Pending, failing.Get(url, "fff").State);
         Assert.Equal(1, failing.Downloads);

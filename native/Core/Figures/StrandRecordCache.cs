@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
-using AnimaNative.Sync;
 
 namespace AnimaNative.Figures;
 
@@ -19,11 +19,11 @@ public enum StrandRecordState
 
 /// <summary>
 /// figures.ts <c>FigureLibrary.strandRecord</c>: strand records by sha256 (<c>model.hair_strands {url, sha256}</c>),
-/// shared by every figure of one model. The URL always serves the CURRENT record with <c>ETag: "&lt;sha256&gt;"</c>
-/// (app/routes/characters.py), so an answer whose ETag is not <c>"&lt;sha&gt;"</c> belongs to another model and is never kept
-/// under this sha; it, a network error and any other non-2xx stay <see cref="StrandRecordState.Pending"/> and are asked
+/// shared by every figure of one model. The URL always serves the CURRENT record (app/routes/characters.py), so bytes
+/// whose SHA-256 is not that sha belong to another model and are never kept under it; they, a network error and any
+/// other non-2xx stay <see cref="StrandRecordState.Pending"/> and are asked
 /// again after <see cref="RetryMs"/>; a 404 is <see cref="StrandRecordState.None"/> for the session; a 200 with the
-/// matching ETag is the record when its version is <see cref="StrandSim.RecordVersion"/>, else None
+/// matching bytes is the record when its version is <see cref="StrandSim.RecordVersion"/>, else None
 /// (the browser scene's deleted smoke_strand_record.mjs [a]–[d]). Godot-free; thread-safe (the fetch may finish on any thread).
 /// </summary>
 public sealed class StrandRecordCache
@@ -31,7 +31,7 @@ public sealed class StrandRecordCache
     /// <summary><c>STRAND_RETRY_MS</c>.</summary>
     public const double RetryMs = 30_000;
 
-    private readonly Func<string, Task<ConditionalAnswer>> _fetch;
+    private readonly Func<string, Task<byte[]?>> _fetch;
     private readonly Func<double> _nowMs;
     private readonly Action<string>? _log;
     private readonly object _lock = new();
@@ -41,9 +41,8 @@ public sealed class StrandRecordCache
     /// <summary>Downloads started (the smoke's <c>downloads</c>).</summary>
     public int Downloads { get; private set; }
 
-    /// <param name="fetch">GET of a server-relative URL: status, ETag and the JSON body (404 / 5xx come back as a
-    /// status; a network failure throws).</param>
-    public StrandRecordCache(Func<string, Task<ConditionalAnswer>> fetch, Func<double> nowMs, Action<string>? log = null)
+    /// <param name="fetch">GET of a server-relative URL: the body, null for a 404; every other failure throws.</param>
+    public StrandRecordCache(Func<string, Task<byte[]?>> fetch, Func<double> nowMs, Action<string>? log = null)
     {
         _fetch = fetch;
         _nowMs = nowMs;
@@ -72,23 +71,31 @@ public sealed class StrandRecordCache
     {
         try
         {
-            var answer = await _fetch(url);
-            if (answer.Status == 404) { Settle(sha256, StrandRecordState.None, null); return; }
-            if (answer.Status < 200 || answer.Status >= 300) { Later(url, sha256, answer.Status.ToString()); return; }
-            if (answer.Etag != $"\"{sha256}\"") { Later(url, sha256, $"ETag {answer.Etag}"); return; }
-            HairStrandRecord? record = null;
-            if (answer.Body is { ValueKind: JsonValueKind.Object } body)
-            {
-                try { record = HairStrandRecord.Parse(body); }
-                catch (StrandMismatch) { record = null; }
-            }
-            Settle(sha256, record is not null && record.Version == StrandSim.RecordVersion ? StrandRecordState.Ready : StrandRecordState.None,
-                   record is not null && record.Version == StrandSim.RecordVersion ? record : null);
+            if (await _fetch(url) is not { } body) { Settle(sha256, StrandRecordState.None, null); return; }
+            // A real record is a megabyte of numbers: not on the caller's thread.
+            var (sha, record) = body.Length > OffThreadBytes ? await Task.Run(() => Read(body)) : Read(body);
+            if (sha != sha256) { Later(url, sha256, $"the bytes are {sha}"); return; }
+            Settle(sha256, record is not null ? StrandRecordState.Ready : StrandRecordState.None, record);
         }
         catch (Exception e)
         {
             Later(url, sha256, e.Message);
         }
+    }
+
+    private const int OffThreadBytes = 1 << 16;
+
+    /// <summary>The hash of the bytes and the record in them (null = none this client can use).</summary>
+    private static (string Sha, HairStrandRecord? Record) Read(byte[] body)
+    {
+        string sha = Convert.ToHexString(SHA256.HashData(body)).ToLowerInvariant();
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var record = HairStrandRecord.Parse(doc.RootElement);
+            return (sha, record.Version == StrandSim.RecordVersion ? record : null);
+        }
+        catch (Exception e) when (e is StrandMismatch or JsonException) { return (sha, null); }
     }
 
     private void Settle(string sha, StrandRecordState state, HairStrandRecord? record)

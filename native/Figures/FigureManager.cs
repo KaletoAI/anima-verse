@@ -1208,7 +1208,8 @@ public partial class FigureManager : Node3D
     /// <summary>
     /// The models of the first world map, fetched and built while the places are still going up: through the figures' own
     /// queue, the avatar first, then by the way to it. The tier follows from that way too (the avatar full); without an avatar
-    /// the start looks at the world from above, so everyone is far away. The figure that appears later finds its template finished
+    /// the start looks at the world from above, so everyone is far away. The avatar's model3d answer is asked for by itself
+    /// (it must not wait for a crowd), those of all others in one request (<see cref="AskTogether"/>). The figure that appears later finds its template finished
     /// (<see cref="LoadModelAsync"/>). A character that would not be drawn (no position, no placed location) is left out.
     /// </summary>
     public void PreloadModels(JsonElement map)
@@ -1219,6 +1220,9 @@ public partial class FigureManager : Node3D
             => row.HasPos ? (row.PosX!.Value, row.PosZ!.Value) : places.TryGetValue(row.LocationId, out var p) ? (p.X, p.Z) : null;
         var rows = CharacterRow.ParseList(map);
         var centre = rows.Where(r => r.Name == avatar).Select(At).FirstOrDefault();
+        var others = new Dictionary<string, TaskCompletionSource<ModelInfo?>>(StringComparer.Ordinal);
+        var jobs = new List<Action>();
+        var together = Task.CompletedTask;
         foreach (var row in rows)
         {
             if (At(row) is not { } at || _figures.ContainsKey(row.Name) || _preloads.ContainsKey(row.Name)) continue;
@@ -1226,9 +1230,12 @@ public partial class FigureManager : Node3D
             var tier = row.Name == avatar ? FigureTier.Full : centre is null ? FigureTier.Low : FigureTiers.Next(FigureTier.Full, Math.Sqrt(way));
             var info = new TaskCompletionSource<ModelInfo?>();
             _preloads[row.Name] = new Preload(row.ModelSig, row.ModelRev, tier, info.Task);
+            if (row.Name != avatar) others[row.Name] = info;
             _preloading++;
-            _ = Run(row, way, tier, info);
+            jobs.Add(() => _ = Run(row, way, tier, info));
         }
+        if (others.Count > 0) together = Task.WhenAll(others.Chunk(AnimaApi.FigureModelsMax).Select(part => AskTogether(part.ToDictionary())));
+        foreach (var job in jobs) job();
 
         async Task Run(CharacterRow row, double way, FigureTier tier, TaskCompletionSource<ModelInfo?> info)
         {
@@ -1236,27 +1243,48 @@ public partial class FigureManager : Node3D
             {
                 try
                 {
-                    var answer = await FetchInfo(row.Name);
-                    info.TrySetResult(answer);
+                    if (row.Name != avatar) await together;
+                    if (!info.Task.IsCompleted) info.TrySetResult(await FetchInfo(row.Name));
+                    var answer = await info.Task;
                     if (answer is not null && !_clipsStopped)
                         await Templates.GetAsync(UrlFor(answer, tier), answer, SetsOf(row) ?? Array.Empty<string>(), HeightOf(row) ?? DefaultHeightM);
                 }
                 catch (Exception e) { _log($"figure {row.Name}: early load failed: {e.Message} — the figure asks again"); }
             }, PreloadKey(row.Name), row.Name == avatar));
-            info.TrySetCanceled();   // failed or taken back before it began
             _preloading--;
+            await together;
+            info.TrySetCanceled();   // failed, or taken back before it began and not among the common answers
         }
+    }
+
+    /// <summary>
+    /// The model3d answers of several characters in one request. Who is not answered here — an older server has no such
+    /// route — is asked for singly by its own job.
+    /// </summary>
+    private async Task AskTogether(IReadOnlyDictionary<string, TaskCompletionSource<ModelInfo?>> asked)
+    {
+        try
+        {
+            using var doc = await _source.GetFigureModelsAsync(asked.Keys.ToList());
+            if (doc is null || !doc.RootElement.TryGetProperty("models", out var models)) return;
+            foreach (var answer in models.EnumerateObject())
+                if (asked.TryGetValue(answer.Name, out var info)) info.TrySetResult(ReadInfo(answer.Value));
+        }
+        catch (Exception e) { _log($"figures: the common model request failed: {e.Message} — each one asks by itself"); }
     }
 
     private static string PreloadKey(string name) => "preload " + name;
 
     /// <summary>
     /// The early answer for a figure, once. Not answered = ask the server: none, one for another revision of the model, one
-    /// that failed, or one still waiting in the queue (it is taken out, the figure's own job goes instead).
+    /// that failed, or one that was still waiting in the queue and is not among the common answers. A waiting job is taken out
+    /// of the queue, the figure's own job goes instead.
     /// </summary>
     private async Task<(bool Answered, ModelInfo? Info)> TakePreloaded(string name, string? sig, string? rev)
     {
-        if (!_preloads.Remove(name, out var early) || _models.Cancel(PreloadKey(name)) || early.Sig != sig || early.Rev != rev) return (false, null);
+        if (!_preloads.Remove(name, out var early)) return (false, null);
+        _models.Cancel(PreloadKey(name));
+        if (early.Sig != sig || early.Rev != rev) return (false, null);
         try { return (true, await early.Info); }
         catch (Exception) { return (false, null); }
     }
@@ -1295,8 +1323,12 @@ public partial class FigureManager : Node3D
     private async Task<ModelInfo?> FetchInfo(string name)
     {
         using var doc = await _source.GetCharacterModelAsync(name);
-        if (doc is null) return null;
-        var root = doc.RootElement;
+        return doc is null ? null : ReadInfo(doc.RootElement);
+    }
+
+    /// <summary>One <c>model3d</c> object; null without <c>model.url</c>.</summary>
+    private static ModelInfo? ReadInfo(JsonElement root)
+    {
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("model", out var m)
             || m.ValueKind != JsonValueKind.Object) return null;
         var url = Json.Str(m, "url");

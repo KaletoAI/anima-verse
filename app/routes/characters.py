@@ -1513,13 +1513,17 @@ def get_character_model_file(character_name: str, request: Request,
     return _model_asset_response(character_name, request, tier=tier)
 
 
-def _strands_response(request: Request, data: Optional[bytes], sha: str):
+def _strands_response(request: Request, data: Optional[bytes], sha: str, version: str = ""):
     """A strand record (``hair_strands.encode`` bytes) with ``ETag: "<sha256>"``: 304 on a matching
-    ``If-None-Match`` (``http_files.etag_matches``), 404 — the normal "no strands" state — without one."""
+    ``If-None-Match`` (``http_files.etag_matches``), 404 — the normal "no strands" state — without one.
+    ``version`` = the ``v`` of the address: immutable when it is the content version of these bytes (the first 16 digits of
+    ``sha``), else no-cache."""
     from fastapi.responses import Response
     headers = {"Cache-Control": "no-cache"}
     if not sha:
         return Response(status_code=404, headers=headers)
+    if version and version == sha[:16]:
+        headers["Cache-Control"] = "public, max-age=31536000, immutable"
     etag = f'"{sha}"'
     headers["ETag"] = etag
     if etag_matches(request.headers.get("if-none-match"), etag):
@@ -1533,21 +1537,22 @@ def _strands_response(request: Request, data: Optional[bytes], sha: str):
 def get_character_model_hair_strands(character_name: str, request: Request):
     """The strand record of the served model's hair (``hair_strands.served_file``, strand-hair spec § 6.2.3) —
     the record whose sha256 the current full-tier assembly carries. ``ETag`` = ``"<sha256>"``, 304 on a match
-    (nothing is read or built), 404 = no strands (Swing off, no grafted hair, no record): the hair stays on its
+    (nothing is read or built), immutable under its own ``v`` (``hair_strands.strands_url``), 404 = no strands (Swing off, no grafted hair, no record): the hair stays on its
     skin."""
     from app.core import hair_strands
     found = hair_strands.served_file(character_name)
     if found is None:
         return _strands_response(request, None, "")
     path, sha = found
+    version = request.query_params.get("v") or ""
     if etag_matches(request.headers.get("if-none-match"), f'"{sha}"'):
-        return _strands_response(request, None, sha)
+        return _strands_response(request, None, sha, version)
     try:
         data = path.read_bytes()
     except OSError:
         return _strands_response(request, None, "")
     import hashlib
-    return _strands_response(request, data, hashlib.sha256(data).hexdigest())
+    return _strands_response(request, data, hashlib.sha256(data).hexdigest(), version)
 
 
 @router.get("/{character_name}/model/texture")

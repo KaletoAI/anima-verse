@@ -35,6 +35,9 @@ namespace AnimaNative.Check;
 /// √(113² + 97²) = 148.9 m off → low, at (93, 127) 30 m → full (the 25–35 m band keeps the full one); the avatar is full
 /// wherever the camera is. Nobody is the avatar = the start looks at the world from above → low. A figure that comes later is
 /// measured from the camera. Beside the camera the full model follows, and so does the strand hair of a model without a low file.
+/// B9 the avatar's model is asked for by itself, those of all others in one request, and the figures ask nothing again — also
+/// when they appear while the answer is still under way. Who is missing in the answer is asked for singly, and a server
+/// without the route (null) or a failing one costs one single request each; only the failing one is logged.
 /// </summary>
 public static class BootStartCheck
 {
@@ -52,7 +55,8 @@ public static class BootStartCheck
         await LiveMain(host, fixtures);
         await OwnFirst(host, fixtures);
         await FarFigures(host, fixtures);
-        return "boot start B1-B8 ok (indoor models side by side, own place first, figures with the world)";
+        foreach (var mode in Enum.GetValues<Together>()) await AskedTogether(host, fixtures, mode);
+        return "boot start B1-B9 ok (indoor models side by side, own place first, figures with the world)";
     }
 
     private const int Pieces = 11;
@@ -249,6 +253,53 @@ public static class BootStartCheck
         }
     }
 
+    private enum Together { Answered, Late, OneMissing, NoRoute, Failing }
+
+    private static async Task AskedTogether(Node3D host, string fixtures, Together mode)
+    {
+        var fixture = new FixtureSource(fixtures);
+        var late = new TaskCompletionSource();
+        var common = new List<string>();
+        var source = new HeldSource(fixture) { Models = async names =>
+        {
+            common.Add(string.Join(",", names));
+            if (mode == Together.Late) await late.Task;
+            if (mode == Together.NoRoute) return null;
+            if (mode == Together.Failing) throw new IOException("down");
+            using var all = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixtures, "model3d.json")));
+            var models = new JsonObject();
+            foreach (var name in names)
+                if (mode != Together.OneMissing || name != Ada) models[name] = JsonNode.Parse(all.RootElement.GetProperty(name) is { ValueKind: JsonValueKind.Object } m ? m.GetRawText() : "{\"model\": null}");
+            return JsonDocument.Parse(new JsonObject { ["models"] = models }.ToJsonString());
+        } };
+        using var plain = await fixture.GetWorldMapAsync();
+        var map = JsonNode.Parse(plain.RootElement.GetRawText())!;
+        map["avatar"] = Bram;
+        using var polled = JsonDocument.Parse(map.ToJsonString());
+        using var relief = await fixture.GetHeightfieldAsync();
+        var log = new List<string>();
+        var figures = new FigureManager(source, new WorldHeight(HeightfieldOverview.Parse(relief.RootElement)), log.Add, strict: false) { AutoTick = false };
+        host.AddChild(figures);
+        try
+        {
+            await figures.InitAsync();
+            figures.PreloadModels(polled.RootElement);
+            await Frames(host, 3);
+            figures.ApplyPolled(polled.RootElement.Clone());
+            await Frames(host, 10);
+            late.TrySetResult();
+            await Wait(host, () => figures.FirstPollDone.IsCompleted);
+            var single = fixture.ModelRequests.OrderBy(n => n, StringComparer.Ordinal).ToList();
+            var wanted = mode switch { Together.Answered or Together.Late => new[] { Bram }, Together.OneMissing => new[] { Ada, Bram }, _ => new[] { Ada, Bram, "Cleo Marsh" } };
+            Need($"B9 {mode}: one request for the others: {string.Join(" | ", common)}", common.Count == 1 && common[0] == Ada + ",Cleo Marsh");
+            Need($"B9 {mode}: single requests: {string.Join(", ", single)}", single.SequenceEqual(wanted));
+            Need($"B9 {mode}: both models stand", figures.Figures[Ada].Api == Figure.ModelAnswer.Ready && figures.Figures[Bram].Api == Figure.ModelAnswer.Ready
+                && figures.Figures["Cleo Marsh"].Api == Figure.ModelAnswer.None);
+            Need($"B9 {mode}: logged", log.Any(l => l.Contains("common model request")) == (mode == Together.Failing));
+        }
+        finally { figures.Free(); }
+    }
+
     private static async Task LiveMain(Node3D host, string fixtures)
     {
         const BindingFlags own = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -371,6 +422,8 @@ public static class BootStartCheck
 
         public Task<JsonDocument> GetAnimationClipsAsync() { ClipListings++; return fixture.GetAnimationClipsAsync(); }
         public Task<JsonDocument?> GetCharacterModelAsync(string name) => fixture.GetCharacterModelAsync(name);
+        public Func<IReadOnlyList<string>, Task<JsonDocument?>> Models = _ => Task.FromResult<JsonDocument?>(null);
+        public Task<JsonDocument?> GetFigureModelsAsync(IReadOnlyList<string> names) => Models(names);
         /// <summary>Another world map than the fixture's.</summary>
         public string? Map;
         public Task<JsonDocument> GetWorldMapAsync() => Map is { } map ? Task.FromResult(JsonDocument.Parse(map)) : fixture.GetWorldMapAsync();
