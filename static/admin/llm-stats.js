@@ -60,7 +60,7 @@ async function loadData() {
         renderSummary(data);
         renderTable();
     } catch (e) {
-        errBox.innerHTML = '<div class="error">Error: ' + escapeHtml(e.message) + "</div>";
+        errBox.innerHTML = '<div class="message-error">Error: ' + escapeHtml(e.message) + "</div>";
         document.getElementById("stats-tbody").innerHTML = "";
     }
 }
@@ -83,8 +83,8 @@ function renderSummary(data) {
     const groups = CURRENT_ROWS.length;
     const grouped = data.group_by_agent ? "Task x Model x Provider x Character" : "Task x Model x Provider";
     document.getElementById("summary").textContent =
-        groups + " Gruppen, " + total + " Calls insgesamt | Gruppierung: " + grouped
-        + " | Zeitraum: " + data.from + " bis " + data.to;
+        groups + " groups, " + total + " calls in all | grouped by: " + grouped
+        + " | period: " + data.from + " to " + data.to;
 }
 
 function renderTable() {

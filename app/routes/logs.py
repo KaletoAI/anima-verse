@@ -215,34 +215,36 @@ def image_prompt_log_data(
 
 def _build_image_viewer_html() -> str:
     return '''<!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Image Prompt Log Viewer</title>
+<link rel="stylesheet" href="/static/admin/base.css">
+<link rel="stylesheet" href="/static/admin/logs-viewer.css">
 <link rel="stylesheet" href="/static/admin/logs-image.css">
 </head>
 <body>
 
 <div class="toolbar">
-    <select id="characterFilter"><option value="">Alle Characters</option></select>
-    <select id="backendFilter"><option value="">Alle Backends</option></select>
-    <select id="modelFilter"><option value="">Alle Models</option></select>
+    <select id="characterFilter"><option value="">All characters</option></select>
+    <select id="backendFilter"><option value="">All backends</option></select>
+    <select id="modelFilter"><option value="">All models</option></select>
     <label style="color:#c9d1d9;font-size:13px;display:flex;align-items:center;gap:4px;cursor:pointer;">
         <input type="checkbox" id="errorsOnly" /> Errors only
     </label>
-    <input type="text" id="searchInput" placeholder="Suche..." />
-    <button onclick="doSearch()">Suchen</button>
-    <button onclick="resetFilters()">Reset</button>
+    <input type="text" id="searchInput" placeholder="Search..." />
+    <button class="btn" onclick="doSearch()">Search</button>
+    <button class="btn" onclick="resetFilters()">Reset</button>
     <span class="count" id="countLabel"></span>
 </div>
 
 <div class="entries" id="entries"></div>
 
 <div class="pager">
-    <button id="prevBtn" onclick="prevPage()" disabled>Zurueck</button>
+    <button class="btn" id="prevBtn" onclick="prevPage()" disabled>Previous</button>
     <span id="pageLabel" style="color:#8b949e;font-size:13px;line-height:32px;"></span>
-    <button id="nextBtn" onclick="nextPage()" disabled>Weiter</button>
+    <button class="btn" id="nextBtn" onclick="nextPage()" disabled>Next</button>
 </div>
 
 <script src="/static/admin/admin-core.js"></script>
@@ -258,6 +260,7 @@ def _build_viewer_html() -> str:
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>LLM Log Viewer</title>
+<link rel="stylesheet" href="/static/admin/base.css">
 <link rel="stylesheet" href="/static/admin/logs-viewer.css">
 </head>
 <body>
@@ -275,8 +278,8 @@ def _build_viewer_html() -> str:
         <input type="checkbox" id="groupTraces" checked /> Group by trace
     </label>
     <input type="text" id="searchInput" placeholder="Search..." />
-    <button onclick="doSearch()">Search</button>
-    <button onclick="resetFilters()">Reset</button>
+    <button class="btn" onclick="doSearch()">Search</button>
+    <button class="btn" onclick="resetFilters()">Reset</button>
     <span class="count" id="countLabel"></span>
     <a href="/dashboard" style="margin-left:auto;color:#58a6ff;font-size:13px;text-decoration:none;">Dashboard</a>
 </div>
@@ -284,9 +287,9 @@ def _build_viewer_html() -> str:
 <div class="entries" id="entries"></div>
 
 <div class="pager">
-    <button id="prevBtn" onclick="prevPage()" disabled>Previous</button>
+    <button class="btn" id="prevBtn" onclick="prevPage()" disabled>Previous</button>
     <span id="pageLabel" style="color:#8b949e;font-size:13px;line-height:32px;"></span>
-    <button id="nextBtn" onclick="nextPage()" disabled>Next</button>
+    <button class="btn" id="nextBtn" onclick="nextPage()" disabled>Next</button>
 </div>
 
 <script src="/static/admin/admin-core.js"></script>
@@ -368,6 +371,7 @@ def _build_tools_viewer_html() -> str:
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Tool Call Log</title>
+<link rel="stylesheet" href="/static/admin/base.css">
 <link rel="stylesheet" href="/static/admin/logs-tools.css">
 </head>
 <body>
@@ -377,8 +381,8 @@ def _build_tools_viewer_html() -> str:
     <label>Status <select id="statusFilter"><option value="">All statuses</option></select></label>
     <label>Source <select id="sourceFilter"><option value="">All sources</option></select></label>
     <input type="search" id="searchInput" placeholder="Search..." aria-label="Search tool calls">
-    <button id="searchBtn">Search</button>
-    <button id="resetBtn">Reset</button>
+    <button class="btn" id="searchBtn">Search</button>
+    <button class="btn" id="resetBtn">Reset</button>
     <span id="countLabel" role="status"></span>
     <a href="/logs/llm">LLM Logs</a>
 </div>
@@ -386,9 +390,9 @@ def _build_tools_viewer_html() -> str:
 <div id="summary"></div>
 <div id="entries"></div>
 <div class="pager">
-    <button id="prevBtn" disabled>Previous</button>
+    <button class="btn" id="prevBtn" disabled>Previous</button>
     <span id="pageLabel"></span>
-    <button id="nextBtn" disabled>Next</button>
+    <button class="btn" id="nextBtn" disabled>Next</button>
 </div>
 </main>
 <script src="/static/admin/admin-core.js"></script>

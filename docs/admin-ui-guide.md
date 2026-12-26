@@ -1,6 +1,6 @@
 # Admin UI Guide
 
-Neue Admin-UI folgt den bestehenden Layouts. Referenzen sind die Server-Einstellungen in `static/admin/settings.css`, die Game-Admin-Komponenten `Field`, `DetailToolbar` und `ListPane`, sowie die Character-, Location- und Room-Editoren. Das Setup ergänzt diese Muster.
+Neue Admin-UI folgt den bestehenden Layouts. Referenzen sind für die Server-Seiten `static/admin/base.css` (Seitenrahmen, Überschriften, Buttons, Eingaben, Tabellen, Meldungen, Dialoge; jede Seite bindet sie vor ihrem eigenen Stylesheet ein, das nur Abweichungen enthält), die Game-Admin-Komponenten `Field`, `DetailToolbar` und `ListPane`, sowie die Character-, Location- und Room-Editoren. Das Setup ergänzt diese Muster.
 
 ## Farben und Typografie
 
@@ -25,7 +25,7 @@ Systemschrift wie im bestehenden Admin verwenden. Eingaben und Buttons haben 12�
 
 ## Formularstile und Zustände
 
-Server-Admin-Felder müssen auch außerhalb von `.field` dunkel sein, etwa im Routing-Editor und in Dialogen. Die allgemeinen Regeln für Eingaben, Selects und Textareas in `settings.css` sind die Basis; `color-scheme: dark` deckt native Browser-Controls ab. Checkboxen, Radios, Slider und Farbauswahl nicht mit Textfeld-Padding gestalten.
+Server-Admin-Felder müssen auch außerhalb von `.field` dunkel sein, etwa im Routing-Editor und in Dialogen. Die allgemeinen Regeln für Eingaben, Selects und Textareas in `base.css` sind die Basis; `color-scheme: dark` deckt native Browser-Controls ab. Checkboxen, Radios, Slider und Farbauswahl nicht mit Textfeld-Padding gestalten.
 
 Game-Admin-Eingaben nutzen `.ga-input` beziehungsweise `.ga-textarea`, Buttons `.ga-btn`, Statushinweise `.ga-tag`. Neue Klassen nur für benötigte Anordnung, keine ungestylten Namen wie `.ga-badge`. CSS auf den betroffenen Bereich begrenzen; bestehende Editoren nicht global umgestalten.
 

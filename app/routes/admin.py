@@ -241,6 +241,7 @@ def _build_models_html() -> str:
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Model Capabilities</title>
+<link rel="stylesheet" href="/static/admin/base.css">
 <link rel="stylesheet" href="/static/admin/models.css">
 </head>
 <body>
@@ -254,7 +255,7 @@ def _build_models_html() -> str:
         <option value="">All models</option>
         <option value="unknown">Without result</option>
     </select>
-    <button onclick="loadData()">Reload</button>
+    <button class="btn" onclick="loadData()">Reload</button>
     <span class="count" id="countLabel"></span>
 </div>
 

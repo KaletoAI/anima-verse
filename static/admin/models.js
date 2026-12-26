@@ -478,7 +478,7 @@ function showCapError(message) {
         line = document.createElement('div');
         line.id = 'capError';
         line.setAttribute('role', 'alert');
-        line.className = 'cap-error';
+        line.className = 'message-error';
         document.querySelector('.toolbar').after(line);
     }
     line.textContent = message;

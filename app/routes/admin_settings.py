@@ -1690,17 +1690,18 @@ _TEMPLATES_PAGE_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <title>Templates</title>
+<link rel="stylesheet" href="/static/admin/base.css">
 <link rel="stylesheet" href="/static/admin/templates.css">
 </head>
 <body>
-<div class="topbar">
+<div class="toolbar">
   <span id="world">World: …</span>
   <span id="origin"></span>
-  <button id="btn-delete-override" hidden>Delete override</button>
+  <button class="btn" id="btn-delete-override" hidden>Delete override</button>
   <span id="delete-confirm" hidden>
     Delete this world's version? The shipped template applies again, unsaved text is lost.
-    <button id="btn-delete-confirm">Delete</button>
-    <button id="btn-delete-cancel">Cancel</button>
+    <button class="btn btn-danger" id="btn-delete-confirm">Delete</button>
+    <button class="btn" id="btn-delete-cancel">Cancel</button>
   </span>
   <label>Template</label>
   <select id="sel-template"></select>
@@ -1708,10 +1709,10 @@ _TEMPLATES_PAGE_HTML = """<!DOCTYPE html>
   <select id="sel-avatar"></select>
   <label>Agent</label>
   <select id="sel-agent"></select>
-  <button id="btn-save" class="primary" disabled>Save</button>
+  <button id="btn-save" class="btn btn-primary" disabled>Save</button>
   <span id="unsaved-mark" role="status" class="unsaved" hidden>● Unsaved changes</span>
-  <button id="btn-discard" disabled>Discard changes</button>
-  <button id="btn-render">Refresh preview</button>
+  <button class="btn" id="btn-discard" disabled>Discard changes</button>
+  <button class="btn" id="btn-render">Refresh preview</button>
   <span id="status">—</span>
 </div>
 <div id="base-warning" class="warn" hidden></div>
@@ -1722,7 +1723,7 @@ _TEMPLATES_PAGE_HTML = """<!DOCTYPE html>
   </div>
   <div class="col">
     <div class="col-header">Preview (real data, what production would build)
-      <button id="btn-view-preview">Preview</button><button id="btn-view-diff">Diff to shipped</button>
+      <button class="btn btn-sm" id="btn-view-preview">Preview</button><button class="btn btn-sm" id="btn-view-diff">Diff to shipped</button>
     </div>
     <pre class="preview" id="preview">—</pre>
     <pre class="preview" id="diff" hidden></pre>
@@ -2390,12 +2391,13 @@ _AGENT_LOOP_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <title>Agent Loop</title>
+<link rel="stylesheet" href="/static/admin/base.css">
 <link rel="stylesheet" href="/static/admin/agent-loop.css">
 </head>
 <body {clock_attrs}>
 <h1>Agent Loop</h1>
 <div class="bar">
-  <button id="btn-pause" onclick="togglePause()">Pause</button>
+  <button class="btn btn-primary" id="btn-pause" onclick="togglePause()">Pause</button>
   <span id="status-label" class="label">loading…</span>
 </div>
 
@@ -2447,6 +2449,7 @@ def _build_settings_html() -> str:
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Admin Settings</title>
+<link rel="stylesheet" href="/static/admin/base.css">
 <link rel="stylesheet" href="/static/admin/settings.css">
 </head>
 <body>
@@ -2478,7 +2481,7 @@ def _build_settings_html() -> str:
     </div>
     <div class="toolbar" id="settings-toolbar">
         <button class="btn btn-primary" onclick="saveConfig()" id="btn-save" disabled>Save</button>
-        <span id="unsaved-mark" role="status" style="color:#d29922; font-size:12px;" hidden>● Unsaved changes</span>
+        <span class="unsaved" id="unsaved-mark" role="status" hidden>● Unsaved changes</span>
         <button class="btn" onclick="discardConfig()" id="btn-discard" disabled>Discard changes</button>
         <button class="btn" onclick="validateConfig()" id="btn-validate" style="border-color:#d29922; color:#d29922;">Validate</button>
         <label class="override-filter"><input type="checkbox" id="only-overrides" onchange="setOnlyOverrides(this.checked)"> Only my overrides</label>
@@ -2508,18 +2511,19 @@ def _build_users_html() -> str:
 <head>
 <meta charset="UTF-8">
 <title>User management</title>
+<link rel="stylesheet" href="/static/admin/base.css">
 <link rel="stylesheet" href="/static/admin/users.css">
 </head>
 <body>
 
 <h1>User management</h1>
-<div class="toolbar">
+<div class="page-actions">
     <button class="btn btn-primary" onclick="openEdit(null)">+ New user</button>
 </div>
 
 <div class="note" id="reset-note"></div>
 
-<table id="users-table">
+<table class="table-panel" id="users-table">
     <thead>
         <tr><th>Username</th><th>Role</th><th>Characters</th><th>Last login</th><th></th></tr>
     </thead>
@@ -2550,8 +2554,8 @@ def _build_users_html() -> str:
     </div>
 </div>
 
-<div class="modal-bg" id="modal-bg">
-    <div class="modal">
+<div class="dialog-backdrop modal-bg" id="modal-bg">
+    <div class="dialog modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <h2 id="modal-title">Create user</h2>
         <div class="error-msg" id="modal-error"></div>
         <div class="field">
@@ -2579,7 +2583,7 @@ def _build_users_html() -> str:
         </div>
         <div class="modal-actions">
             <button class="btn btn-primary" id="edit-save" onclick="saveEdit()">Save</button>
-            <span id="edit-unsaved" role="status" style="color:#d29922; font-size:12px; align-self:center;" hidden>● Unsaved changes</span>
+            <span class="unsaved" id="edit-unsaved" role="status" style="align-self:center;" hidden>● Unsaved changes</span>
             <button class="btn" id="edit-discard" onclick="openEdit(EDIT_ID)">Discard changes</button>
             <button class="btn" onclick="leaveEdit()">Cancel</button>
         </div>
@@ -2599,6 +2603,7 @@ def _build_llm_stats_html() -> str:
 <head>
 <meta charset="UTF-8">
 <title>LLM Stats</title>
+<link rel="stylesheet" href="/static/admin/base.css">
 <link rel="stylesheet" href="/static/admin/llm-stats.css">
 </head>
 <body>
@@ -2626,7 +2631,7 @@ def _build_llm_stats_html() -> str:
 <div class="summary" id="summary"></div>
 <div id="error-box"></div>
 
-<table id="stats-table">
+<table class="table-panel" id="stats-table">
     <thead id="stats-thead"></thead>
     <tbody id="stats-tbody"><tr><td class="empty" colspan="20">Loading…</td></tr></tbody>
 </table>

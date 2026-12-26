@@ -84,7 +84,7 @@ function renderEntries(entries, searchTerm) {
         container.appendChild(div);
     });
 
-    document.getElementById('countLabel').textContent = totalEntries + ' Eintraege';
+    document.getElementById('countLabel').textContent = totalEntries + ' entries';
 }
 
 function buildSections(e, st) {

@@ -1,16 +1,12 @@
-
-body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background:#0d1117; color:#c9d1d9; margin:0; padding:20px; }
-h1 { font-size:18px; margin-top:0; }
+body { padding: 20px; }
 .bar { display:flex; gap:8px; align-items:center; margin-bottom:16px; padding:10px; background:#161b22; border:1px solid #30363d; border-radius:6px; }
-.bar button { background:#238636; color:#fff; border:0; padding:6px 12px; border-radius:4px; cursor:pointer; font-size:13px; }
-.bar button.paused { background:#da3633; }
+.bar .paused { background:#da3633; border-color:#f85149; }
 .bar .label { color:#8b949e; font-size:12px; }
 .section { margin-bottom:14px; padding:10px; background:#161b22; border:1px solid #30363d; border-radius:6px; }
 .section h2 { font-size:13px; margin:0 0 6px; color:#58a6ff; }
 .section .data { font-family: ui-monospace, SFMono-Regular, monospace; font-size:12px; color:#c9d1d9; white-space:pre-wrap; }
-.recent table { width:100%; font-size:12px; border-collapse:collapse; }
-.recent th, .recent td { text-align:left; padding:4px 6px; border-bottom:1px solid #21262d; vertical-align:top; }
-.recent th { color:#8b949e; font-weight:500; }
+.recent table { font-size:12px; }
+.recent th, .recent td { padding:4px 6px; vertical-align:top; }
 .outcome-ok { color:#3fb950; }
 .outcome-timeout { color:#d29922; }
 .outcome-skip    { color:#6e7681; }
@@ -29,7 +25,7 @@ h1 { font-size:18px; margin-top:0; }
 .muted { color:#484f58; }
 /* Cache lanes (plan-cache-lanes.md § 6, item 10): one block per model
    (provider/model pool — the LLM entries on it are listed inside). */
-.section .hint { color:#8b949e; font-size:11px; margin:0 0 8px; line-height:1.45; }
+.section .hint { margin-bottom:8px; }
 .pool { margin:0 0 12px; padding:8px; background:#0d1117; border:1px solid #21262d; border-radius:5px; }
 .pool:last-child { margin-bottom:0; }
 .pool-head { display:flex; flex-wrap:wrap; gap:10px; align-items:baseline; font-size:12px; }
@@ -39,9 +35,8 @@ h1 { font-size:18px; margin-top:0; }
 .pool-overflow { color:#a371f7; }
 .pool-entries { color:#6e7681; font-size:11px; margin-top:2px; }
 .badge-warn { background:#4a2a1a; color:#f0883e; padding:1px 6px; border-radius:3px; font-size:10px; }
-.lane-table { width:100%; font-size:12px; border-collapse:collapse; margin-top:6px; }
-.lane-table th, .lane-table td { text-align:left; padding:3px 6px; border-bottom:1px solid #21262d; }
-.lane-table th { color:#8b949e; font-weight:500; }
+.lane-table { font-size:12px; margin-top:6px; }
+.lane-table th, .lane-table td { padding:3px 6px; }
 .lane-busy { color:#3fb950; }
 .lane-idle { color:#6e7681; }
 .wait-head { margin-top:8px; font-size:11px; color:#8b949e; }

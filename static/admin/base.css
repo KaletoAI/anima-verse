@@ -1,0 +1,98 @@
+/* What every server page shares: the frame, headings, buttons, inputs, tables, messages, dialogs.
+   Linked before the page's own sheet, which only holds what this page has alone or does differently.
+   Rules for bare elements have no weight (:where), so any rule of a page wins against them. */
+:root {
+    color-scheme: dark;
+    --page: #0d1117; --panel: #161b22; --raised: #21262d; --row: #1c2128; --line: #30363d; --line-soft: #21262d;
+    --text: #c9d1d9; --strong: #e6edf3; --muted: #8b949e; --link: #58a6ff;
+    --error: #f85149; --warning: #d29922;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--page); color: var(--text); }
+:where(a) { color: var(--link); }
+:where(:focus-visible) { outline: 2px solid var(--link); outline-offset: 2px; }
+
+/* ── Headings and texts ── */
+:where(h1) { font-size: 18px; margin-bottom: 16px; color: var(--strong); }
+:where(h2) { font-size: 16px; margin-bottom: 8px; color: var(--strong); }
+.hint, .info-text { font-size: 12px; line-height: 1.5; color: var(--muted); }
+
+/* ── The bar at the top of a page ── */
+.toolbar {
+    position: sticky; top: 0; z-index: 100;
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 16px;
+    background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.toolbar select { min-width: 140px; }
+.toolbar input:is([type="text"], [type="search"]) { min-width: 220px; }
+.toolbar .count { margin-left: auto; font-size: 13px; color: var(--muted); }
+
+/* ── Buttons ── */
+.btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    background: var(--raised); color: var(--text); border: 1px solid var(--line);
+    padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px;
+}
+.btn:where(:not(:disabled)):hover { background: #30363d; }
+.btn-primary { background: #238636; border-color: #2ea043; color: #fff; }
+.btn-primary:where(:not(:disabled)):hover { background: #2ea043; }
+.btn-danger { background: #da3633; border-color: #f85149; color: #fff; }
+.btn-danger:where(:not(:disabled)):hover { background: #b62324; }
+.btn.active { background: #1f6feb; border-color: #388bfd; color: #fff; }
+.btn-sm { padding: 4px 8px; font-size: 12px; }
+.btn-xs { padding: 2px 6px; font-size: 10px; }
+button:disabled { opacity: .5; cursor: default; }
+
+/* ── Inputs ── */
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"]),
+select, textarea) {
+    background: var(--page); color: var(--text); border: 1px solid var(--line);
+    padding: 6px 10px; border-radius: 6px; font: inherit; font-size: 13px; min-width: 0;
+}
+input[type="checkbox"], input[type="radio"] { accent-color: var(--link); }
+input::placeholder, textarea::placeholder { color: #6e7681; opacity: 1; }
+
+/* ── Tables ── */
+:where(table) { width: 100%; border-collapse: collapse; font-size: 13px; }
+:where(th, td) { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line-soft); }
+:where(th) { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.table-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.table-panel :where(th, td) { border-bottom-color: var(--line); }
+.table-panel th { background: var(--row); }
+.table-panel tr:last-child td { border-bottom: none; }
+.table-panel tr:hover { background: var(--row); }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.pager { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 16px; }
+.pager .btn { min-width: 80px; }
+
+/* ── Messages ── */
+.loading, .empty { text-align: center; padding: 40px; color: var(--muted); }
+.message-error { padding: 8px 12px; margin: 8px 0; border: 1px solid #f8514966; border-radius: 6px; background: #da363322; color: var(--error); font-size: 13px; }
+.unsaved { color: var(--warning); font-size: 12px; }
+.draft-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
+.toasts {
+    position: fixed; bottom: 20px; right: 20px; z-index: 2000; display: flex; flex-direction: column; align-items: flex-end;
+    gap: 8px; max-width: min(460px, calc(100vw - 40px)); pointer-events: none; font-size: 13px;
+}
+.toast {
+    display: flex; gap: 10px; align-items: flex-start; max-width: 100%; padding: 10px 14px; border-radius: 6px;
+    background: var(--panel); border: 1px solid var(--line); color: var(--strong);
+    pointer-events: auto; box-shadow: 0 6px 18px rgba(0,0,0,0.4);
+}
+.toast-error { background: #da3633; border-color: #f85149; color: #fff; }
+.toast-success { background: #238636; border-color: #2ea043; color: #fff; }
+.toast span { min-width: 0; max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; }
+.toast button { flex: none; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0 4px; }
+
+/* ── Dialogs ── */
+.dialog-backdrop {
+    position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.6);
+}
+.dialog {
+    width: 420px; max-width: 92vw; max-height: 90vh; overflow-y: auto; padding: 20px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--strong);
+}
+.dialog-text { display: block; font-size: 14px; line-height: 1.5; }
+.dialog-text input { display: block; width: 100%; margin-top: 8px; }
+.dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }

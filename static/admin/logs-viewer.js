@@ -301,7 +301,7 @@ function buildResponseCard(entry, title, searchTerm) {
             <pre class="response-meta">${escapeHtml(JSON.stringify(meta, null, 2))}</pre>
         </details>
         ${entry.error ? '<pre class="response-error">' + escapeHtml(entry.error) + '</pre>' : ''}
-        ${entry.response != null && entry.response !== '' ? formatText(entry.response, searchTerm) : '<p class="replay-hint">No response text was returned.</p>'}
+        ${entry.response != null && entry.response !== '' ? formatText(entry.response, searchTerm) : '<p class="replay-hint hint">No response text was returned.</p>'}
     </article>`;
 }
 
@@ -327,7 +327,7 @@ function mountReplay(body, entry, index, searchTerm) {
     panel.className = 'replay-panel';
     const prefix = 'replay-' + index;
     if (!entry.replay_available) {
-        panel.innerHTML = '<h3>Replay with another model</h3><p class="replay-hint">'
+        panel.innerHTML = '<h3>Replay with another model</h3><p class="replay-hint hint">'
             + escapeHtml(entry.replay_unavailable_reason || 'This log entry does not contain a replayable request.') + '</p>';
         body.appendChild(panel);
         return () => {};
@@ -335,7 +335,7 @@ function mountReplay(body, entry, index, searchTerm) {
     const sampler = entry.sampler || {};
     panel.innerHTML = `
         <h3>Replay with another model</h3>
-        <p class="replay-hint" id="${prefix}-help">The request is unchanged, including its system prompt, user input and full logged history. Only the provider, model and sampling parameters change. Blank optional values use the provider default; 0 output tokens means no client limit.</p>
+        <p class="replay-hint hint" id="${prefix}-help">The request is unchanged, including its system prompt, user input and full logged history. Only the provider, model and sampling parameters change. Blank optional values use the provider default; 0 output tokens means no client limit.</p>
         <form class="replay-form" aria-describedby="${prefix}-help">
             <fieldset class="replay-fields">
                 <label for="${prefix}-provider">Provider
@@ -359,10 +359,10 @@ function mountReplay(body, entry, index, searchTerm) {
                 </label>
             </fieldset>
             <div class="replay-actions">
-                <button class="replay-run" type="submit" disabled>Run replay</button>
-                <button class="replay-load" type="button">Reload providers / models</button>
+                <button class="btn btn-primary replay-run" type="submit" disabled>Run replay</button>
+                <button class="btn replay-load" type="button">Reload providers / models</button>
             </div>
-            <p class="replay-model-status replay-hint" role="status" aria-live="polite"></p>
+            <p class="replay-model-status hint" role="status" aria-live="polite"></p>
             <p class="replay-status" role="status" aria-live="polite"></p>
         </form>`;
     body.appendChild(panel);

@@ -1,5 +1,5 @@
 // Shared server-admin UI helpers (HTML/JS escaping, URL guard, 401 redirect,
-// debounce, messages, accessible modal dialog, and the draft of a record with its Save bar).
+// debounce, messages, accessible modal dialog (their looks: base.css), and the draft of a record with its Save bar).
 
 function escapeHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -39,27 +39,19 @@ function debounce(fn, delayMs) {
 
 const TOASTS_VISIBLE = 4;
 const NOTE_MS = 3000;
-const TOAST_LOOKS = {
-    error: 'background:#da3633;border:1px solid #f85149;color:#fff;',
-    success: 'background:#238636;border:1px solid #2ea043;color:#fff;',
-    info: 'background:#161b22;border:1px solid #30363d;color:#e6edf3;',
-};
 let toasts = []; // { message, kind, count, box }, the newest last
 
 function toastBox(text, kind, label, onClose) {
     const box = document.createElement('div');
-    box.style.cssText = 'display:flex;gap:10px;align-items:flex-start;max-width:100%;box-sizing:border-box;padding:10px 14px;'
-        + 'border-radius:6px;pointer-events:auto;box-shadow:0 6px 18px rgba(0,0,0,0.4);' + TOAST_LOOKS[kind];
+    box.className = 'toast toast-' + kind;
     const words = document.createElement('span');
     words.textContent = text;
-    words.style.cssText = 'min-width:0;max-height:30vh;overflow-y:auto;overflow-wrap:anywhere;';
     box.appendChild(words);
     if (label) {
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = label;
         if (label === '×') button.setAttribute('aria-label', 'Close');
-        button.style.cssText = 'flex:none;border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0 4px;';
         button.addEventListener('click', onClose);
         box.appendChild(button);
     }
@@ -72,8 +64,7 @@ function showToasts(next) {
     if (!stack) {
         stack = document.createElement('div');
         stack.id = 'admin-toasts';
-        stack.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:2000;display:flex;flex-direction:column;'
-            + 'align-items:flex-end;gap:8px;max-width:min(460px,calc(100vw - 40px));pointer-events:none;font-size:13px;';
+        stack.className = 'toasts';
         document.body.appendChild(stack);
     }
     const boxes = toasts.slice(-TOASTS_VISIBLE).map(entry => entry.box);
@@ -98,13 +89,11 @@ function askDialog(build, cancelValue = null) {
     return new Promise(resolve => {
         const prevFocus = document.activeElement;
         const bg = document.createElement('div');
-        bg.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);'
-            + 'display:flex;align-items:center;justify-content:center;z-index:1000;';
+        bg.className = 'dialog-backdrop';
         const box = document.createElement('div');
         box.setAttribute('role', 'dialog');
         box.setAttribute('aria-modal', 'true');
-        box.style.cssText = 'background:#161b22;border:1px solid #30363d;'
-            + 'border-radius:8px;padding:20px;width:420px;max-width:92vw;color:#e6edf3;';
+        box.className = 'dialog';
         bg.appendChild(box);
         let done = false;
         const close = value => {
@@ -129,7 +118,7 @@ function askDialog(build, cancelValue = null) {
 
 function dialogText(box, tag, message) {
     const text = document.createElement(tag);
-    text.style.cssText = 'display:block;margin:0;font-size:14px;line-height:1.5;';
+    text.className = 'dialog-text';
     text.textContent = message;
     box.appendChild(text);
     return text;
@@ -138,7 +127,7 @@ function dialogText(box, tag, message) {
 /** The buttons at the end of a dialog, [label, class, action] each; returns them. */
 function dialogButtons(box, ...wanted) {
     const row = document.createElement('div');
-    row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:16px;';
+    row.className = 'dialog-actions';
     const buttons = wanted.map(([label, className, run]) => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -182,8 +171,6 @@ function askText(message, value = '') {
         const input = document.createElement('input');
         input.type = 'text';
         input.value = value;
-        input.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin-top:8px;background:#0d1117;color:#c9d1d9;'
-            + 'border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:13px;';
         input.addEventListener('keydown', ev => {
             if (ev.key === 'Enter') { ev.preventDefault(); close(input.value); }
         });
@@ -271,16 +258,16 @@ function recordDraft({ id, stored, source = stored, save, onChange }) {
             if (!bar) {
                 bar = document.createElement('div');
                 bar.className = 'draft-bar';
-                bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;';
-                for (const [tag, text, run] of [['button', 'Save', () => record.save()], ['span', '● Unsaved changes'],
-                    ['button', 'Discard changes', () => record.discard()], ['span', '']]) {
+                for (const [tag, className, text, run] of [['button', 'btn btn-sm btn-primary', 'Save', () => record.save()],
+                    ['span', 'unsaved', '● Unsaved changes'],
+                    ['button', 'btn btn-sm', 'Discard changes', () => record.discard()], ['span', '', '']]) {
                     const node = document.createElement(tag);
+                    node.className = className;
                     node.textContent = text;
                     if (run) { node.type = 'button'; node.addEventListener('click', run); }
                     else node.setAttribute('role', 'status');
                     bar.appendChild(node);
                 }
-                bar.children[1].style.color = '#d29922';
                 paint();
             }
             return bar;

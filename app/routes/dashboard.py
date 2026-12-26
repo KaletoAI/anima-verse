@@ -218,6 +218,7 @@ def _build_dashboard_html() -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>System Load Dashboard</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<link rel="stylesheet" href="/static/admin/base.css">
 <link rel="stylesheet" href="/static/admin/dashboard.css">
 </head>
 <body {clock_attrs}>
@@ -225,11 +226,11 @@ def _build_dashboard_html() -> str:
 <div class="header">
     <h1>System Load Dashboard</h1>
     <div class="time-btns">
-        <button class="time-btn" data-hours="1">1h</button>
-        <button class="time-btn" data-hours="6">6h</button>
-        <button class="time-btn active" data-hours="24">24h</button>
-        <button class="time-btn" data-hours="168">7d</button>
-        <button class="time-btn" data-hours="0">All</button>
+        <button class="btn time-btn" data-hours="1">1h</button>
+        <button class="btn time-btn" data-hours="6">6h</button>
+        <button class="btn time-btn active" data-hours="24">24h</button>
+        <button class="btn time-btn" data-hours="168">7d</button>
+        <button class="btn time-btn" data-hours="0">All</button>
     </div>
     <div class="header-links">
         <a href="/">Chat</a>

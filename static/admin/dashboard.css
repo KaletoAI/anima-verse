@@ -1,20 +1,12 @@
-
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, sans-serif;
-       background: #0d1117; color: #c9d1d9; line-height: 1.5; }
-a { color: #58a6ff; text-decoration: none; }
+body { line-height: 1.5; }
+a { text-decoration: none; }
 a:hover { text-decoration: underline; }
 
 .header { display: flex; align-items: center; justify-content: space-between;
           padding: 16px 24px; background: #161b22; border-bottom: 1px solid #30363d; }
-.header h1 { font-size: 18px; font-weight: 600; }
+.header h1 { margin-bottom: 0; }
 .header-links { display: flex; gap: 12px; font-size: 13px; }
 .time-btns { display: flex; gap: 6px; }
-.time-btn { padding: 5px 14px; border: 1px solid #30363d; border-radius: 6px;
-            background: #21262d; color: #c9d1d9; cursor: pointer; font-size: 13px;
-            transition: background 0.15s, border-color 0.15s; }
-.time-btn:hover { background: #30363d; }
-.time-btn.active { background: #1f6feb; border-color: #1f6feb; color: #fff; }
 
 .content { max-width: 1400px; margin: 0 auto; padding: 20px 24px; }
 
@@ -44,14 +36,11 @@ a:hover { text-decoration: underline; }
 /* Detail table */
 .table-section { margin-top: 16px; }
 .table-section h3 { font-size: 14px; font-weight: 600; margin-bottom: 8px; color: #e6edf3; }
-.detail-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.detail-table th { text-align: left; padding: 8px 10px; border-bottom: 2px solid #30363d;
-                   color: #8b949e; font-weight: 600; font-size: 11px; text-transform: uppercase;
-                   letter-spacing: 0.3px; cursor: pointer; user-select: none; }
+.detail-table { font-size: 12px; }
+.detail-table th { border-bottom: 2px solid #30363d; cursor: pointer; user-select: none; }
 .detail-table th:hover { color: #c9d1d9; }
-.detail-table td { padding: 6px 10px; border-bottom: 1px solid #21262d; }
+.detail-table td { padding: 6px 10px; }
 .detail-table tr:hover { background: #161b2299; }
-.badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 600; }
 .badge-llm { background: #1f6feb33; color: #58a6ff; }
 .badge-img { background: #23863533; color: #3fb950; }
 .badge-task { background: #30363d; color: #8b949e; }
@@ -60,7 +49,7 @@ a:hover { text-decoration: underline; }
 .dur-bar-img { background: #3fb950; }
 
 /* Loading */
-.loading { text-align: center; padding: 60px; color: #8b949e; font-size: 14px; }
+.loading { font-size: 14px; }
 
 /* Activity Feed */
 .activity-section { margin-top: 24px; }
