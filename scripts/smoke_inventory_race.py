@@ -58,10 +58,16 @@ Hand-derived expectations:
       and names Mira. A locked entry of 2 onto a stack of 3 -> 5, locked.
       Both hold a ring -> "not_received", both still do. 0 units -> "not_taken".
       Quest, 4 ore for Mira who holds 8 -> 2 go, Wren keeps 2, both notices say 2.
-      A swap of 4 ore onto 9 -> the id counts as moved, 3 stay; a ring Mira holds
-      already does not move.
+      A swap of 4 ore onto 9 -> the id counts as moved and as kept, 3 stay; a ring
+      Mira holds already is kept, and still in use (equipped) at Wren.
       Pick-up: 5 ore lie in the hall, Wren holds 8, takes 5 -> 2 picked up, 3 left
       lying, Wren 10. Again -> refused, 3 still lie there. A second ring -> refused.
+  [n] Wren casts a spell that brings Mira an item. As a gift: onto a full stack of
+      10 ore, or beside a ring she holds -> the cast fails, the hint names her, the
+      spell is back, her 10 and her ring (with its notes) are untouched; onto 9 ore
+      -> 10, the spell is used. By force: the effect runs once with Wren as its
+      giver, nothing is stored or taken: 10 ore stay 10, her ring stays, and with
+      nothing held she holds nothing afterwards.
 """
 import logging
 import os
@@ -81,6 +87,10 @@ os.environ["STORAGE_DIR"] = os.environ["INSTANCE_DIR"] = TMP
 os.environ["ANIMATION_CLIPS_DIR"] = str(Path(TMP) / "clips")
 
 from app.core import paths  # noqa: E402
+from app.core import memory_situational  # noqa: E402
+# A gift writes a memory, whose embedding loads the ONNX model in a daemon thread: the process ended meanwhile and
+# aborted (exit 134) after its last line. Nothing here reads an embedding.
+memory_situational.schedule_embedding = lambda *a, **k: None
 
 logging.disable(logging.INFO)      # one line per move, thousands of moves
 
@@ -406,8 +416,11 @@ check("[m] a quest takes what fits", (ore(), notices), ((2, 10), [("Wren", 2), (
 put("Wren", ORE, 4)
 put("Mira", ORE, 9)
 put("Mira", RING, 1)
+character.save_character_profile("Wren", {**character.get_character_profile("Wren"), "equipped_items": [ORE, RING]})
 check("[m] a swap", (linked_characters._move_items("Wren", "Mira", [ORE, RING]), ore(), rows("Wren").get(RING)),
-      ([ORE], (3, 10), 1))
+      (([ORE], [ORE, RING]), (3, 10), 1))
+check("[m] what stays whole stays in use", inventory.get_equipped_items("Wren"), [RING])
+character.save_character_profile("Wren", {**character.get_character_profile("Wren"), "equipped_items": []})
 put("Wren", ORE, 8)
 inventory.add_item_to_room("inn", "hall", ORE, quantity=5)
 inventory.add_item_to_room("inn", "hall", RING)
@@ -417,6 +430,30 @@ check("[m] pick up what fits", (got["success"], got.get("quantity"), got.get("le
 check("[m] pick up at the cap", (inventory.pick_up_item("Wren", "inn", "hall", ORE)["success"], in_hall(ORE)), (False, 3))
 check("[m] pick up a second ring", (inventory.pick_up_item("Wren", "inn", "hall", RING)["success"], in_hall(RING)),
       (False, 1))
+
+print("[n] a spell that brings an item")
+
+
+def cast(mode, item_id, held):
+    empty("Wren", "Mira")
+    put("Wren", SPARK, 1)
+    if held:
+        put("Mira", item_id, held, '{"notes": "hers"}')
+    given, name = [], inventory.get_item(item_id)["name"]
+    with patch.object(character, "set_pose_intent"), patch.object(spell_engine, "end_cast_pose_after_clip"), \
+            patch.object(inventory, "apply_item_effects",
+                         lambda who, what, giver="": given.append((who, what, giver)) or {"success": True}):
+        got = spell_engine.execute_cast("Wren", "Mira", {**spell, "clone_item_id": item_id, "mode": mode})
+    notes = [e.get("notes") for e in inventory._load_inventory("Mira")["inventory"]]
+    return got["success"], rows("Wren"), rows("Mira"), notes, given, "Mira" in got["hint"] and name in got["hint"]
+
+
+check("[n] gift, full stack", cast("gift", ORE, 10), (False, {SPARK: 1}, {ORE: 10}, ["hers"], [], True))
+check("[n] gift, held already", cast("gift", RING, 1), (False, {SPARK: 1}, {RING: 1}, ["hers"], [], True))
+check("[n] gift, room for one", cast("gift", ORE, 9), (True, {}, {ORE: 10}, ["hers"], [], False))
+check("[n] force, full stack", cast("force", ORE, 10), (True, {}, {ORE: 10}, ["hers"], [("Mira", ORE, "Wren")], False))
+check("[n] force, held already", cast("force", RING, 1), (True, {}, {RING: 1}, ["hers"], [("Mira", RING, "Wren")], False))
+check("[n] force, nothing held", cast("force", RING, 0), (True, {}, {}, [], [("Mira", RING, "Wren")], False))
 
 pool.shutdown()
 print(f"\n{'FAIL: ' + ', '.join(FAILURES) if FAILURES else 'ALL GREEN'}")

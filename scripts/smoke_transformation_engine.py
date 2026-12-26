@@ -470,6 +470,18 @@ check("no condition left on Glut",
                                               "off_state", "ghost_state")], [])
 store.update_definition("glut", {"condition_id": "transformed_state"})
 
+# ── the body holds an amulet already: hers stays, and both messages say so ──
+print("[kept] what the body cannot take")
+inventory.add_to_inventory("Glut", "amulet", 1)
+result = engine.transform("Tilda", "glut", source="smoke", ignore_cooldown=True)
+_name = (inventory.get_item("amulet") or {}).get("name") or "amulet"
+check("transform names it", (result["ok"], result.get("kept")), (True, [_name]))
+check("both still hold one", ["amulet" in inventory.get_carried_item_ids(n) for n in ("Tilda", "Glut")], [True, True])
+check("the narrator says it", len(line_rows(f"Tilda transforms into Glut. Left with Tilda: {_name}.")[0]), 1)
+result = engine.revert("Tilda", reason="admin")
+check("revert names it", (result["ok"], result.get("kept")), (True, [_name]))
+check("the panel sentence", tpanel._left(result, "Glut", "en"), f" Left with Glut: {_name}.")
+
 print()
 print(f"{CHECKED - len(FAILURES)}/{CHECKED} checks passed")
 if FAILURES:

@@ -78,6 +78,12 @@ def present_body_row(character: str):
     return row if row is not None and leader_of(character) == row.leader else None
 
 
+def _left(result: Dict[str, Any], who: str) -> str:
+    """What the swap could not move, as a sentence of the tool answer."""
+    kept = result.get("kept")
+    return f" Left with {who}: {', '.join(kept)}." if kept else ""
+
+
 def _pick(options: List[Definition], token: str) -> Union[Definition, str]:
     """The definition ``token`` names among ``options`` (casefold body name or
     id); the only option without a token; else a refusal reason."""
@@ -193,7 +199,7 @@ class TransformationSkill(PluginSkill):
             return ToolRefusal(d)
         result = engine.transform(c, d.id, source="verb")
         if result.get("ok"):
-            return f"{c} transforms into {d.body}."
+            return f"{c} transforms into {d.body}." + _left(result, c)
         reason = str(result.get("reason") or "")
         if reason in ("refused", "failed"):
             return ToolRefusal(f"you cannot transform right now: {result.get('error') or reason}")
@@ -206,7 +212,7 @@ class TransformationSkill(PluginSkill):
             return ToolRefusal(f"{c} is not transformed")
         result = engine.revert(row.leader, reason="verb")
         if result.get("ok"):
-            return f"{c} turns back into {row.leader}."
+            return f"{c} turns back into {row.leader}." + _left(result, c)
         reason = str(result.get("reason") or "")
         if reason in ("refused", "failed"):
             return ToolRefusal(f"you cannot turn back right now: {result.get('error') or reason}")

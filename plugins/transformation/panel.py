@@ -428,12 +428,18 @@ def delete(character: str, card_id: str, lang: str) -> Dict[str, Any]:
 # action
 # ---------------------------------------------------------------------------
 
+def _left(result: Dict[str, Any], who: str, lang: str) -> str:
+    """What the swap could not move, as a sentence behind the message."""
+    kept = result.get("kept")
+    return " " + t("Left with {name}: {items}.", lang).format(name=who, items=", ".join(kept)) if kept else ""
+
+
 def _transform(leader: str, row: Dict[str, Any], lang: str) -> Dict[str, Any]:
     # The admin's "Transform now" overrides a running cooldown.
     result = engine.transform(leader, row["id"], source="admin", ignore_cooldown=True)
     if result.get("ok"):
         return {"ok": True, "message": t("{leader} is now {body}.", lang).format(
-            leader=leader, body=result.get("body") or row["body"])}
+            leader=leader, body=result.get("body") or row["body"]) + _left(result, leader, lang)}
     reason = str(result.get("reason") or "")
     if reason == "not_holding_item":
         error = t("{name} does not hold the power item.", lang).format(name=leader)
@@ -457,7 +463,7 @@ def _revert(leader: str, row: Dict[str, Any], lang: str) -> Dict[str, Any]:
     result = engine.revert(leader, reason="admin")
     if result.get("ok"):
         return {"ok": True, "message": t("{body} has turned back into {leader}.", lang).format(
-            body=active.body, leader=leader)}
+            body=active.body, leader=leader) + _left(result, active.body, lang)}
     if result.get("reason") in ("refused", "failed"):
         return {"ok": False, "error": t(str(result.get("error") or ""), lang)
                 or t("That did not work.", lang)}

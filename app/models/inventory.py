@@ -2213,8 +2213,7 @@ def add_to_inventory(character_name: str,
 
     locked=True prevents removal without admin force; None means unlocked.
     Effects apply only through explicit consume_item, so gifts and admin
-    additions remain passive until consumed. The give_item force mode
-    consumes the item immediately after adding it.
+    additions remain passive until consumed.
     """
     item = get_item(item_id)
     if not item:
@@ -2228,7 +2227,7 @@ def add_to_inventory(character_name: str,
 
     obtained_method = _obtain_method(obtained_method)
 
-    # The locked flag is a call override, such as give_item mode=force.
+    # The locked flag is a call override.
     # Item-level default binding was removed.
     if locked is None:
         locked = False
@@ -2240,9 +2239,8 @@ def add_to_inventory(character_name: str,
     _emit_inventory_changed(character_name, item_id, delta)
 
     # Adding an item does not apply effects or conditions; only
-    # consume_item does. Forced give_item casts call it explicitly,
-    # while gifted or manually added items remain passive until
-    # the owner consumes them.
+    # consume_item does: gifted or manually added items remain passive
+    # until the owner consumes them.
 
     # Reveal item secrets except for manual admin assignments.
     # Manual assignments are not narrative pickups.
@@ -2390,46 +2388,32 @@ def _put_back(character_name: str, entry: Dict[str, Any], units: int) -> None:
 def give_item(from_character: str,
               to_character: str,
               item_id: str,
-              mode: str = "gift",
-              consume_source: bool = False) -> bool:
-    """Give an item to a target, optionally applying it immediately as magic.
+              mode: str = "gift") -> bool:
+    """Bring a new item to a target by magic; nothing leaves the giver.
 
-    mode="gift" leaves the item in the recipient inventory until consumed.
-    mode="force" consumes it immediately, applying effects and conditions
-    without leaving an item behind. No lock is needed.
-    consume_source=True deducts one item when from_character owns it.
+    mode="gift" puts one unit into the target's inventory, where it stays until
+    consumed. False when it cannot be held (a full stack, an item that does not
+    stack is held already, no slot, a failed write): what is there stays as it is.
+    mode="force" applies the item's effects and conditions at once and stores
+    nothing, so a stock the target has of the same item is not touched.
     """
-    if not item_id or not to_character:
+    item = get_item(item_id) if item_id and to_character else None
+    if not item:
         return False
-
-    if consume_source and from_character:
-        try:
-            remove_from_inventory(from_character, item_id, quantity=1, force=True)
-        except TypeError:
-            # Fallback when the force parameter is unavailable.
-            remove_from_inventory(from_character, item_id, quantity=1)
-
-    is_force = mode == "force"
-    ok = add_to_inventory(
-        character_name=to_character,
-        item_id=item_id,
-        quantity=1,
-        obtained_from=from_character or "",
-        obtained_method="given",
-    )
-    if not ok:
+    if mode == "force":
+        return bool(apply_item_effects(to_character, item_id, giver=from_character or "").get("success"))
+    if _is_part_item(item) or _is_hair_item(item):
+        logger.warning("item %s is worn through its host or a hairstyle, not given", item_id)
         return False
-
-    if is_force:
-        # Consume immediately for the recipient, applying effects and conditions
-        # and removing the item. This activates the magic immediately
-        # without leaving a stray inventory entry.
-        try:
-            consume_item(to_character, item_id)
-        except Exception as e:
-            logger.error("Force-Cast consume failed for %s/%s: %s",
-                         to_character, item_id, e)
+    from app.core.keyed_lock import keyed_lock
+    with keyed_lock("character_profile", to_character):
+        if not _units_that_fit(to_character, item, 1):
             return False
+        delta = _add_units(to_character, item, 1, obtained_from=from_character or "", obtained_method="given")
+    if delta is None:
+        return False
+    _emit_inventory_changed(to_character, item_id, delta)
+    _trigger_secret_reveal(item, to_character)
     return True
 
 
@@ -2610,8 +2594,7 @@ def _trigger_secret_reveal(item: Dict[str, Any], knower: str) -> None:
 def apply_item_effects(character_name: str, item_id: str, giver: str = "") -> Dict[str, Any]:
     """Apply item effects and apply_condition without changing inventory.
 
-    Called after consume_item decrements quantity, and directly for self-casts
-    to avoid the give_item path conflicting with UNIQUE(character_name, item_id).
+    Called after consume_item decrements quantity, and directly by casts.
     Return {"success": bool, "changes": dict, "condition_applied": str|None}.
     """
     item = get_item(item_id)

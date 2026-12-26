@@ -32,7 +32,7 @@ happens under either.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.core.effect_application import apply_character_effects
 from app.core.game_time import GameDuration, GameTime
@@ -48,7 +48,7 @@ from app.models.character import (clear_pose_intent,
                                   get_character_current_location, get_character_current_room,
                                   get_character_profile, get_character_status, is_out_of_world, set_pose_intent,
                                   set_state_flag)
-from app.models.inventory import get_carried_item_ids
+from app.models.inventory import get_carried_item_ids, get_item
 
 from plugins.transformation import definitions, knowers, store
 from plugins.transformation.definitions import Definition
@@ -76,6 +76,11 @@ def _result(ok: bool, reason: str = "", *, body: str = "", error: str = "",
     if refusal:
         out["refusal"] = refusal
     return out
+
+
+def _kept_names(swap: Dict[str, Any]) -> List[str]:
+    """The names of the items the swap left with the body that went."""
+    return [str((get_item(i) or {}).get("name") or i) for i in swap.get("kept") or []]
 
 
 def _condition(name: str, condition_id: str, add: bool) -> None:
@@ -148,14 +153,15 @@ def _ensure_condition(leader: str) -> None:
 
 
 def _narrate(present: str, body: str, leader: str, template: str,
-             *, source: str, def_id: str, reason: str = "") -> None:
-    """A narrator line for the character now present and the present knowers."""
+             *, source: str, def_id: str, reason: str = "", kept: Sequence[str] = ()) -> None:
+    """A narrator line for the character now present and the present knowers. ``kept``: the names of what the
+    other body kept."""
     others = [n for n in addressable_for(present) if knowers.knows(n, body)]
     meta = {"transformation": template, "def_id": def_id}
     if reason:
         meta["reason"] = reason
     try:
-        content = render(f"transformation/narration_{template}.md", leader=leader, body=body)
+        content = render(f"transformation/narration_{template}.md", leader=leader, body=body, kept=list(kept))
     except Exception as e:  # noqa: BLE001 — a missing line must not undo the act
         logger.warning("transformation narration %s for %s failed: %s", template, leader, e)
         return
@@ -196,7 +202,7 @@ def transform(leader: str, def_id: str, *, source: str,
     """Turn ``leader`` into the body of definition ``def_id``.
 
     Returns ``{"ok", "reason", "body", "error"}`` (+ ``"refusal"`` = the swap
-    refusal code). Reasons on refusal: ``unknown_definition`` (none, disabled,
+    refusal code, ``"kept"`` = the names of what stayed with ``leader``). Reasons on refusal: ``unknown_definition`` (none, disabled,
     or not ``leader``'s), ``already_transformed``, ``not_holding_item``,
     ``cooldown``, ``body_not_linked``, ``refused`` (a swap refusal state —
     ``error`` is its text), ``failed`` (the swap failed otherwise — ``error``).
@@ -248,8 +254,9 @@ def transform(leader: str, def_id: str, *, source: str,
                                        snapshot={**snapshot, "pose_key": pose_key}))
         logger.info("%s transforms into %s (%s, source=%s, until=%s)",
                     leader, d.body, d.id, source, until or "revert")
-        _narrate(d.body, d.body, leader, "transform", source=source, def_id=d.id)
-    return _result(True, "", body=d.body)
+        kept = _kept_names(swap)
+        _narrate(d.body, d.body, leader, "transform", source=source, def_id=d.id, kept=kept)
+    return {**_result(True, "", body=d.body), **({"kept": kept} if kept else {})}
 
 
 def _finish(row: ActiveRow, now: GameTime, *, reason: str) -> None:
@@ -279,7 +286,7 @@ def _finish(row: ActiveRow, now: GameTime, *, reason: str) -> None:
 
 def revert(leader: str, *, reason: str) -> Result:
     """End ``leader``'s transformation — ``{"ok", "reason", "error"}``
-    (+ ``"refusal"``).
+    (+ ``"refusal"``, ``"kept"`` = the names of what stayed with the body).
 
     ``reason``: one of ``REVERT_REASONS`` (log + narration meta). Refusals:
     ``not_transformed``; ``not_holding_item`` (verb/phrase only: the body must
@@ -295,6 +302,7 @@ def revert(leader: str, *, reason: str) -> Result:
         if row is None:
             return {"ok": False, "reason": "not_transformed", "error": ""}
         item_id = str((row.snapshot or {}).get("item_id") or "")
+        kept: List[str] = []
         now = game_time()
         already_back = (is_out_of_world(get_character_status(row.body))
                         and not is_out_of_world(get_character_status(leader)))
@@ -310,6 +318,7 @@ def revert(leader: str, *, reason: str) -> Result:
                 if refusal:
                     out["refusal"] = refusal
                 return out
+            kept = _kept_names(swap)
         else:
             logger.warning("revert of %s: %s is dormant already — cleaning up only",
                            leader, row.body)
@@ -318,8 +327,8 @@ def revert(leader: str, *, reason: str) -> Result:
         logger.info("%s turns back into %s (%s, reason=%s)", row.body, leader, row.def_id, reason)
         if not already_back:
             _narrate(leader, row.body, leader, "revert", source=reason, def_id=row.def_id,
-                     reason=reason)
-    return {"ok": True, "reason": "", "error": ""}
+                     reason=reason, kept=kept)
+    return {"ok": True, "reason": "", "error": "", **({"kept": kept} if kept else {})}
 
 
 def _due(row: ActiveRow, now: GameTime) -> Tuple[bool, str]:

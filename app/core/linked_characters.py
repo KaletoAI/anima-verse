@@ -560,22 +560,24 @@ def _switch_avatars(old: str, new: str) -> List[str]:
     return switched
 
 
-def _move_items(src: str, dst: str, item_ids: Any) -> List[str]:
+def _move_items(src: str, dst: str, item_ids: Any) -> tuple[List[str], List[str]]:
     """Move the listed carried items from ``src`` to ``dst`` with force.
 
     ``transferable`` and a lock do not block (the swap moves the mind's own
     things into the other body). Worn clothing (``equipped_pieces``) never
-    moves; another equipped item is unequipped on ``src`` first. What ``dst``
-    cannot hold (a full stack, an item it has already) stays with ``src``.
-    Returns the ids of which something moved.
+    moves; another equipped item of which something moved is unequipped on
+    ``src``. What ``dst`` cannot hold (a full stack, an item it has already)
+    stays with ``src``, as it was there.
+    Returns the ids of which something moved, and those of which something stayed.
     """
     from app.core.interaction_engine import profile_locks
     from app.models.inventory import (_load_inventory, get_equipped_items,
                                       get_equipped_pieces, move_units, unequip_item)
     moved: List[str] = []
+    kept: List[str] = []
     wanted = [str(i).strip() for i in (item_ids or ()) if str(i).strip()]
     if not wanted:
-        return moved
+        return moved, kept
     # Entry, worn state and move belong together: under both profile locks.
     with profile_locks(src, dst):
         entries = {e.get("item_id"): e for e in (_load_inventory(src).get("inventory") or [])}
@@ -586,26 +588,28 @@ def _move_items(src: str, dst: str, item_ids: Any) -> List[str]:
                 continue
             if item_id in worn:
                 logger.info("swap %s -> %s: %s is worn clothing — stays", src, dst, item_id)
+                kept.append(item_id)
                 continue
-            if item_id in get_equipped_items(src):
-                unequip_item(src, item_id, source="linked_swap")
             quantity = int(entry.get("quantity") or 1)
             failed, units = move_units(src, dst, item_id, quantity, force=True, locked=bool(entry.get("locked")))
             if failed:
                 logger.warning("swap %s -> %s: %d of %d %s could not be moved (%s) — stays",
                                src, dst, quantity - units, quantity, item_id, failed)
+                kept.append(item_id)
             if not units:
                 continue
             moved.append(item_id)
-    return moved
+            if item_id in get_equipped_items(src):
+                unequip_item(src, item_id, source="linked_swap")
+    return moved, kept
 
 
 def swap_presence(from_name: str, to_name: str, *, items: Any = (),
                   reason: str = "") -> Dict[str, Any]:
     """Put ``to_name`` exactly where ``from_name`` stands and take
     ``from_name`` out of the world — ``{"ok", "error"}`` (+ ``"refusal"``,
-    the :func:`swap_refusal` code of a refused swap, and ``"items"``, the ids
-    that moved).
+    the :func:`swap_refusal` code of a refused swap, ``"items"``, the ids
+    that moved, and ``"kept"``, those of which something stayed with ``from_name``).
 
     Both must belong to one family, ``from_name`` must stand in the world and
     ``to_name`` must be dormant; ``from_name`` must not be in a refusal state
@@ -680,14 +684,14 @@ def swap_presence(from_name: str, to_name: str, *, items: Any = (),
         _know_location(dst, loc)
     except Exception as e:  # noqa: BLE001
         logger.warning("swap: known location of %s not stored: %s", dst, e)
-    moved = _move_items(src, dst, items)
+    moved, kept = _move_items(src, dst, items)
     _switch_avatars(src, dst)
     _publish_presence(src, loc, "", "")
     _publish_presence(dst, "", loc, room)
     logger.info("Swap %s -> %s at %s/%s%s%s", src, dst, loc or "-", room or "-",
                 f" (items: {', '.join(moved)})" if moved else "",
                 f" — {reason}" if reason else "")
-    return {"ok": True, "error": "", "items": moved}
+    return {"ok": True, "error": "", "items": moved, "kept": kept}
 
 
 def _expected_present(leader: str, family: List[str]) -> str:

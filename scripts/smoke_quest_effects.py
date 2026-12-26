@@ -991,6 +991,27 @@ def main() -> int:
                               "message": "Full could not receive Lamp: the inventory is full or the write failed"}]))
         end_and_clean(rr2["id"])
 
+        # (r3) A holds 9 of an item that stacks to 10 and is given 5: 1 arrives and is announced; again: 0, no notice.
+        ore_id = inventory.add_item("Ore", stackable=True, max_stack=10)["id"]
+        assert inventory.add_to_inventory("A", ore_id, 9)
+        got_r3 = []
+        for turn in (1, 2):
+            tpl_r3 = mk_tpl(f"Give R3 {turn}", setup_effects=[
+                {"key": "gift", "type": "give_item", "params": {"item": "thing", "to": "giver", "quantity": 5}}])
+            rr3 = qe.start_run(tpl_r3["id"], mk_bindings(thing=ore_id, giver="A"))
+            qfx.pass_once()
+            got_r3.append((
+                quests.get_run(rr3["id"])["state"], inventory.get_item_quantity("A", ore_id),
+                [(o["status"], o["ref"].get("quantity")) for o in quests.list_objects(rr3["id"]) if o["kind"] == "grant"],
+                [n["content"] for n in notifications.get_notifications(character_whitelist=["A"])
+                 if (n.get("metadata") or {}).get("run_id") == rr3["id"] and (n.get("metadata") or {}).get("effect") == "gift"]))
+            if turn == 2:
+                qe.cancel_run(rr3["id"])
+                qfx.pass_once()
+                check("a grant of nothing takes nothing back", inventory.get_item_quantity("A", ore_id), 10)
+        check("only what arrived is granted and announced", got_r3,
+              [("open", 10, [("live", 1)], ["You received Ore."]), ("open", 10, [("live", 0)], [])])
+
         # (s) ----------------------------------------------------------------------------------
         section("(s)", "validation refuses avatar_default left empty in setup_effects")
         base_tpl = {

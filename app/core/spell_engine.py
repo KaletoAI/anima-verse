@@ -366,13 +366,12 @@ def execute_cast(avatar_name: str, target_name: str,
                 delivered_item_id = clone_id
                 delivered_item_name = (_eff_item.get("name") or clone_id).strip()
             else:
-                # Force delivery locks the item and applies its condition.
+                # Force applies the item's effects, a gift lands in the target's inventory.
                 ok = give_item(
                     from_character=avatar_name,
                     to_character=target_name,
                     item_id=clone_id,
                     mode=mode,                  # "force" or "gift"
-                    consume_source=False,       # already consumed above
                 )
                 if ok:
                     delivered_item_id = clone_id
@@ -382,6 +381,11 @@ def execute_cast(avatar_name: str, target_name: str,
                     logger.warning("give_item returned False during cast: %s -> %s (item=%s)",
                                    avatar_name, target_name, clone_id)
                     success = False
+                    _eff_item = get_item(clone_id)
+                    if _eff_item and mode != "force":
+                        hint = t("{spell} came to nothing — {receiver} cannot carry {item} any more.", lang).format(
+                            spell=spell.get("name") or spell_id, receiver=target_name,
+                            item=_eff_item.get("name") or clone_id)
         except Exception as e:
             logger.error("give_item failed during cast: %s", e)
             success = False

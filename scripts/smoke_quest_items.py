@@ -170,7 +170,7 @@ def main() -> int:
     import app
     assert Path(app.__file__).resolve().is_relative_to(ROOT), app.__file__
 
-    from app.core import config, db, hooks, item_images, quest_effects as qfx
+    from app.core import config, db, hooks, item_images, memory_situational, quest_effects as qfx
     from app.core import quest_engine as qe, quest_objects as qo, quest_types as qt
     from app.core.config_schema import field_default
     from app.core.game_time import GameTime
@@ -179,6 +179,10 @@ def main() -> int:
     from app.core.users import create_user, update_user
     from app.imagegen.base import MediaGenerationDisabled
     from app.models import character as chars, inventory, quests, world
+
+    # A pickup writes a memory, whose embedding loads the ONNX model in a daemon thread: the process ended meanwhile and
+    # aborted (exit 134) after its last line. Nothing here reads an embedding.
+    memory_situational.schedule_embedding = lambda *a, **k: None
 
     db.init_schema()
     qt.register()

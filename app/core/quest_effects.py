@@ -966,12 +966,19 @@ def _apply_give_item(params: dict, ctx: EffectContext) -> List[CreatedObject]:
             before = inventory.get_item_quantity(to, item_id, strict=True)
         except Exception as e:  # noqa: BLE001
             raise EffectFailed("The inventory could not be read", retryable=True) from e
+        # Only what the receiver can hold is given; the row, the notice and a later reclaim know that number.
+        fits = inventory._units_that_fit(to, item, quantity)
+        if fits is None:
+            raise EffectFailed("The inventory could not be read", retryable=True)
+        if fits < quantity:
+            logger.info("quest %s: %s takes %d of %d %s", ctx.run["id"], to, fits, quantity, item_id)
+        quantity = fits
         ctx.record_pending(
             "grant",
             {"character": to, "item_id": item_id, "quantity": quantity, "before": before},
             f"{name} -> {to}",
         )
-        ok = inventory.add_to_inventory(
+        ok = not quantity or inventory.add_to_inventory(
             to,
             item_id,
             quantity,
@@ -981,7 +988,7 @@ def _apply_give_item(params: dict, ctx: EffectContext) -> List[CreatedObject]:
     if not ok:
         raise EffectFailed(f"{to} could not receive {name}: the inventory is full or the write failed")
     # Reward grants to the fulfilling avatar are summarized once by the reward payout notice.
-    if not (ctx.position == "reward" and to == ctx.avatar):
+    if quantity and not (ctx.position == "reward" and to == ctx.avatar):
         try:
             lang = get_character_language(to) or ""
         except Exception:  # noqa: BLE001

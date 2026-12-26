@@ -61,11 +61,11 @@ def reward_items_label(run_id: str, avatar: str, lang: str = "en") -> str:
             item_id = ref.get("item_id")
             if not item_id:
                 continue
-            totals[item_id] = totals.get(item_id, 0) + int(ref.get("quantity") or 1)
+            totals[item_id] = totals.get(item_id, 0) + int(ref.get("quantity", 1))
         parts: List[str] = []
         for item_id, qty in totals.items():
             item = inventory.get_item(item_id)
-            if not item:
+            if not item or not qty:
                 continue
             name = str(localized(item, "name", lang) or "").strip()
             if not name:

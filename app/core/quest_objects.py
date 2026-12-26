@@ -153,7 +153,7 @@ def _grant_exists(ref: dict) -> Optional[bool]:
         if not character:
             return False
         before = int(ref.get("before") or 0)
-        qty = int(ref.get("quantity") or 1)
+        qty = int(ref.get("quantity", 1))
         try:
             current = inventory.get_item_quantity(character, item_id, strict=True)
         except Exception:  # noqa: BLE001
@@ -176,7 +176,7 @@ def _grant_remove(ref: dict) -> str:
     item_id = str(ref.get("item_id") or "")
     if not character or not item_id:
         return REMOVE_GONE
-    qty = int(ref.get("quantity") or 1)
+    qty = int(ref.get("quantity", 1))
     with keyed_lock("character_profile", character):
         try:
             held = inventory.get_item_quantity(character, item_id, strict=True)

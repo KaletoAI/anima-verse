@@ -3203,6 +3203,8 @@
     "The item could not be taken out of the inventory": "Der Gegenstand konnte nicht aus dem Inventar genommen werden",
     "The item could not be put down here": "Der Gegenstand konnte hier nicht abgelegt werden",
     "The item could not be handed over: it is missing or it cannot be given away": "Der Gegenstand konnte nicht übergeben werden: Er fehlt oder lässt sich nicht weitergeben",
+    "{spell} came to nothing — {receiver} cannot carry {item} any more.": "{spell} verpufft — {receiver} kann {item} nicht mehr tragen.",
+    "Left with {name}: {items}.": "Bei {name} geblieben: {items}.",
     "{receiver} cannot carry this any more — you keep it.": "{receiver} kann das nicht mehr tragen — du behältst es.",
     "Pages source": "Seitenquelle",
     "Portable": "Tragbar",
