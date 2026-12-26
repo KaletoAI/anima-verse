@@ -1013,7 +1013,7 @@ def sweep(root, who="retired"):
         code = admin.request(method.upper(), address, **asked).status_code
         until = time.monotonic() + 5
         for one in set(threading.enumerate()) - before:
-            if not one.name.startswith(("AnyIO", "asyncio_", "ThreadPool")):
+            if one.ident and not one.name.startswith(("AnyIO", "asyncio_", "ThreadPool")):   # enumerate() lists one about to start, too
                 one.join(max(0.0, until - time.monotonic()))
         time.sleep(0.02)
         out[f"{method} {path}"] = [code, sorted(set(calls))]
