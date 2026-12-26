@@ -25,7 +25,7 @@ from app.models.character import (get_character_current_location,
                                   is_character_sleeping, list_available_characters,
                                   get_character_skill_config)
 from app.models.world import (get_arrival_room_id, get_location_by_id,
-                              get_location_rooms, is_world_frozen,
+                              get_location_rooms, is_world_held,
                               is_world_sleeping, list_locations_for_character)
 
 logger = get_logger("party_trips")
@@ -201,7 +201,7 @@ def _expired(intent: Dict) -> bool:
 
 
 def _gated() -> str:
-    if is_world_frozen():
+    if is_world_held("party_trip.gate"):
         return "World is frozen; the agreed trip will resume after thaw."
     if is_world_sleeping():
         return "World is sleeping; the agreed trip will resume when awake."
@@ -859,7 +859,7 @@ def _guard_execution(name: str, journey: Dict, ref: str):
                 _terminate(intent, f"{sleeping or 'The world'} went to sleep during the trip.")
                 yield False
                 return
-            if is_world_frozen():
+            if is_world_held("party_trip.start"):
                 yield False
                 return
             if position["location_id"] == state["origin"]["location_id"]:
