@@ -462,7 +462,7 @@ async function renderLlmRoutingTasksPage(content) {
     for (const c of catsPresent) {
         const cc = _CAT_COLORS[c.key] || _CAT_COLORS[''];
         const on = RT_FILTER.cat === c.key;
-        html += '<span class="rt-chip' + (on ? ' on' : '') + '" style="color:' + cc.fg + ';'
+        html += '<span role="button" tabindex="0" class="rt-chip' + (on ? ' on' : '') + '" style="color:' + cc.fg + ';'
              + (on ? ' background:' + cc.bg + '; border-color:' + cc.fg + ';' : '') + '" '
              + 'onclick="rtSetFilter(\'cat\', \'' + rtJs(c.key) + '\')">' + esc(c.label) + '</span>';
     }

@@ -340,13 +340,39 @@ function recordDraft({ id, stored, source = stored, save, onChange }) {
     return record;
 }
 
-/** A row or a chip that is clicked (onclick) and carries a tabindex answers Enter and Space like a button. A key pressed
- *  on a control inside it belongs to that control. */
+/** A row or a chip that is clicked and carries a tabindex answers Enter and Space like a button. Its click handler stands
+ *  in onclick="…", or is set by the script: then data-press marks it. A key pressed on a control inside it belongs to
+ *  that control. */
 function pressByKey(event) {
     const el = event.target;
-    if ((event.key !== 'Enter' && event.key !== ' ') || !el.matches || !el.matches('[onclick][tabindex]')) return;
+    if ((event.key !== 'Enter' && event.key !== ' ') || !el.matches || !el.matches('[onclick][tabindex], [data-press][tabindex]')) return;
     event.preventDefault();
+    keepFocus(el);
     el.click();
+}
+
+/** Many presses draw their part of the page anew, some only after a request, and the focus would fall back to the top.
+ *  As soon as `el` is gone, its replacement gets the focus: the element with the same onclick and data-* values. */
+let endKeepFocus = () => {};
+function keepFocus(el) {
+    endKeepFocus();   // only the last press counts
+    const mark = node => node.tagName + [...node.attributes].filter(a => a.name === 'onclick' || a.name.startsWith('data-'))
+        .map(a => ' ' + a.name + '=' + a.value).sort().join('');
+    const mine = mark(el);
+    const alike = () => [...document.querySelectorAll('[tabindex]')].filter(node => mark(node) === mine);
+    const at = alike().indexOf(el);
+    const watch = new MutationObserver(() => {
+        if (el.isConnected) return;
+        const focused = document.activeElement;
+        if (focused && focused !== document.body) { watch.disconnect(); return; }   // somebody else took it
+        const next = alike()[at];
+        if (!next) return;                                                           // not drawn yet
+        watch.disconnect();
+        next.focus({ preventScroll: true });
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    endKeepFocus = () => watch.disconnect();
+    setTimeout(endKeepFocus, 5000);
 }
 
 if (typeof window !== 'undefined') {

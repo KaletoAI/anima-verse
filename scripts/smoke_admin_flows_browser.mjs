@@ -9,6 +9,9 @@
  *   3. "Tavern" once more: refused inside the dialog, still 3 places.
  *   4. A typed description, then another tab: the shell asks; staying keeps the text. After Save nothing is asked.
  *   5. Deleting one mill asks, and leaves 2 places, one of them a mill.
+ *   6. The server pages without a mouse: a filter chip, a row of the backend list, a capability switch, a table heading and
+ *      the head and the id of a trace do on Enter or Space what a click does, and the focus stays on them although all
+ *      but the heading and the trace head are drawn anew.
  */
 import assert from 'node:assert/strict'
 import { withAdminBrowser } from './admin_browser.mjs'
@@ -73,5 +76,51 @@ await withAdminBrowser({ name: 'admin-flows', shots: process.argv[2], prepare },
   await page.waitForTimeout(800)
   assert.deepEqual((await places()).map(p => p.id).sort(), [ready[0], ready[2]].sort())
   step('5 one mill goes, the other stays')
+
+  /** Presses a key on an element; the focus must be on its (new) self afterwards. */
+  const press = async (selector, key, name) => {
+    await page.locator(selector).first().focus()
+    await page.evaluate(() => { window.before = document.activeElement })
+    await page.keyboard.press(key)
+    await page.waitForTimeout(400)
+    const [same, drawnAnew] = await page.evaluate(selector => [document.activeElement === document.querySelector(selector), !window.before.isConnected], selector)
+    assert.ok(same, name + ': the focus is lost')
+    return drawnAnew
+  }
+  await page.goto(base + '/admin/settings#llm_routing::tasks')
+  await page.locator('.rt-chip').first().waitFor({ timeout: 8000 }).catch(async () => { await page.locator('#nav-links a[data-section^="llm_routing"]').first().click() })
+  const chip = '.rt-chip[onclick*="\'cat\', \'"]:nth-of-type(2)'
+  await page.locator(chip).waitFor()
+  assert.ok(await press(chip, 'Enter', 'category chip'))
+  assert.match(await page.locator(chip).getAttribute('class'), /\bon\b/)
+  await page.locator('#nav-links a[data-section="image_generation::backends"], #nav-links a[data-section*="backends"]').first().click()
+  for (let i = 0; i < 2; i++) { await page.locator('.md-list button', { hasText: '+ Add' }).click(); await page.waitForTimeout(300) }
+  const other = '.md-row:nth-child(1)'
+  assert.doesNotMatch(await page.locator(other).getAttribute('class'), /active/)
+  assert.ok(await press(other, 'Enter', 'list row'))
+  assert.match(await page.locator(other).getAttribute('class'), /active/)
+
+  page.on('dialog', dialog => dialog.accept())   // the two new entries are not saved
+  await page.goto(base + '/admin/models')
+  const cap = '.cap-toggle'
+  await page.locator(cap).first().waitFor()
+  const was = await page.locator(cap).first().innerText()
+  assert.ok(await press(cap, ' ', 'capability switch'))
+  assert.notEqual(await page.locator(cap).first().innerText(), was)
+
+  await page.goto(base + '/dashboard')
+  await page.waitForTimeout(600)
+  assert.equal(await press('#modelStatsTable th[data-mcol="count"]', 'Enter', 'table heading'), false)
+
+  const call = n => ({ starttime: '2026-12-01T10:00:0' + n, task: 'intent', service: 'Kira', trace_id: 'trace-1', trace_kind: 'chat', duration_s: 1, prompt: {}, tokens: {} })
+  await page.route('**/logs/llm/data?*', route => route.fulfill({ json: { entries: [call(2), call(1)], total: 2, tasks: [], models: [], trace_totals: { 'trace-1': 2 } } }))
+  await page.goto(base + '/logs/llm')
+  await page.locator('.trace-header').waitFor()
+  assert.equal(await press('.trace-header', 'Enter', 'trace head'), false)
+  assert.equal(await page.locator('.trace-body.open').count(), 0)
+  assert.ok(await press('.badge-trace-id', 'Enter', 'trace id'))
+  assert.equal(await page.locator('#searchInput').inputValue(), 'trace-1')
+  await shot('trace')
+  step('6 the server pages by key, the focus stays')
 })
 console.log('PASS smoke_admin_flows_browser')

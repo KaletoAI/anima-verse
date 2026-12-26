@@ -312,7 +312,7 @@ function testBadge(caps) {
     const key = result.model || '';
     return '<span class="test-badge ' + (verdict === 'yes' ? 'ok' : 'fail') + '" style="cursor:pointer;"'
         + ' title="' + esc(tooltip) + '"'
-        + (key ? ' onclick="suitShowSaved(\'' + escJs(key) + '\')"' : '') + '>'
+        + (key ? ' role="button" tabindex="0" onclick="suitShowSaved(\'' + escJs(key) + '\')"' : '') + '>'
         + esc((caps.tested_score || result.score || '') + ' · ' + verdict) + '</span>' + suitDiagnosticBadges(result)
         + (key && result.thinking && !result.infra
             ? ' <button type="button" class="btn btn-apply" title="Apply the tested settings to LLM routing entries" onclick="suitApplyOpen(\'' + escJs(key) + '\')">Apply…</button>'

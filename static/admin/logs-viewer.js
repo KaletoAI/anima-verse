@@ -109,6 +109,9 @@ function createTraceGroup(traceId) {
     root.dataset.traceId = traceId;
     const head = document.createElement('div');
     head.className = 'trace-header';
+    head.tabIndex = 0;
+    head.setAttribute('role', 'button');
+    head.dataset.press = 'trace ' + traceId;
     head.onclick = () => toggleTrace(head);
     const body = document.createElement('div');
     body.className = 'trace-body open';
@@ -155,7 +158,7 @@ function renderTraceHeader(g, traceId) {
         <span class="badge badge-count">${countTxt}</span>
         <span class="badge badge-duration">&Sigma; ${sumDur.toFixed(1)}s</span>
         ${errBadge}
-        <span class="badge badge-trace-id" title="Show only this trace">${escapeHtml(traceId)}</span>
+        <span class="badge badge-trace-id" role="button" tabindex="0" data-press="only ${escapeHtml(traceId)}" title="Show only this trace">${escapeHtml(traceId)}</span>
     `;
     const idBadge = g.head.querySelector('.badge-trace-id');
     if (idBadge) idBadge.onclick = (ev) => { ev.stopPropagation(); isolateTrace(traceId); };

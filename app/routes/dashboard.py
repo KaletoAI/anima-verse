@@ -276,16 +276,16 @@ def _build_dashboard_html() -> str:
         <table class="detail-table" id="modelStatsTable">
             <thead>
                 <tr>
-                    <th data-mcol="model">Model</th>
-                    <th data-mcol="count">Calls</th>
-                    <th data-mcol="total_dur">Total (s)</th>
-                    <th data-mcol="avg_dur">&#8960; Duration (s)</th>
-                    <th data-mcol="min_dur">Min (s)</th>
-                    <th data-mcol="max_dur">Max (s)</th>
-                    <th data-mcol="p90_dur">P90 (s)</th>
-                    <th data-mcol="tokens_in">Tokens In</th>
-                    <th data-mcol="tokens_out">Tokens Out</th>
-                    <th data-mcol="avg_tok_s">&#8960; Tok/s Out</th>
+                    <th tabindex="0" data-press data-mcol="model">Model</th>
+                    <th tabindex="0" data-press data-mcol="count">Calls</th>
+                    <th tabindex="0" data-press data-mcol="total_dur">Total (s)</th>
+                    <th tabindex="0" data-press data-mcol="avg_dur">&#8960; Duration (s)</th>
+                    <th tabindex="0" data-press data-mcol="min_dur">Min (s)</th>
+                    <th tabindex="0" data-press data-mcol="max_dur">Max (s)</th>
+                    <th tabindex="0" data-press data-mcol="p90_dur">P90 (s)</th>
+                    <th tabindex="0" data-press data-mcol="tokens_in">Tokens In</th>
+                    <th tabindex="0" data-press data-mcol="tokens_out">Tokens Out</th>
+                    <th tabindex="0" data-press data-mcol="avg_tok_s">&#8960; Tok/s Out</th>
                 </tr>
             </thead>
             <tbody id="modelStatsBody"></tbody>
@@ -324,14 +324,14 @@ def _build_dashboard_html() -> str:
         <table class="detail-table" id="detailTable">
             <thead>
                 <tr>
-                    <th data-col="starttime">Time</th>
-                    <th data-col="type">Type</th>
-                    <th data-col="system">System</th>
-                    <th data-col="model">Model</th>
-                    <th data-col="task">Task</th>
-                    <th data-col="service">Agent</th>
-                    <th data-col="duration_s">Duration</th>
-                    <th data-col="tokens">Tokens</th>
+                    <th tabindex="0" data-press data-col="starttime">Time</th>
+                    <th tabindex="0" data-press data-col="type">Type</th>
+                    <th tabindex="0" data-press data-col="system">System</th>
+                    <th tabindex="0" data-press data-col="model">Model</th>
+                    <th tabindex="0" data-press data-col="task">Task</th>
+                    <th tabindex="0" data-press data-col="service">Agent</th>
+                    <th tabindex="0" data-press data-col="duration_s">Duration</th>
+                    <th tabindex="0" data-press data-col="tokens">Tokens</th>
                 </tr>
             </thead>
             <tbody id="detailBody"></tbody>
