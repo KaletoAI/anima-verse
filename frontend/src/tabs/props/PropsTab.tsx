@@ -11,7 +11,7 @@
  * starting state.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Modal, ConfirmDialog, thumbUrl, thumbWidth } from '@anima/player-ui'
+import { Loading, Modal, ConfirmDialog, thumbUrl, thumbWidth } from '@anima/player-ui'
 import { BulkPublishButton, ImportButton } from '../../components/ImportExport'
 import { ListPane } from '../../components/ListPane'
 import { HiddenHere, VariantMark } from '../../components/VariantMark'
@@ -388,7 +388,7 @@ export function PropsTab() {
         <HiddenHere kinds={['prop', 'prop_variant']} />
         <ul className="ga-list">
           {!loaded ? (
-            <li className="ga-list-empty">{t('Loading…')}</li>
+            <li className="ga-list-empty"><Loading inline /></li>
           ) : visible.length === 0 ? (
             <li className="ga-list-empty">
               {props.length ? t('Nothing matches the filter') : t('No props yet')}

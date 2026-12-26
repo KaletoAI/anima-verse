@@ -115,9 +115,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     .filter(path => /\.(html|py|css|js|tsx?)$/.test(path) && /themes\/(base|dark)\.css/.test(read(path)))
   assert.deepEqual(linking, ['frontend/index.html'], 'only Game-Admin links the theme sheets')
 
-  // By hand: DailyScheduleGrid writes .tagesablauf-cell, WaterPanel .tool-status-spinner; .chat-container and
+  // By hand: DailyScheduleGrid writes .tagesablauf-cell and SoulEditor .soul-tab; .chat-container and
   // .gallery-panel belonged to the chat page; `message` and `modal` are words the scripts use all the time.
-  for (const name of ['tagesablauf-cell', 'soul-tab', 'tool-status-spinner']) assert.ok(written(name), `.${name} is in use`)
+  for (const name of ['tagesablauf-cell', 'soul-tab']) assert.ok(written(name), `.${name} is in use`)
   for (const name of ['chat-container', 'gallery-panel', 'message', 'modal', 'instagram-feed']) assert.ok(!written(name), `.${name} is dead`)
   // A name put together at run time counts: Toast writes `ga-toast-${kind}`.
   assert.ok(written('ga-toast-error'))

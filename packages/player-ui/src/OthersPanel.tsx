@@ -17,6 +17,7 @@ import { useEnlarge } from './ZoomButton'
 import { thumbUrl, thumbWidth, transparentPortraitUrl } from './thumbs'
 import { PropActionsPanel } from './PropActionsPanel'
 import { onPropActionChanged } from './propActions'
+import { Loading } from './Loading'
 
 interface BarMeta { color?: string; label?: string; name?: string; name_de?: string }
 /** The avatar's relationship TO this character, as `/play/others` sends it.
@@ -147,7 +148,7 @@ export function OthersPanel() {
   const [note, setNote] = useState('')
   const pairActions = usePairPropose(refresh, setNote)
 
-  if (!data) return <EmptyState small title={t('Loading…')} />
+  if (!data) return <Loading />
   if (!data.characters.length) {
     return <EmptyState icon="others" title={t('Nobody else is here.')} />
   }

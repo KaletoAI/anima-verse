@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiGet, Modal, thumbUrl, thumbWidth, useEnlarge, useI18n, useToast } from '@anima/player-ui';
+import { Loading, apiGet, Modal, thumbUrl, thumbWidth, useEnlarge, useI18n, useToast } from '@anima/player-ui';
 import { uiActions } from './bus';
 
 const PREVIEW_W = thumbWidth(384);
@@ -68,7 +68,7 @@ export function ItemLookModal({
         </>
       }>
       {!item ? (
-        <div className="ga-loading">{t('Loading…')}</div>
+        <Loading />
       ) : (
         <>
           {item.image_url && (

@@ -32,6 +32,7 @@ import { StoredDeleteDialog } from './StoredDeleteDialog'
 import { StepLight } from './StepRows'
 import { megabytes, refusalText, storedState } from './storedDeleteModel'
 import type { StoredRefusal } from './storedDeleteModel'
+import { Loading } from '@anima/player-ui'
 
 export interface StoredEntry {
   key: string
@@ -88,7 +89,7 @@ export function FigureStored({ character, onDeleted }: {
   useEffect(() => { void load() }, [load])
 
   if (error) return <div className="ga-hint" style={{ color: 'var(--danger, #f85149)' }}>{error}</div>
-  if (!entries) return <div className="ga-hint">{t('Loading…')}</div>
+  if (!entries) return <Loading small />
   if (!entries.length) return <div className="ga-hint">{t('Nothing stored besides the plain body.')}</div>
 
   // An older server without `refusal`: the old rule (running, current, else needed).

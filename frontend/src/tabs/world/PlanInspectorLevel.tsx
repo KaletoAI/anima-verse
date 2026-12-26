@@ -20,6 +20,7 @@ import { PlanHullOpeningStrip } from './PlanHullOpeningStrip'
 import { SurfaceKindSelect } from './SurfaceKindSelect'
 import { HULL_OPENING_MAX, outlineSourceLevel } from './planGeometry'
 import type { HullOpening, Map3D, SurfaceKind } from './worldTypes'
+import { pressable } from '@anima/player-ui'
 
 interface Props {
   level: number
@@ -236,7 +237,8 @@ export function PlanInspectorLevel({
               {hullHere.map(({ op, i }) => (
                 <div
                   key={i}
-                  onClick={() => onSelectHull(i)}
+                  aria-pressed={hullSel === i}
+                  {...pressable(() => onSelectHull(i))}
                   style={{ display: 'flex', gap: 6, alignItems: 'center',
                     fontSize: '0.82em', padding: '2px 4px', borderRadius: 4,
                     cursor: 'pointer',

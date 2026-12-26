@@ -39,7 +39,7 @@
  * Without a figure the list and the settings stay, no step runs (a temporary NPC has no Hairstyles tab at all: its
  * hair is part of its body, Ruling A13b).
  */
-import { SubTabs, Modal } from '@anima/player-ui'
+import { pressable, Loading, SubTabs, Modal } from '@anima/player-ui'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { STRAND_RECORD_VERSION } from '@anima/scene-render'
 import type { HairStrandRecord } from '@anima/scene-render'
@@ -233,7 +233,7 @@ function DeleteHairstyleDialog({ character, entry, onClose, onDeleted }: {
       }>
       <div>{t('Delete “{name}”?').replace('{name}', preview?.name || entry.label)}</div>
       {error ? <div className="ga-hint" style={WARN_STYLE}>{error}</div> : null}
-      {!summary && !error ? <div className="ga-hint">{t('Loading…')}</div> : null}
+      {!summary && !error ? <Loading small /> : null}
       {summary ? (
         <>
           <div>
@@ -640,7 +640,7 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
   // A failed poll keeps the shown state and polls on; it only says so, with the error as the hover.
   const pollNote = pollError
     ? <span className="ga-hint" title={pollError}>{t('Could not refresh — retrying')}</span> : null
-  if (!info) return <div className="ga-hint">{t('Loading…')}{pollNote ? <> {pollNote}</> : null}</div>
+  if (!info) return <div className="ga-hint"><Loading inline />{pollNote ? <> {pollNote}</> : null}</div>
   if (!info.humanoid) return <div className="ga-hint">{t('Hairstyles are for humanoid characters only.')}</div>
 
   const mode: HairMode = (HAIR_MODES as string[]).includes(info.method) ? info.method as HairMode : 'hairdeck'
@@ -862,7 +862,7 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
             haarPanel ? (
               <HaarVariants character={character} itemId={itemId} panel={haarPanel} busy={busy || !info.pipeline}
                 safehair={safehair} onSaved={() => { reload(); onRunEnded() }} />
-            ) : <div className="ga-hint">{t('Loading…')}</div>
+            ) : <Loading small />
           ) : hd ? (
             <>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
@@ -938,7 +938,7 @@ export function FieldHairstyles({ character, onOpenFigure }: {
   }, [enc, load, posting, t, toast])
 
   if (error) return <div className="ga-hint" style={WARN_STYLE}>{error}</div>
-  if (!list) return <div className="ga-hint">{t('Loading…')}</div>
+  if (!list) return <Loading small />
 
   const wornId = list.hairstyles.find((h) => h.worn)?.id || ''
   const rows = hairstyleRows(list.hairstyles, wornId, t) as Array<HairstyleEntry & { label: string }>
@@ -978,9 +978,7 @@ export function FieldHairstyles({ character, onOpenFigure }: {
           const reason = listReason(h.freshness, h.due, t, h.mode)
           const wearBtn = wearButton(h.wear, t)
           return (
-            <div key={h.id} role="button" tabIndex={0}
-              onClick={() => select(h.id)}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') select(h.id) }}
+            <div key={h.id} aria-pressed={current?.id === h.id} {...pressable(() => select(h.id))}
               title={[h.description, reason ? `${t('Status')}: ${reason}` : ''].filter(Boolean).join('\n')}
               style={{
                 display: 'flex', flexDirection: 'column', gap: 3, padding: '6px 8px', borderRadius: 6, cursor: 'pointer',

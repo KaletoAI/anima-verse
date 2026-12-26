@@ -14,7 +14,7 @@
  * not while a floor plan is being edited, so a Refresh button beats a poll.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { thumbUrl, thumbWidth } from '@anima/player-ui'
+import { Loading, thumbUrl, thumbWidth } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { HiddenHere, VariantMark } from '../../components/VariantMark'
@@ -123,7 +123,7 @@ export function PropsPalette({
         </div>
       ) : null}
       {!loaded ? (
-        <span className="ga-hint">{t('Loading…')}</span>
+        <Loading inline />
       ) : !props.length ? (
         <span className="ga-hint">
           {t('The prop library is empty — the Props tab generates or uploads objects.')}

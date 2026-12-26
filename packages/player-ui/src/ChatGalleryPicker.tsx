@@ -14,6 +14,7 @@ import { Modal } from './Modal'
 import { apiGet } from './api'
 import { ZoomButton } from './ZoomButton'
 import { thumbUrl, thumbWidth } from './thumbs'
+import { Loading } from './Loading'
 
 /** Grid tile: `minmax(96px, 1fr)`. The magnifier opens the ORIGINAL. */
 const TILE_W = thumbWidth(96)
@@ -44,7 +45,7 @@ export function ChatGalleryPicker({
   return (
     <Modal title={t('Pick an image')} onClose={onClose} style={{ maxWidth: 720 }}>
       {lib == null ? (
-        <div className="ga-loading">{t('Loading…')}</div>
+        <Loading />
       ) : names.length === 0 ? (
         <div className="ga-placeholder">{t('No images available.')}</div>
       ) : (

@@ -146,6 +146,7 @@ export function SurfaceBlendEditor({
             <button
               type="button"
               className="ga-btn ga-btn-sm"
+              title={t('Remove')} aria-label={t('Remove')}
               disabled={blend.zones.length <= 1}
               onClick={() => setBlend({ zones: blend.zones.filter((_, j) => j !== i) })}
             >

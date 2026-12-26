@@ -13,6 +13,7 @@ import { Modal } from './Modal'
 import { apiGet, apiPost } from './api'
 import { ZoomButton } from './ZoomButton'
 import { thumbUrl, thumbWidth } from './thumbs'
+import { Loading } from './Loading'
 
 /** Item tile: `minmax(120px, 1fr)`. The magnifier opens the ORIGINAL. */
 const TILE_W = thumbWidth(120)
@@ -118,7 +119,7 @@ export function GiftPicker({
       {error && <div className="ga-img-nomatch" style={{ marginBottom: 8 }}>{error}</div>}
 
       {items == null ? (
-        <div className="ga-loading">{t('Loading…')}</div>
+        <Loading />
       ) : giftable.length === 0 ? (
         <div className="ga-placeholder">{t('No giftable items.')}</div>
       ) : (

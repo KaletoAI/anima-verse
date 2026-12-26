@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { getAt, type Json } from './schemaValues'
+import { Loading } from '@anima/player-ui'
 
 type Physics = Record<string, number | number[]>
 type Group = { id: string; controls?: string[] | null; defaults: Physics }
@@ -53,7 +54,7 @@ export function ExtensionMotion({ values, onChange }: {
     onChange('extension_motion.groups', next)
   }
   if (error) return <div role="alert">{t('Failed to load')}: {error}</div>
-  if (!loaded) return <div>{t('Loading…')}</div>
+  if (!loaded) return <Loading />
   return <div className="ga-form">
     <p className="ga-hint">{t('Changes are saved with Save at the top.')}</p>
     <p>{t('Package defaults apply unless overridden in this world.')}</p>

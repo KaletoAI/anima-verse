@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { ConfirmDialog } from '@anima/player-ui'
+import { Loading, ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from './i18n/I18nProvider'
 import { TABS, isTabId, type TabId } from './tabs/registry'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -127,12 +127,12 @@ export default function App() {
       <main className="ga-body">
         {ActiveComponent ? (
           <ErrorBoundary key={active}>
-            <Suspense fallback={<div className="ga-placeholder">{t('Loading…')}</div>}>
+            <Suspense fallback={<Loading />}>
               <ActiveComponent />
             </Suspense>
           </ErrorBoundary>
         ) : (
-          <div className="ga-placeholder">{isVariant === null ? t('Loading…') : t('Unknown tab')}</div>
+          <div className="ga-placeholder">{isVariant === null ? <Loading inline /> : t('Unknown tab')}</div>
         )}
       </main>
       <ConfirmDialog open={leaveTo !== null} danger title={t('Unsaved changes')}

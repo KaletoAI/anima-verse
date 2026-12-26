@@ -18,7 +18,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
-import { thumbUrl, thumbWidth, Modal, ConfirmDialog } from '@anima/player-ui'
+import { Loading, thumbUrl, thumbWidth, Modal, ConfirmDialog } from '@anima/player-ui'
 import { useClockSettings } from '../../lib/clockFormat'
 import { stampLabel } from './freshnessText'
 import { RefImage } from './RefImage'
@@ -48,7 +48,7 @@ export function GalleryPickDialog({ character, title, onPick, onClose }: {
   }, [character])
   return (
     <Modal title={title} onClose={onClose} style={{ maxWidth: 720 }}>
-      {images == null ? <div className="ga-loading">{t('Loading…')}</div>
+      {images == null ? <Loading />
         : images.length === 0 ? <div className="ga-placeholder">{t('No images available.')}</div> : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 8 }}>
             {images.map((img) => (

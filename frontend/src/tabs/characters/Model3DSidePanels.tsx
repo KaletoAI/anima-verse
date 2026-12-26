@@ -1,4 +1,4 @@
-import { SubTabs } from '@anima/player-ui'
+import { Loading, SubTabs } from '@anima/player-ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -14,7 +14,7 @@ import { PANEL } from './stepStyle'
 export function Model3DAnimations({ character }: { character: string }) {
   const { t } = useI18n()
   const panel = useModel3DPanel(character)
-  if (!panel) return <div className="ga-hint">{t('Loading…')}</div>
+  if (!panel) return <Loading small />
   const { st, model, mixamo, setPlayUrl } = panel
   if (!model) return <div className="ga-hint">{t('Not generated yet')}</div>
   return mixamo ? <AnimationSituations
@@ -30,7 +30,7 @@ export function Model3DAnimations({ character }: { character: string }) {
 export function Model3DExtensions({ character }: { character: string }) {
   const { t } = useI18n()
   const panel = useModel3DPanel(character)
-  if (!panel) return <div className="ga-hint">{t('Loading…')}</div>
+  if (!panel) return <Loading small />
   const { st, pending, busy, rigless, mixamo, viewTier, extensionResult,
     canMeasure, model, saveExtension, reload, rebuildExtensions } = panel
   const signature = st.model?.signature || ''
@@ -50,7 +50,7 @@ export function Model3DExtensions({ character }: { character: string }) {
 export function Model3DGeneration({ character }: { character: string }) {
   const { t } = useI18n()
   const panel = useModel3DPanel(character)
-  if (!panel) return <div className="ga-hint">{t('Loading…')}</div>
+  if (!panel) return <Loading small />
   const { st, setModelOption } = panel
   // Off the pipeline only (Model3DDetails' Model sub-tab): on it every outfit model is built from the base body by
   // the Figure tab's Build — nothing to choose, the flow head says so.

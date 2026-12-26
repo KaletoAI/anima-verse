@@ -116,7 +116,7 @@ function renderTable() {
     for (const c of cols) {
         const isSort = c.key === SORT_KEY;
         const arrow = isSort ? '<span class="arrow">' + (SORT_DIR > 0 ? "↑" : "↓") + "</span>" : "";
-        th += '<th class="' + (c.cls || "") + '" onclick="sortBy(\'' + c.key + '\')">'
+        th += '<th tabindex="0" class="' + (c.cls || "") + '" onclick="sortBy(\'' + c.key + '\')">'
             + escapeHtml(c.label) + arrow + "</th>";
     }
     th += "</tr>";

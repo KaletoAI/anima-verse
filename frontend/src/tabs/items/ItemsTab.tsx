@@ -10,7 +10,7 @@ import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { ExportButton, ImportButton, PublishButton } from '../../components/ImportExport'
 import { Silhouette } from '../../components/Silhouette'
-import { ConfirmDialog, SubTabs, syncHub, Modal } from '@anima/player-ui'
+import { Loading, ConfirmDialog, SubTabs, syncHub, Modal } from '@anima/player-ui'
 import { FilterChipRow } from '../../components/FilterChipRow'
 import { ImageGenDialog, type ImageGenSubmit } from '../../components/ImageGenDialog'
 import { useEnlarge } from '../../components/ZoomButton'
@@ -506,7 +506,7 @@ export function ItemsTab() {
     [draft, loadOwners, loadOwnership, t, toast],
   )
 
-  if (items === null) return <div className="ga-loading">{t('Loading…')}</div>
+  if (items === null) return <Loading />
 
   const isOutfit = draft?.category === 'outfit_piece'
   // The file name changes with every render: the address stays the same until there is another picture.

@@ -17,6 +17,7 @@ import { useToast } from '../../lib/Toast'
 import { HAIR_MODE_LABELS, hairState } from './figureModel'
 import type { FigurePayload, HairMode } from './figureModel'
 import { StepRowView } from './StepRows'
+import { Loading } from '@anima/player-ui'
 
 const BUTTONS = { display: 'flex', gap: 6, flexWrap: 'wrap' as const }
 
@@ -31,7 +32,7 @@ export function BaseBodyHair({ character = '', figure, onOpenHairstyles, onOpenF
   const { t } = useI18n()
   const { toast } = useToast()
   const [reading, setReading] = useState(false)
-  if (!figure) return <div className="ga-hint">{t('Loading…')}</div>
+  if (!figure) return <Loading small />
   if (figure.free_text) {
     const read = async () => {
       setReading(true)

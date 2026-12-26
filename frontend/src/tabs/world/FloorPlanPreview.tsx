@@ -50,6 +50,7 @@ import { buildMeasureAids, disposeAids, useActiveMeasure,
   type MeasureKey } from './measureKit'
 import { previewEntry, usePoseCatalog } from './placeTypes'
 import { standHipsRef } from '../characters/Model3DViewer'
+import { Loading } from '@anima/player-ui'
 
 // The reference square is the preview's stage — ground plate, ruler position
 // and camera framing. Its WORLD size is a per-location dial and arrives in
@@ -2350,7 +2351,7 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
                 // The server owns the geometry — without its answer there is
                 // nothing to show. No second, locally computed picture.
                 ? `${t('Scene recipe unavailable — the preview renders what the server composes. Reload once the backend answers again.')} (${sceneError})`
-                : t('Loading…')}
+                : <Loading inline />}
           </div>
         ) : null}
       </div>

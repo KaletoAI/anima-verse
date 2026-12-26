@@ -292,14 +292,14 @@ export function PropPlaces({ workspace }: { workspace: PropWorkspace }) {
                     <span className="ga-hint" style={{ width: 66, flex: '0 0 auto' }}>
                       {t('Pose')}
                     </span>
-                    <button type="button" className="ga-btn ga-btn-sm"
+                    <button type="button" className="ga-btn ga-btn-sm" title={t('Previous pose')} aria-label={t('Previous pose')}
                       onClick={() => setPreview(selPoses[(selPoseIdx + selPoses.length - 1) % selPoses.length])}>
                       ◀
                     </button>
                     <span className="ga-hint" style={{ flex: 1, minWidth: 0 }}>
                       {selPoses[selPoseIdx]} ({selPoseIdx + 1}/{selPoses.length})
                     </span>
-                    <button type="button" className="ga-btn ga-btn-sm"
+                    <button type="button" className="ga-btn ga-btn-sm" title={t('Next pose')} aria-label={t('Next pose')}
                       onClick={() => setPreview(selPoses[(selPoseIdx + 1) % selPoses.length])}>
                       ▶
                     </button>

@@ -5,7 +5,7 @@ import { ApiError, apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
 import { useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
-import { ConfirmDialog, SubTabs } from '@anima/player-ui'
+import { Loading, ConfirmDialog, SubTabs } from '@anima/player-ui'
 import { Field } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { WorldSettingsGroup, type WorldSettings as WorldSettingsPayload } from './WorldSettingsGroup'
@@ -160,7 +160,7 @@ export function SetupTab() {
     setOverrides(previous => previous.filter(other => other !== path && !other.startsWith(path + '.')))
   }
 
-  if (loading) return <div className="ga-loading">{t('Loading…')}</div>
+  if (loading) return <Loading />
 
   const selected = activeSub === BUILD_EXPORT || ws?.groups.some(group => group.id === activeSub) ? activeSub : 'world_setup'
   const group = ws?.groups.find(group => group.id === selected)

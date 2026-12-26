@@ -1,5 +1,5 @@
 import { useI18n } from '../../i18n/I18nProvider'
-import { Field } from '@anima/player-ui'
+import { Loading, Field } from '@anima/player-ui'
 import type { LocationRef } from '../../lib/refs'
 import { roomLabel } from '../world/worldTypes'
 import { FieldSet } from './FieldSet'
@@ -34,7 +34,7 @@ export function ActivityHomeTab({
 }) {
   const { t } = useI18n()
   return homeLoading ? (
-    <div className="ga-loading">{t('Loading…')}</div>
+    <Loading />
   ) : (
     // Two columns: home 1/3, daily rhythm 2/3; wraps to one column when narrow.
     <div className="ga-form" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 16 }}>

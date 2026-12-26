@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from '../i18n/I18nProvider'
 import { apiGet, apiPost } from '../lib/api'
+import { guardedInterval } from '../lib/guardedPoll'
 import { applyClockSettings, formatGameTime, formatTime, useClockSettings,
   type TimeFormat } from '../lib/clockFormat'
 
@@ -169,10 +170,10 @@ export function GameClock({ readOnly = false, showSystem = true }: {
   const showsSeconds = clock.format === '24h_seconds' || clock.format === '12h_seconds'
   useEffect(() => {
     const tick = setInterval(() => setTick((n) => n + 1), showsSeconds ? 1_000 : 10_000)
-    const refetch = setInterval(() => { void load() }, 300_000)
+    const stopLoading = guardedInterval(load, 300_000)
     const onFocus = () => { void load() }
     window.addEventListener('focus', onFocus)
-    return () => { clearInterval(tick); clearInterval(refetch); window.removeEventListener('focus', onFocus) }
+    return () => { clearInterval(tick); stopLoading(); window.removeEventListener('focus', onFocus) }
   }, [load, showsSeconds])
 
   // Close the popover on outside click.

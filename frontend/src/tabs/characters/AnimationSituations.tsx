@@ -3,6 +3,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import type { ApiClipRow, ClipListing } from '../poses/clipSets'
 import { isStudioClip } from '../poses/generatedClip'
+import { Loading } from '@anima/player-ui'
 
 interface AnimationFile {
   set: string
@@ -154,7 +155,7 @@ export function AnimationSituations({ character, onPlay }: {
 
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 8, overflowX: 'auto' }}>
     {error ? <div className="ga-field-warn" role="alert">{error}</div> : null}
-    {!data && !error ? <div className="ga-hint">{t('Loading…')}</div> : null}
+    {!data && !error ? <Loading small /> : null}
     {data ? <table className="ga-sched-table">
       {headings}
       <tbody>{data.situations.map((row) => rowView(row, t(SITUATION_LABELS[row.pose] || row.pose)))}</tbody>
@@ -168,7 +169,7 @@ export function AnimationSituations({ character, onPlay }: {
         </option>)}
       </select>
     </label>
-    {activityLoading ? <div className="ga-hint">{t('Loading…')}</div> : null}
+    {activityLoading ? <Loading small /> : null}
     {activityError ? <div className="ga-field-warn" role="alert">{activityError}</div> : null}
     {activity ? <table className="ga-sched-table">
       {headings}<tbody>{rowView(activity, poseLabel(poses.find((row) => row.key === pose) || { key: pose, participants: 1 }))}</tbody>

@@ -12,6 +12,7 @@
 import type { ReactNode } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import type { statePicker } from './baseBodyModel'
+import { Loading } from '@anima/player-ui'
 
 /** The look of a control on the 3D preview: the dark pill of the viewer's legend. */
 const PILL = {
@@ -78,7 +79,7 @@ export function StatePreviewRow({ picker, value, loading, error, onChange, compa
         </select>
       ) : null}
       <span className="ga-hint" role="status" style={error ? { color: 'var(--danger, #f85149)', overflowWrap: 'anywhere' } : undefined}>
-        {error ? `${t('Error')}: ${error}` : loading ? t('Loading…') : picker.note}
+        {error ? `${t('Error')}: ${error}` : loading ? <Loading inline /> : picker.note}
       </span>
     </div>
   )

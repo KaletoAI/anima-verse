@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ConfirmDialog } from '@anima/player-ui'
+import { Loading, ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { guardedInterval } from '../../lib/guardedPoll'
@@ -434,7 +434,7 @@ export function SchedulerTab() {
             ) : jobs === null ? (
               <tr>
                 <td colSpan={6} className="ga-sched-muted">
-                  {t('Loading…')}
+                  <Loading inline />
                 </td>
               </tr>
             ) : jobs.length === 0 ? (
@@ -504,7 +504,7 @@ export function SchedulerTab() {
                     <tr>
                       <td colSpan={6}>
                         {logs === null ? (
-                          <span className="ga-sched-muted">{t('Loading…')}</span>
+                          <Loading inline />
                         ) : logs.length === 0 ? (
                           <span className="ga-sched-muted">
                             {t('This job has not run yet.')}

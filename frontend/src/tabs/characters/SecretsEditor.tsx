@@ -4,7 +4,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { useDiscardGuard } from '../../lib/useDraft'
-import { Field } from '@anima/player-ui'
+import { Loading, Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 
 /**
@@ -195,7 +195,7 @@ export function SecretsEditor({ character }: { character: string }) {
           {t('Hide records')}
         </label>
         {loading ? (
-          <div className="ga-loading">{t('Loading…')}</div>
+          <Loading />
         ) : secrets.length === 0 ? (
           <div className="ga-placeholder">{t('No secrets yet.')}</div>
         ) : (

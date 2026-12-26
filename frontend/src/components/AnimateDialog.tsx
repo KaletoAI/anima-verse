@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Loading, Modal } from '@anima/player-ui'
 import { useI18n } from '../i18n/I18nProvider'
 import { useDiscardGuard } from '../lib/useDraft'
 import { SettingsLink } from './SettingsLink'
@@ -208,7 +208,7 @@ export function AnimateDialog({
           </>
         }>
         {!services ? (
-          <div className="ga-loading">{t('Loading…')}</div>
+          <Loading />
         ) : !services.length ? (
           <div className="ga-form-hint">{t('No animation services available.')}</div>
         ) : (

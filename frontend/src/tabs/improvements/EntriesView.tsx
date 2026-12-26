@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useToast } from '../../lib/Toast'
-import { ConfirmDialog } from '@anima/player-ui'
+import { pressable, Loading, ConfirmDialog } from '@anima/player-ui'
 import { SortableList } from '../../components/SortableList'
 import { NewImprovementDialog } from './NewImprovementDialog'
 import { EntryDetail } from './EntryDetail'
@@ -233,7 +233,7 @@ export function EntriesView() {
       ) : null}
 
       {entries === null ? (
-        loadError ? null : <div className="ga-loading">{t('Loading…')}</div>
+        loadError ? null : <Loading />
       ) : entries.length === 0 ? (
         <ul className="ga-list">
           <li className="ga-list-empty">{t('No entries yet')}</li>
@@ -247,15 +247,9 @@ export function EntriesView() {
             entry.id === selectedId ? 'is-active' : '')}
           render={(entry) => (
             <>
-              <span className="ga-list-row-main" role="button" tabIndex={0}
+              <span className="ga-list-row-main" 
                 aria-expanded={entry.id === selectedId}
-                onClick={() => toggleSelected(entry.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    toggleSelected(entry.id)
-                  }
-                }}>
+                {...pressable(() => toggleSelected(entry.id))}>
                 <span>{entry.label || typeLabel(entry.type_id)}</span>
                 <span className="ga-list-row-sub">
                   {typeLabel(entry.type_id)}

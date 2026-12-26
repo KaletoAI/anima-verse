@@ -26,6 +26,7 @@ import { type DynamicData } from './character/TemplateField'
 import { useExpressionSets } from './character/useExpressionSets'
 import { type TmplSection } from './character/TemplateSectionForm'
 import { SoulEditor } from './character/SoulEditor'
+import { Loading } from './Loading'
 
 interface TmplSectionRaw extends TmplSection {
   special?: unknown
@@ -88,7 +89,7 @@ function LanguageSettings() {
     return (
       <div className="ga-section">
         <h4>{t('Language')}</h4>
-        <div className="ga-field-hint">{error ? t(error) : t('Loading…')}</div>
+        <div className="ga-field-hint">{error ? t(error) : <Loading inline />}</div>
       </div>
     )
   }
@@ -324,7 +325,7 @@ export function AvatarSettingsPanel({ avatar }: { avatar: string }) {
   )
 
   if (!avatar) return <div className="ga-placeholder">{t('No active avatar')}</div>
-  if (!loaded) return <div className="ga-loading">{t('Loading…')}</div>
+  if (!loaded) return <Loading />
 
   const tabs: Array<{ id: Sub; label: string }> = [
     { id: 'look', label: 'Appearance' },

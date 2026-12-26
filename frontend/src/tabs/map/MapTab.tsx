@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { thumbUrl, thumbWidth } from '@anima/player-ui'
+import { Loading, thumbUrl, thumbWidth } from '@anima/player-ui'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { CLOSE_TOL_PX, fmtM } from '../world/planGeometry'
@@ -2819,7 +2819,7 @@ export function MapTab() {
   // ── Render ───────────────────────────────────────────────────────────────
 
   if (locations == null) {
-    return <div className="ga-empty">{t('Loading…')}</div>
+    return <Loading />
   }
 
   // The switch is on but the zoom is under the budget gate — say so on the

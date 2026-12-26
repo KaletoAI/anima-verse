@@ -325,19 +325,19 @@ def _build_models_html() -> str:
         <p class="info-text">Click a row for the full report. Scores are 0–100; a model is suited at an overall score of 70 with every dimension at 55 or more.</p>
         <table class="rp-table">
             <thead><tr>
-                <th class="sortable" onclick="rpSort('provider')">Provider<span class="sort-arrow" id="rpArrow-provider"></span></th>
-                <th class="sortable" onclick="rpSort('name')">Model<span class="sort-arrow" id="rpArrow-name"></span></th>
-                <th class="sortable" onclick="rpSort('overall')">Overall<span class="sort-arrow" id="rpArrow-overall"></span></th>
-                <th class="sortable" onclick="rpSort('repetition')">Repetition<span class="sort-arrow" id="rpArrow-repetition"></span></th>
-                <th class="sortable" onclick="rpSort('prose')">Prose<span class="sort-arrow" id="rpArrow-prose"></span></th>
-                <th class="sortable" onclick="rpSort('character')">Character<span class="sort-arrow" id="rpArrow-character"></span></th>
-                <th class="sortable" onclick="rpSort('logic')">Logic<span class="sort-arrow" id="rpArrow-logic"></span></th>
-                <th class="sortable" onclick="rpSort('discipline')">Discipline<span class="sort-arrow" id="rpArrow-discipline"></span></th>
-                <th class="sortable" onclick="rpSort('words')" title="Median words per reply">Words<span class="sort-arrow" id="rpArrow-words"></span></th>
-                <th class="sortable" onclick="rpSort('latency')" title="Median seconds per reply">Latency<span class="sort-arrow" id="rpArrow-latency"></span></th>
+                <th class="sortable" tabindex="0" onclick="rpSort('provider')">Provider<span class="sort-arrow" id="rpArrow-provider"></span></th>
+                <th class="sortable" tabindex="0" onclick="rpSort('name')">Model<span class="sort-arrow" id="rpArrow-name"></span></th>
+                <th class="sortable" tabindex="0" onclick="rpSort('overall')">Overall<span class="sort-arrow" id="rpArrow-overall"></span></th>
+                <th class="sortable" tabindex="0" onclick="rpSort('repetition')">Repetition<span class="sort-arrow" id="rpArrow-repetition"></span></th>
+                <th class="sortable" tabindex="0" onclick="rpSort('prose')">Prose<span class="sort-arrow" id="rpArrow-prose"></span></th>
+                <th class="sortable" tabindex="0" onclick="rpSort('character')">Character<span class="sort-arrow" id="rpArrow-character"></span></th>
+                <th class="sortable" tabindex="0" onclick="rpSort('logic')">Logic<span class="sort-arrow" id="rpArrow-logic"></span></th>
+                <th class="sortable" tabindex="0" onclick="rpSort('discipline')">Discipline<span class="sort-arrow" id="rpArrow-discipline"></span></th>
+                <th class="sortable" tabindex="0" onclick="rpSort('words')" title="Median words per reply">Words<span class="sort-arrow" id="rpArrow-words"></span></th>
+                <th class="sortable" tabindex="0" onclick="rpSort('latency')" title="Median seconds per reply">Latency<span class="sort-arrow" id="rpArrow-latency"></span></th>
                 <th>Judge</th>
                 <th>Settings</th>
-                <th class="sortable" onclick="rpSort('date')">Date<span class="sort-arrow" id="rpArrow-date"></span></th>
+                <th class="sortable" tabindex="0" onclick="rpSort('date')">Date<span class="sort-arrow" id="rpArrow-date"></span></th>
             </tr></thead>
             <tbody id="rpBody"></tbody>
         </table>
@@ -392,15 +392,15 @@ def _build_models_html() -> str:
     <table>
         <thead>
             <tr>
-                <th class="sortable" data-sort="provider" onclick="sortBy('provider')">Provider<span class="sort-arrow" id="arrow-provider"></span></th>
-                <th class="sortable" data-sort="name" onclick="sortBy('name')">Model<span class="sort-arrow" id="arrow-name"></span></th>
-                <th class="sortable" data-sort="size_gb" onclick="sortBy('size_gb')">Size<span class="sort-arrow" id="arrow-size_gb"></span></th>
-                <th class="sortable" data-sort="tool_calling" onclick="sortBy('tool_calling')">Tool-Calling<span class="sort-arrow" id="arrow-tool_calling"></span></th>
-                <th class="sortable" data-sort="vision" onclick="sortBy('vision')">Vision<span class="sort-arrow" id="arrow-vision"></span></th>
-                <th class="sortable" data-sort="uncensored" onclick="sortBy('uncensored')">Uncensored<span class="sort-arrow" id="arrow-uncensored"></span></th>
-                <th class="sortable" data-sort="tested_score" onclick="sortBy('tested_score')">Test<span class="sort-arrow" id="arrow-tested_score"></span></th>
-                <th class="sortable" data-sort="speed" onclick="sortBy('speed')" title="Projected non-RP time per thought turn, from the last test">Speed<span class="sort-arrow" id="arrow-speed"></span></th>
-                <th class="sortable" data-sort="notes_de" onclick="sortBy('notes_de')">Notes<span class="sort-arrow" id="arrow-notes_de"></span></th>
+                <th class="sortable" tabindex="0" data-sort="provider" onclick="sortBy('provider')">Provider<span class="sort-arrow" id="arrow-provider"></span></th>
+                <th class="sortable" tabindex="0" data-sort="name" onclick="sortBy('name')">Model<span class="sort-arrow" id="arrow-name"></span></th>
+                <th class="sortable" tabindex="0" data-sort="size_gb" onclick="sortBy('size_gb')">Size<span class="sort-arrow" id="arrow-size_gb"></span></th>
+                <th class="sortable" tabindex="0" data-sort="tool_calling" onclick="sortBy('tool_calling')">Tool-Calling<span class="sort-arrow" id="arrow-tool_calling"></span></th>
+                <th class="sortable" tabindex="0" data-sort="vision" onclick="sortBy('vision')">Vision<span class="sort-arrow" id="arrow-vision"></span></th>
+                <th class="sortable" tabindex="0" data-sort="uncensored" onclick="sortBy('uncensored')">Uncensored<span class="sort-arrow" id="arrow-uncensored"></span></th>
+                <th class="sortable" tabindex="0" data-sort="tested_score" onclick="sortBy('tested_score')">Test<span class="sort-arrow" id="arrow-tested_score"></span></th>
+                <th class="sortable" tabindex="0" data-sort="speed" onclick="sortBy('speed')" title="Projected non-RP time per thought turn, from the last test">Speed<span class="sort-arrow" id="arrow-speed"></span></th>
+                <th class="sortable" tabindex="0" data-sort="notes_de" onclick="sortBy('notes_de')">Notes<span class="sort-arrow" id="arrow-notes_de"></span></th>
                 <th></th>
             </tr>
         </thead>

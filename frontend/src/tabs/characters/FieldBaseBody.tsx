@@ -90,7 +90,7 @@
  * …/images/front?variant=neutral serves it), GET …/model3d (useModel3DStatus), POST …/model3d/options (the
  * settings).
  */
-import { SubTabs } from '@anima/player-ui'
+import { Loading, SubTabs } from '@anima/player-ui'
 import { cpuProgressText } from '../../lib/cpuProgress'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
@@ -476,7 +476,7 @@ function BaseSettings({ character, info, st, pending, onReload }: {
       <div className="ga-hint">{t('Saved on their own — nothing runs. A setting that makes a step due shows in Run all.')}</div>
       {st ? <FaceSettings character={character} st={st} pending={pending} onReload={onReload}
         dueLine={faceDueLine(info.run_all, t)} />
-        : <div className="ga-hint">{t('Loading…')}</div>}
+        : <Loading small />}
       {info.skin ? (
         <div className="ga-hint" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}
           title={t('a world setting (Game-Admin → Setup); it applies to the next front render')}>
@@ -727,7 +727,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
   const viewLabel = (view: BaseView) =>
     view === 'front' ? t('Front view') : view === 'back' ? t('Back view') : view === 'left' ? t('Left view') : t('Right view')
 
-  if (!info) return <div className="ga-hint">{t('Loading…')}</div>
+  if (!info) return <Loading small />
   if (!info.humanoid) {
     return <div className="ga-hint">{t('An animal has no base body — its 3D model is made from its T-pose picture (3D tab).')}</div>
   }

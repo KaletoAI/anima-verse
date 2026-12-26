@@ -458,7 +458,7 @@ async function renderLlmRoutingTasksPage(content) {
     html += '<div class="rt-toolbar">';
     html += '<input type="text" id="rt-search" placeholder="' + esc(RT_TEXT.search) + '" value="' + esc(RT_FILTER.q) + '" '
          + 'oninput="rtSetFilter(\'q\', this.value)" style="min-width:200px;">';
-    html += '<span class="rt-chip' + (RT_FILTER.cat ? '' : ' on') + '" onclick="rtSetFilter(\'cat\', \'\')">' + esc(RT_TEXT.catAll) + '</span>';
+    html += '<span role="button" tabindex="0" class="rt-chip' + (RT_FILTER.cat ? '' : ' on') + '" onclick="rtSetFilter(\'cat\', \'\')">' + esc(RT_TEXT.catAll) + '</span>';
     for (const c of catsPresent) {
         const cc = _CAT_COLORS[c.key] || _CAT_COLORS[''];
         const on = RT_FILTER.cat === c.key;
@@ -466,8 +466,8 @@ async function renderLlmRoutingTasksPage(content) {
              + (on ? ' background:' + cc.bg + '; border-color:' + cc.fg + ';' : '') + '" '
              + 'onclick="rtSetFilter(\'cat\', \'' + rtJs(c.key) + '\')">' + esc(c.label) + '</span>';
     }
-    html += '<span class="rt-chip' + (RT_FILTER.thinking ? ' on' : '') + '" onclick="rtSetFilter(\'thinking\', null)">' + esc(RT_TEXT.thinking) + '</span>';
-    html += '<span class="rt-chip' + (RT_FILTER.problems ? ' on' : '') + '" onclick="rtSetFilter(\'problems\', null)">⚠ '
+    html += '<span role="button" tabindex="0" class="rt-chip' + (RT_FILTER.thinking ? ' on' : '') + '" onclick="rtSetFilter(\'thinking\', null)">' + esc(RT_TEXT.thinking) + '</span>';
+    html += '<span role="button" tabindex="0" class="rt-chip' + (RT_FILTER.problems ? ' on' : '') + '" onclick="rtSetFilter(\'problems\', null)">⚠ '
          + esc(RT_TEXT.onlyProblems) + ' (' + problemCount + ')</span>';
     html += '</div>';
 
@@ -870,7 +870,7 @@ function rtRenderEntryItem(def, fields, item, path, idx) {
     const provOff = rtProviderOff(item.provider);
     let html = '<div class="array-item rt-entry ' + (on ? 'rt-on' : 'rt-off') + (provOff ? ' rt-prov-off' : '')
              + openClass + '" id="item-' + path + '">';
-    html += '<div class="array-item-header" onclick="toggleArrayItem(this, \'' + path + '\')">';
+    html += '<div role="button" tabindex="0" class="array-item-header" onclick="toggleArrayItem(this, \'' + path + '\')">';
     html += '<span class="chevron">▶</span> ';
     html += '<span class="title" style="margin-left:6px;">' + esc(label) + '</span>';
     html += '<button class="rt-toggle" title="' + esc(RT_TEXT.toggleHint) + '"'

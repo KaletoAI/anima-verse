@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ConfirmDialog } from '@anima/player-ui'
+import { Loading, ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useToast } from '../../lib/Toast'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -297,7 +297,7 @@ export function TemplatesView({ onGuard, onStarted }: {
     }
   }, [draft, loadDraft, reload, t, toast])
 
-  if (rows === null || catalog === null) return <div className="ga-loading">{t('Loading…')}</div>
+  if (rows === null || catalog === null) return <Loading />
 
   const serverIssuePaths = new Set(issues.map((i) => i.path))
   const allIssues = draft

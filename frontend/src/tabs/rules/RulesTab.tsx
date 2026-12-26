@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { loadCharacters, loadLocations, type CharacterRef, type LocationRef } from '../../lib/refs'
-import { Field } from '@anima/player-ui'
+import { Loading, Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { ListHeader } from '../../components/ListHeader'
@@ -374,7 +374,7 @@ export function RulesTab() {
     [draft, loadDraft, reload, t, toast],
   )
 
-  if (rules === null) return <div className="ga-loading">{t('Loading…')}</div>
+  if (rules === null) return <Loading />
 
   return (
     <div className="ga-twocol">

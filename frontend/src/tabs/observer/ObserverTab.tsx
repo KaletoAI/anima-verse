@@ -14,6 +14,7 @@ import { SceneView, type SceneLine } from '../../components/SceneView'
 import { openLightbox } from '../../components/Lightbox'
 import { ListPane } from '../../components/ListPane'
 import { roomLabel } from '../world/worldTypes'
+import { Loading } from '@anima/player-ui'
 
 interface RoomInfo { room_id: string; name: string; present: string[] }
 interface LocInfo { location_id: string; name: string; rooms: RoomInfo[]; present_no_room: string[] }
@@ -192,7 +193,7 @@ export function ObserverTab() {
       </ListPane>
 
       <div className="ga-twocol-right">
-        {loading ? <div className="ga-loading">{t('Loading…')}</div>
+        {loading ? <Loading />
           : <SceneView lines={lines}
               onOpenImage={(url) => openLightbox({ src: url, alt: t('Attached image') })}
               emptyHint={t('Nothing perceived yet — inject something or pick a populated room/character.')} />}

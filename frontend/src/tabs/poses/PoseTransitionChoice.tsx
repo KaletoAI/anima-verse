@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Loading, Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useDiscardGuard } from '../../lib/useDraft'
 import { ApiError, apiGet, apiPost } from '../../lib/api'
@@ -82,7 +82,7 @@ export function PoseTransitionChoice({ job, poses, listing, onClose, onDecided }
         }>
         <label>{t('Kind name')} <input className="ga-input" disabled={busy} value={kind} onChange={(e) => setKind(e.target.value)} /></label>
         {rule ? <p>{t('Writes rule: {from} → {to} ({store}) — replaces: {old}')
-          .replace('{from}', rule.from).replace('{to}', rule.to).replace('{store}', rule.store).replace('{old}', rule.old_kind || t('nothing'))}</p> : <p>{t('Loading…')}</p>}
+          .replace('{from}', rule.from).replace('{to}', rule.to).replace('{store}', rule.store).replace('{old}', rule.old_kind || t('nothing'))}</p> : <Loading />}
         {rule?.role ? <p>{Object.entries({ ...rule.other_kinds, [rule.role]: kind }).sort(([a], [b]) => a.localeCompare(b))
           .map(([role, value]) => `${role.toUpperCase()}: ${role === rule.role ? t('new') : t('keeps')} ${value || t('nothing')}`).join(' · ')}</p> : null}
         {stale ? <p role="alert">{t('The rule changed meanwhile — reopen to see the current one')}<br />{t('Generate a new transition for the current rule.')}</p> : null}

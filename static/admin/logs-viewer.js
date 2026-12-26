@@ -217,7 +217,7 @@ function buildEntry(e, globalIdx, searchTerm) {
     const errBadge = e.error ? `<span class="badge" style="background:#b62324;color:#fff;" title="${escapeHtml(e.error)}">ERROR</span>` : '';
     if (e.error) div.classList.add('entry-error');
     div.innerHTML = `
-        <div class="entry-header" onclick="toggleEntry(this)">
+        <div role="button" tabindex="0" class="entry-header" onclick="toggleEntry(this)">
             <span class="badge badge-number">#${entryNum}</span>
             <span class="badge badge-time">${escapeHtml(e.starttime || '')}</span>
             <span class="badge badge-task" title="${escapeHtml(tplTitle)}">${escapeHtml(tplName)}</span>
@@ -500,7 +500,7 @@ function buildSection(title, content, startOpen) {
     const openCls = startOpen ? ' open' : '';
     return `
         <div class="section">
-            <div class="section-header" onclick="toggleSection(this)">
+            <div role="button" tabindex="0" class="section-header" onclick="toggleSection(this)">
                 <span class="arrow${openCls}">&#9654;</span> ${escapeHtml(title)}
             </div>
             <div class="section-content${openCls}">${content}</div>

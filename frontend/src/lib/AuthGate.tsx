@@ -6,7 +6,7 @@
  * On 401 or non-game 403, api.ts emits auth:required on window.
  * The gate catches it and displays login instead of redirecting to the old UI.
  */
-import { syncHub } from '@anima/player-ui'
+import { Loading, syncHub } from '@anima/player-ui'
 import { createContext, useCallback, useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { useI18n } from '../i18n/I18nProvider'
 import { apiGet, apiPost } from './api'
@@ -34,7 +34,6 @@ export function useAuth(): AuthValue {
 type Status = 'loading' | 'in' | 'out'
 
 export function AuthGate({ children }: { children: ReactNode }) {
-  const { t } = useI18n()
   const [status, setStatus] = useState<Status>('loading')
   const [user, setUser] = useState<AuthUser | null>(null)
 
@@ -63,7 +62,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [])
 
   if (status === 'loading') {
-    return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', opacity: 0.6 }}>{t('Loading…')}</div>
+    return <Loading style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', opacity: 0.6 }} />
   }
   if (status === 'out') {
     return <LoginForm onSuccess={(u) => { syncHub().restart(); setUser(u); setStatus('in') }} />

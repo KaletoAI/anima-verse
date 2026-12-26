@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Loading, Modal } from '@anima/player-ui'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n/I18nProvider'
 import { useDiscardGuard } from '../lib/useDraft'
@@ -9,6 +9,7 @@ import { useToast } from '../lib/Toast'
 import { summarizeImport, type ImportResult } from '../lib/importNotes'
 import { formatBytes } from '../lib/formatBytes'
 import { PackFacts, type PackFactsMap } from '../lib/PackFacts'
+import { guardedInterval } from '../lib/guardedPoll'
 
 export interface ExportOption {
   key: string
@@ -552,7 +553,7 @@ export function BulkPublishButton({
   const jobId = job?.id
   useEffect(() => {
     if (!jobId || !running) return
-    const timer = setInterval(async () => {
+    return guardedInterval(async () => {
       try {
         const r = await fetch(`/api/content/publish/jobs/${encodeURIComponent(jobId)}`,
           { credentials: 'same-origin' })
@@ -572,7 +573,6 @@ export function BulkPublishButton({
         // a missed poll is retried on the next tick
       }
     }, 2000)
-    return () => clearInterval(timer)
   }, [jobId, running, t, toast])
 
   const start = async () => {
@@ -842,7 +842,7 @@ export function ImportButton({
               {warn}
             </div>
           )}
-          {!warn && loading && <div className="ga-loading">{t('Loading…')}</div>}
+          {!warn && loading && <Loading />}
           {!warn && preview && preview.elements.length === 0 && (
             <div className="ga-placeholder">{t('No importable elements in this file.')}</div>
           )}

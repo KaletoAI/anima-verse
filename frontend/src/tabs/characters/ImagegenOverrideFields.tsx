@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { isGeneratorBackend } from '../../lib/imageBackends'
-import { Field } from '@anima/player-ui'
+import { Loading, Field } from '@anima/player-ui'
 import './imagegenOverride.css'
 
 /**
@@ -254,7 +254,7 @@ export function ImagegenOverrideFields({
   }, [character, savedSignal])
 
   if (error) return <div className="ga-hint">{t('Failed to load')}: {error}</div>
-  if (!stored) return <div className="ga-hint">{t('Loading…')}</div>
+  if (!stored) return <Loading small />
 
   const globValue = (key: string): string =>
     typeof draft[key] === 'string' ? (draft[key] as string) : String(stored[key] ?? '')

@@ -654,12 +654,12 @@ function renderActivityStats() {
     for (const e of _activityData) {
         counts[e.type] = (counts[e.type] || 0) + 1;
     }
-    let html = `<span class="activity-stat act-all ${_activityFilter==='all'?'active':''}" onclick="setActivityFilter('all')">All (${_activityData.length})</span>`;
+    let html = `<span role="button" tabindex="0" class="activity-stat act-all ${_activityFilter==='all'?'active':''}" onclick="setActivityFilter('all')">All (${_activityData.length})</span>`;
     // Fixed order
     const order = ['instagram_post','instagram_reaction','thought'];
     for (const t of order) {
         if (!counts[t]) continue;
-        html += `<span class="activity-stat act-${t} ${_activityFilter===t?'active':''}" onclick="setActivityFilter('${t}')">${ACT_LABELS[t] || t} (${counts[t]})</span>`;
+        html += `<span role="button" tabindex="0" class="activity-stat act-${t} ${_activityFilter===t?'active':''}" onclick="setActivityFilter('${t}')">${ACT_LABELS[t] || t} (${counts[t]})</span>`;
     }
     document.getElementById('activityStats').innerHTML = html;
 }
@@ -697,7 +697,7 @@ function renderActivityFeed() {
                 </div>
                 <div class="activity-text">${_esc(e.summary || '')}</div>
                 ${e.detail ? `<div class="activity-detail">${_esc(e.detail)}</div>` : ''}
-                ${imgUrl ? `<img class="activity-beat-img" src="${_esc(_safeUrl(imgUrl))}" alt="Beat image" onclick="this.classList.toggle('expanded')">` : ''}
+                ${imgUrl ? `<img role="button" tabindex="0" title="Larger or smaller" class="activity-beat-img" src="${_esc(_safeUrl(imgUrl))}" alt="Beat image" onclick="this.classList.toggle('expanded')">` : ''}
             </div>
         </div>`;
     }).join('');

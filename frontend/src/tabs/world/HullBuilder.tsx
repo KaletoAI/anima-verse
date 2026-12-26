@@ -9,6 +9,7 @@ import type { SurfaceKind } from './worldTypes'
 import type { PlaceRevisions } from './placeRevision'
 import { HullStyleEditor, type HullStyle } from './HullStyleEditor'
 import type { Walls } from './FacadeSigns'
+import { guardedInterval } from '../../lib/guardedPoll'
 
 type HullMaterials = { roof?: string; trim?: string; plinth?: string }
 type RoofForm = 'gable' | 'hip' | 'shed' | 'flat'
@@ -97,10 +98,7 @@ function HullForm({ apiBase, pending, onStarted }: {
   const building = !!status?.pending
   useEffect(() => {
     if (!building) return
-    const id = setInterval(() => {
-      void apiGet<HullStatus>(path).then(setStatus).catch(() => { /* next tick */ })
-    }, 2000)
-    return () => clearInterval(id)
+    return guardedInterval(() => apiGet<HullStatus>(path).then(setStatus), 2000)
   }, [building, path])
 
   const locked = busy || pending || !!status?.pending

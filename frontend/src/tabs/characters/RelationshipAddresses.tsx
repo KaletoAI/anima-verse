@@ -5,6 +5,7 @@ import { useToast } from '../../lib/Toast'
 import { useUnsavedGuard } from '../../lib/useDraft'
 import { loadCharacters } from '../../lib/refs'
 import { DetailToolbar } from '../../components/DetailToolbar'
+import { Loading } from '@anima/player-ui'
 
 /**
  * Form of address per pair (Characters → Relationships).
@@ -141,7 +142,7 @@ export function RelationshipAddresses({ character }: { character: string }) {
     setDraft((prev) => ({ ...prev, [other]: { ...(prev[other] || { outgoing: '', incoming: '' }), [key]: value } }))
   }
 
-  if (loading) return <div className="ga-loading">{t('Loading…')}</div>
+  if (loading) return <Loading />
 
   return (
     <div>

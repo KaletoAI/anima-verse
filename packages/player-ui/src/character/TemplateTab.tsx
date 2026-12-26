@@ -21,6 +21,7 @@ import { Field } from './Field'
 import { TemplateField, tmplText, type TmplFieldDef, type DynamicData } from './TemplateField'
 import type { TmplSection } from './TemplateSectionForm'
 import { FieldImage } from './FieldImage'
+import { Loading } from '../Loading'
 
 /** Field types whose input is short (a number, a pick, a calendar day): they
  *  sit side by side in a section's grid wherever the column is wide enough,
@@ -381,7 +382,7 @@ export function TemplateTab({
       (f) => f.editor_visible !== false && !f.source_file && !ex.has(f.key) && visible(f.visible_when),
     )
 
-  if (!loaded) return <div className="ga-loading">{t('Loading…')}</div>
+  if (!loaded) return <Loading />
 
   const cols = (tab.columns || []).slice().sort((a, b) => a - b)
 

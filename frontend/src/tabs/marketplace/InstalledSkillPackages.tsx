@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ConfirmDialog } from '@anima/player-ui'
+import { Loading, ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -71,7 +71,7 @@ export function InstalledSkillPackages() {
         {t('Installed skill packages')}
       </div>
       {packages === null ? (
-        <div className="ga-loading">{t('Loading…')}</div>
+        <Loading />
       ) : (
         <ul className="ga-list">
           {packages.map((p) => (

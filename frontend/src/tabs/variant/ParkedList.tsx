@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ConfirmDialog } from '@anima/player-ui'
+import { Loading, ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { KINDS, ownId, type Parked, type Spot } from './types'
@@ -42,7 +42,7 @@ export function ParkedList({ state, blocked, onSetDown, onDelete }: {
       onConfirm={() => { if (asking) onDelete(asking); setAsking(null) }} onClose={() => setAsking(null)} />
     <p className="ga-form-hint">{t('These are your own objects. They stood in a room or place that the base has deleted. Choose a room for each and set it down there, or delete it. Both take effect at once, without a sync. Until then they are nowhere in the world.')}</p>
     {error && <p role="alert" className="ga-status-danger">{t('Failed to load')}: {error}</p>}
-    {!said && !error && <p>{t('Loading…')}</p>}
+    {!said && !error && <Loading />}
     {said && said.parked.length === 0 && <p className="ga-hint">{t('Nothing is parked.')}</p>}
     {said && said.parked.length > 0 && <table className="ga-sched-table">
       <thead><tr><th>{t('Object type')}</th><th>{t('Name')}</th><th>{t('Stood in')}</th><th>{t('New room')}</th></tr></thead>

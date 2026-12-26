@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, ConfirmDialog, SubTabs } from '@anima/player-ui'
+import { Loading, ApiError, ConfirmDialog, SubTabs } from '@anima/player-ui'
 import { PromptDialog } from '../../components/PromptDialog'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -330,7 +330,7 @@ export function PackagePanel({
   if (loadError && !panel) {
     return <div className="ga-pp-error" style={{ marginTop: 14 }}>{t('Failed to load')}: {loadError}</div>
   }
-  if (!panel || !view) return <div className="ga-loading" style={{ marginTop: 14 }}>{t('Loading…')}</div>
+  if (!panel || !view) return <Loading style={{ marginTop: 14 }} />
 
   const tabs = panel.tabs || []
   const panelActions = view.actions

@@ -340,7 +340,17 @@ function recordDraft({ id, stored, source = stored, save, onChange }) {
     return record;
 }
 
+/** A row or a chip that is clicked (onclick) and carries a tabindex answers Enter and Space like a button. A key pressed
+ *  on a control inside it belongs to that control. */
+function pressByKey(event) {
+    const el = event.target;
+    if ((event.key !== 'Enter' && event.key !== ' ') || !el.matches || !el.matches('[onclick][tabindex]')) return;
+    event.preventDefault();
+    el.click();
+}
+
 if (typeof window !== 'undefined') {
+    if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('keydown', pressByKey);
     window.AdminCore = {
         escapeHtml,
         escapeJsAttr,

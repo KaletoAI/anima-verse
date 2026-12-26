@@ -37,6 +37,7 @@ import { useUnsavedScope } from '../../lib/useDraft'
 import type { TerrainType, TerrainTypesResp } from '../map/mapTypes'
 import type { SurfaceKind } from '../world/worldTypes'
 import { TerrainDetail } from './TerrainDetail'
+import { Loading } from '@anima/player-ui'
 
 export function TerrainTab() {
   const { t } = useI18n()
@@ -148,7 +149,7 @@ export function TerrainTab() {
         </div>
         <ul className="ga-list">
           {!loaded ? (
-            <li className="ga-list-empty">{t('Loading…')}</li>
+            <li className="ga-list-empty"><Loading inline /></li>
           ) : visible.length === 0 ? (
             <li className="ga-list-empty">
               {types.length ? t('Nothing matches the filter') : t('No terrain types')}

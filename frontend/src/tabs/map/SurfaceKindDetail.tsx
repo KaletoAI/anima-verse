@@ -13,7 +13,7 @@
 import { useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { DetailToolbar } from '../../components/DetailToolbar'
-import { Field, thumbUrl, thumbWidth } from '@anima/player-ui'
+import { pressable, Field, thumbUrl, thumbWidth } from '@anima/player-ui'
 import { openLightbox } from '../../components/Lightbox'
 import { SurfaceMaterialPreview } from './SurfaceMaterialPreview'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -251,7 +251,7 @@ export function SurfaceKindDetail({
                 src={thumbUrl(v.url, thumbWidth(128))} loading="lazy" decoding="async"
                 alt={`${group.kind} ${v.filename}`}
                 title={t('Click to enlarge')}
-                onClick={() => onZoom(v)}
+                {...pressable(() => onZoom(v))}
               />
               <span className="ga-hint ga-tex-card-meta" title={v.prompt || undefined}>
                 {madeWith(v, t)}
@@ -322,7 +322,7 @@ export function SurfaceKindDetail({
                         alt={`${group.kind} ${m}`}
                         title={caption}
                         style={{ width: 34, height: 34 }}
-                        onClick={() => openLightbox({ src: mapUrl, alt: caption, caption })}
+                        {...pressable(() => openLightbox({ src: mapUrl, alt: caption, caption }))}
                       />
                     )
                   })}

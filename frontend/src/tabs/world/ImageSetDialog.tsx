@@ -1,6 +1,6 @@
 import { isGeneratorBackend } from '../../lib/imageBackends'
 import { useEffect, useMemo, useState } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Loading, Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { SettingsLink } from '../../components/SettingsLink'
 import { ROUTING_SECTION } from '../../lib/serverPages'
@@ -122,7 +122,7 @@ export function ImageSetDialog({ location, onClose }: {
         </>
       }>
       {!options ? (
-        <div className="ga-loading">{t('Loading…')}</div>
+        <Loading />
       ) : !options.length ? (
         <div className="ga-form-hint">{t('No image backends available.')}</div>
       ) : (

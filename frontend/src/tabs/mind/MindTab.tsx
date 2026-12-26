@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { MindPanel } from '@anima/player-ui'
+import { Loading, MindPanel } from '@anima/player-ui'
 import { DecencyExemptToggle } from '../../components/DecencyExemptToggle'
 import { clockSettings, formatDate, formatTime, sameZoneDay,
   useClockSettings } from '../../lib/clockFormat'
@@ -68,7 +68,7 @@ function StatHistoryCard({ character, revision }: { character: string; revision:
     <div className="ga-mind-card">
       <h4>{t('Status value history')}</h4>
       {loading ? (
-        <div className="ga-mind-empty">{t('Loading…')}</div>
+        <Loading small />
       ) : error ? (
         <div className="ga-mind-empty" role="alert">
           {t('Could not load stat history.')}{' '}
@@ -190,7 +190,7 @@ export function MindTab() {
                   })}
                 </div>
               ) : (
-                <div className="ga-mind-empty">{loading ? t('Loading…') : t('Nothing notable.')}</div>
+                <div className="ga-mind-empty">{loading ? <Loading inline /> : t('Nothing notable.')}</div>
               )}
             </div>
 

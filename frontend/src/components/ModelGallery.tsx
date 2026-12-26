@@ -15,6 +15,7 @@ import { apiPost } from '../lib/api'
 import { useToast } from '../lib/Toast'
 import { clockSettings, formatDateTime, useClockSettings } from '../lib/clockFormat'
 import { useConfirm } from '../lib/useConfirm'
+import { pressable } from '@anima/player-ui'
 
 /** The named resolution tiers, in fallback order (app/core/model_store.TIERS).
  *  `full` is the modelled quality and the default for everything that exists,
@@ -360,7 +361,7 @@ export function ModelGalleryRow({
   }
   return (<>
     <div
-      onClick={onPreview}
+      {...pressable(() => onPreview())} aria-pressed={shown}
       style={{
         display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap',
         padding: '3px 6px', borderRadius: 6, cursor: 'pointer',

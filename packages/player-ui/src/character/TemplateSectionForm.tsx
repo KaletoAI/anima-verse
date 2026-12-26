@@ -17,6 +17,7 @@ import { apiGet, apiPost } from '../api'
 import { useToast } from '../Toast'
 import { Field } from './Field'
 import { TemplateField, tmplText, type TmplFieldDef, type DynamicData } from './TemplateField'
+import { Loading } from '../Loading'
 
 // The identity key: never editable (a rename would break the DB key).
 const FORCE_READONLY = new Set(['character_name'])
@@ -145,7 +146,7 @@ export function TemplateSectionForm({
   )
 
   if (!loaded) {
-    return <div className="ga-loading">{t('Loading…')}</div>
+    return <Loading />
   }
 
   // The editable, visible fields (soul, invisible and policy-excluded ones dropped).

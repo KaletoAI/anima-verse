@@ -19,7 +19,7 @@
  * minutes, the meshes arrive after Accept while the room is already usable.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Loading, Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -30,6 +30,7 @@ import { GROUND_ROOM_ID, type FurnitureKitCatalog, type RoomPropPlacement, type 
 import { newId, usePoseCatalog } from './placeTypes'
 import { DescriptionSyncPanel } from './DescriptionSyncPanel'
 import { FurnishNeedsList } from './FurnishNeedsList'
+import { guardedInterval } from '../../lib/guardedPoll'
 import { MOUNT_GROUPS, NEED_ID_PREFIX, propMount, type FurnishActResult,
   type FurnishJob, type FurnishLibProp, type FurnishNeed,
   type FurnishProposal, type FurnishStatus,
@@ -108,9 +109,7 @@ export function useFurnishJob(locationId: string, roomId: string, open: boolean)
 
   useEffect(() => {
     if (!locationId || !roomId) return
-    const id = window.setInterval(() => { void refresh() },
-      open ? POLL_OPEN_MS : POLL_IDLE_MS)
-    return () => window.clearInterval(id)
+    return guardedInterval(refresh, open ? POLL_OPEN_MS : POLL_IDLE_MS)
   }, [locationId, roomId, open, refresh])
 
   // The RESPONSE BODY is handed back, not swallowed: `accept` answers with the
@@ -328,7 +327,7 @@ export function FurnishDialog({ locationId, roomId, roomName, job, propInfo, pla
           {t('Pick the pieces by hand — no LLM proposal, nothing is generated. The solver places them automatically; you review the ghosts as usual.')}
         </div>
         {libProps === null ? (
-          <div className="ga-loading">{t('Loading…')}</div>
+          <Loading />
         ) : libProps.length ? (
           <div style={{ maxHeight: 380, overflowY: 'auto' }}>
             {libProps.map((p) => (
@@ -426,7 +425,7 @@ export function FurnishDialog({ locationId, roomId, roomName, job, propInfo, pla
               {t('Excluded categories, keywords and props are NOT offered to the LLM as available — it proposes fresh pieces instead (they are generated and join the library). The filter applies to this run only.')}
             </div>
             {libProps === null ? (
-              <div className="ga-loading">{t('Loading…')}</div>
+              <Loading />
             ) : (
               <>
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
@@ -737,7 +736,7 @@ export function FurnishDialog({ locationId, roomId, roomName, job, propInfo, pla
       </>
     )
   } else {
-    body = <div className="ga-loading">{t('Loading…')}</div>
+    body = <Loading />
   }
 
   return (

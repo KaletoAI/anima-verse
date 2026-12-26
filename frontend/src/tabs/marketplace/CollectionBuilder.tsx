@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Loading, Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { downloadBlob } from '../../lib/download'
 import { useToast } from '../../lib/Toast'
@@ -208,9 +208,7 @@ export function CollectionBuilder({ onClose }: { onClose: () => void }) {
         </label>
 
         {sections === null ? (
-          <div className="ga-loading" style={{ marginTop: 10 }}>
-            {t('Loading…')}
-          </div>
+          <Loading style={{ marginTop: 10 }} />
         ) : (
           <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
             {sections.map((section) => {

@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DetailToolbar } from '../../components/DetailToolbar'
-import { Field, thumbUrl, thumbWidth } from '@anima/player-ui'
+import { Loading, Field, thumbUrl, thumbWidth } from '@anima/player-ui'
 import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { openLightbox } from '../../components/Lightbox'
@@ -322,7 +322,7 @@ export function SurfaceTexturesTab() {
         <ListHeader title={t('Surface textures')} onNew={startCreate} />
         <ul className="ga-list">
           {!loaded ? (
-            <li className="ga-list-empty">{t('Loading…')}</li>
+            <li className="ga-list-empty"><Loading inline /></li>
           ) : isEmpty ? (
             <li className="ga-list-empty">{t('No textures yet.')}</li>
           ) : (

@@ -464,8 +464,7 @@ function rpRenderTable() {
         const r = m.rp_result;
         const full = m.provider + '::' + m.name;
         const caps = Object.entries(r.caps || {}).filter(([, n]) => n).map(([k, n]) => k + ' ' + n).join(', ');
-        return '<tr class="rp-row' + (rpCur === 'saved:' + full ? ' rp-row-active' : '') + '" tabindex="0" onclick="rpSelectJob(\'saved:' + escJs(full) + '\')"'
-            + ' onkeydown="if(event.key===\'Enter\')rpSelectJob(\'saved:' + escJs(full) + '\')">'
+        return '<tr class="rp-row' + (rpCur === 'saved:' + full ? ' rp-row-active' : '') + '" tabindex="0" onclick="rpSelectJob(\'saved:' + escJs(full) + '\')">'
             + '<td><span class="badge-provider">' + esc(m.provider) + '</span></td>'
             + '<td class="rp-model">' + esc(m.name) + (m.listed ? '' : ' <small class="info-text">(not listed)</small>') + '</td>'
             + '<td class="rp-overall">' + rpRing(r.overall) + ' <span class="rp-pill lvl-' + rpVerdictClass(r.verdict) + '">'

@@ -11,7 +11,7 @@
  * cannot be deleted any more is named and left out, and Delete removes the deletable ones one after the other.
  */
 import { useEffect, useState } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Loading, Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -97,7 +97,7 @@ export function StoredDeleteDialog({ character, entryKey, kind, label, more = []
           .replace('{names}', kept.map((p) => `${labelOf(p.key)} (${refusalText(p.refusal, p.reason, t)})`).join('; '))}</div>
       ) : null}
       {error ? <div className="ga-hint" style={WARN}>{error}</div> : null}
-      {!preview && !error ? <div className="ga-hint">{t('Loading…')}</div> : null}
+      {!preview && !error ? <Loading small /> : null}
       {refusal ? <div style={WARN}>{t('Not deleted')}: {refusal}</div> : null}
       {lines ? (
         <>

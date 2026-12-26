@@ -20,6 +20,8 @@ import { clockSettings, useClockSettings } from './clockSettings'
 import { useToast } from './Toast'
 import { EmptyState } from './EmptyState'
 import { MindThoughtsSection } from './MindThoughtsSection'
+import { Loading } from './Loading'
+import { pressable } from './pressable'
 
 // ---------------------------------------------------------------------------
 // API shapes
@@ -335,7 +337,7 @@ function TodayView({ character, onOpenMemories }: { character: string; onOpenMem
     if (td) { setToday(td.today); setDiary(td.diary) }
   }, [td])
 
-  if (!today) return <EmptyState small icon="journal" title={t('Loading…')} />
+  if (!today) return <Loading />
   const s = today.status || ({} as TodayStatus)
   const since = s.since || {}
 
@@ -701,7 +703,7 @@ function BondsView({ character, onOpenMemories }: {
     return () => { alive = false }
   }, [enc, lang])
 
-  if (items === null) return <EmptyState small icon="journal" title={t('Loading…')} />
+  if (items === null) return <Loading />
   if (items.length === 0) return <EmptyState small icon="journal" title={t('No relationships')} />
 
   return (
@@ -713,7 +715,7 @@ function BondsView({ character, onOpenMemories }: {
         return (
           <div key={b.partner} style={{ minWidth: 0, padding: '5px 7px', borderRadius: 6, background: 'rgba(255,255,255,0.04)' }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', cursor: 'pointer' }}
-                 onClick={() => setOpen(expanded ? '' : b.partner)}>
+                 aria-expanded={expanded} {...pressable(() => setOpen(expanded ? '' : b.partner))}>
               <span style={{ fontWeight: 600, minWidth: 0, overflow: 'hidden',
                              textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.partner}</span>
               <span style={{ fontSize: '0.72em', opacity: 0.55, border: '1px solid rgba(255,255,255,0.2)',
@@ -832,7 +834,7 @@ function HistoryView({ character }: { character: string }) {
 
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
         {resp === null ? (
-          <EmptyState small icon="journal" title={t('Loading…')} />
+          <Loading />
         ) : kind === 'history' ? (
           (resp.content || '').trim()
             ? <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.4 }}>{resp.content}</div>
@@ -899,7 +901,7 @@ function HistoryView({ character }: { character: string }) {
  *  editing lives in the Game-Admin scheduler, this is what the player sees. */
 function ScheduleView({ data }: { data: ScheduleResponse | null }) {
   const { t } = useI18n()
-  if (!data) return <EmptyState small icon="journal" title={t('Loading…')} />
+  if (!data) return <Loading />
   const slots = data.enabled ? (data.slots || []) : []
   if (slots.length === 0) {
     return <EmptyState small icon="journal" title={t('No daily schedule set')} />

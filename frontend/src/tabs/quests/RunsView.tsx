@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
-import { ConfirmDialog } from '@anima/player-ui'
+import { Loading, ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { guardedInterval } from '../../lib/guardedPoll'
 import { useToast } from '../../lib/Toast'
@@ -166,7 +166,7 @@ export function RunsView() {
       </div>
       {error ? <p className="ga-quest-error" role="alert">{error}</p> : null}
       {runs === null ? (
-        <div className="ga-loading">{t('Loading…')}</div>
+        <Loading />
       ) : runs.length === 0 ? (
         <div className="ga-placeholder">
           {filter ? t('No runs in this state.') : t('No quest runs yet. Start one from a ready template.')}
@@ -197,6 +197,7 @@ export function RunsView() {
                   <tr>
                     <td>
                       <button type="button" className="ga-btn ga-btn-sm" aria-expanded={isOpen}
+                        title={t('Details')} aria-label={t('Details')}
                         onClick={() => toggle(run.id)}>{isOpen ? '▾' : '▸'}</button>{' '}
                       {run.title || run.id}
                       {run.origin && run.origin !== 'admin' ? (

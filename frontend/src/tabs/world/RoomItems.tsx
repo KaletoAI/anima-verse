@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { Field } from '@anima/player-ui'
+import { Loading, Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 import { type ItemRef } from '../../lib/refs'
 import type { ItemFields, RoomItem } from './roomItemDraft'
@@ -69,7 +69,7 @@ export function RoomItems({ locationId, roomId, items, roomItems, reload, draft,
     <div className="ga-section">
       <div className="ga-form-section-label">{t('Items in this room')}</div>
       {roomItems === null ? (
-        <div className="ga-form-hint">{t('Loading…')}</div>
+        <Loading small />
       ) : roomItems.length === 0 ? (
         <div className="ga-form-hint">{t('Empty')}</div>
       ) : (
@@ -96,7 +96,7 @@ export function RoomItems({ locationId, roomId, items, roomItems, reload, draft,
                   <div className="ga-form-hint">{t('Found by')}: {(it.found_by || []).join(', ') || '—'}</div>
                 </div>
               )}
-              <button className="ga-btn ga-btn-sm ga-btn-danger" onClick={() => removeItem(it.item_id)}>
+              <button type="button" className="ga-btn ga-btn-sm ga-btn-danger" title={t('Remove')} aria-label={t('Remove')} onClick={() => removeItem(it.item_id)}>
                 ×
               </button>
             </li>

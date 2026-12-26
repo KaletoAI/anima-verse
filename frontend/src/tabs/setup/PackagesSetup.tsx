@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { getAt, setAt, type Json } from './schemaValues'
+import { Loading } from '@anima/player-ui'
 
 /** One row of GET /admin/world-settings/packages (loader.package_inventory). */
 interface PackageRow {
@@ -68,7 +69,7 @@ export function PackagesSetup({ values, onChange }: {
   }
 
   if (error) return <div role="alert">{t('Failed to load')}: {error}</div>
-  if (!loaded) return <div>{t('Loading…')}</div>
+  if (!loaded) return <Loading />
 
   const status = (p: PackageRow, on: boolean): { text: string; tone: 'ok' | 'muted' | 'warn' } => {
     if (on && p.loaded) return { text: t('active'), tone: 'ok' }

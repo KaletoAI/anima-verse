@@ -24,7 +24,7 @@ import { openLightbox } from '../../components/Lightbox'
 import { clockSettings, formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import { ExpressionCleanupButton, ExpressionCleanupPreview } from './ExpressionCleanupPreview'
 import { useExpressionCleanup } from './useExpressionCleanup'
-import { useExpressionAttempt, Modal } from '@anima/player-ui'
+import { pressable, useExpressionAttempt, Modal } from '@anima/player-ui'
 import { useConfirm } from '../../lib/useConfirm'
 
 interface Expression {
@@ -283,7 +283,7 @@ export function ExpressionsTab({ character, settings }: {
                 }}>
                   <div style={{ position: 'relative', aspectRatio: '3 / 4' }}>
                     <img src={imgUrl(e.file)} alt={e.file} loading="lazy" title={tip}
-                      onClick={() => openLightbox({ src: imgUrl(e.file), alt: e.file })}
+                      {...pressable(() => openLightbox({ src: imgUrl(e.file), alt: e.file }))}
                       style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', cursor: 'zoom-in' }} />
                     <button type="button" title={t('Delete expression')} aria-label={t('Delete expression')}
                       disabled={busy}

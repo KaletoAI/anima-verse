@@ -28,6 +28,7 @@ import { fetchSteps, retryStep } from './api'
 import { hubJobsText, stepStatus } from './types'
 import type { Improvement, Step } from './types'
 import { clockSettings, formatTime, useClockSettings } from '../../lib/clockFormat'
+import { Loading } from '@anima/player-ui'
 
 /** A system stamp (technical, not game time) rendered as a wall clock — in the
  *  configured world timezone and clock format. */
@@ -129,7 +130,7 @@ export function EntryDetail({
         </button>
       </div>
       {steps === null ? (
-        <div className="ga-loading">{t('Loading…')}</div>
+        <Loading />
       ) : steps.length === 0 ? (
         <div className="ga-list-empty">{t('No steps yet')}</div>
       ) : (

@@ -29,7 +29,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { SubTabs, thumbUrl, thumbWidth, Modal } from '@anima/player-ui'
+import { Loading, SubTabs, thumbUrl, thumbWidth, Modal } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut, apiUpload } from '../../lib/api'
@@ -461,7 +461,7 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
             </span>
           </>
         }>
-        {!data && !error ? <div className="ga-hint">{t('Loading…')}</div> : null}
+        {!data && !error ? <Loading small /> : null}
         {data && draft && tab === 'cut' ? (
           <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }} data-template-panel="cut">
             <TemplateOverlay path={path} draft={draft} onPreview={(r) => setHemHeld(Number(r.hem_clamped || 0))} />

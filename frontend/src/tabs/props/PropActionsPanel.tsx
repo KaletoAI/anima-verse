@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Loading, Modal } from '@anima/player-ui'
 import { apiGet } from '../../lib/api'
 import { PropActionChecks } from './PropActionChecks'
 import { ActionField, ActionReference, GameDuration, PropActionEffects, PropActionRequirements, referenceLabel } from './PropActionEffects'
@@ -187,7 +187,7 @@ export function PropActionsPanel({ workspace, onIssue }: { workspace: PropWorksp
       {copyError && <p role="alert">{copyError}</p>}
       <ActionReference label={t('Source prop')} path="copy.source" value={sourceId} options={sources.map(source => ({ value: source.id, label: source.name }))} onChange={setSourceId} />
       <ActionReference label={t('Action to copy')} path="copy.action" value={sourceActionId} options={sourceActions.map(source => ({ value: source.id, label: source.name }))} onChange={setSourceActionId} />
-      {copyLoading && <p role="status">{t('Loading…')}</p>}{sourceId && !copyLoading && !sourceActions.length && <p>{t('This prop has no actions.')}</p>}
+      {copyLoading && <Loading />}{sourceId && !copyLoading && !sourceActions.length && <p>{t('This prop has no actions.')}</p>}
     </Modal>}
     {removeId && <Modal className="prop-workspace-dialog" title={t('Remove action?')} onClose={() => setRemoveId('')}
       footer={

@@ -343,7 +343,7 @@ function renderLoraBackends(index, backends) {
               + '" title="' + (miss ? 'The backend no longer lists this LoRA — still offered, marked (missing)'
                                     : 'This backend has the LoRA') + '">'
               + esc(bn)
-              + (isManual ? ' <a style="cursor:pointer;text-decoration:none" title="Remove backend" '
+              + (isManual ? ' <a role="button" tabindex="0" style="cursor:pointer;text-decoration:none" title="Remove backend" '
                           + 'onclick="ltRemoveBackend(\'' + sJs(index) + '\', \'' + sJs(bn) + '\')">✕</a>' : '')
               + '</span>';
     }
@@ -1140,7 +1140,7 @@ function renderInput(f, val, path) {
             return '<select id="' + esc(id) + '" onchange="' + onChg + '">' + opts + '</select>';
         case 'password':
             return '<div class="pw-wrap"><input type="password" autocomplete="new-password" id="' + esc(id) + '" value="' + esc(val) + '" onchange="setVal(\'' + sJs(path) + '\', this.value)">'
-                + '<button class="pw-toggle" type="button" onclick="togglePw(this)">👁</button></div>';
+                + '<button class="pw-toggle" type="button" title="Show or hide" onclick="togglePw(this)">👁</button></div>';
         case 'text':
             return '<textarea id="' + esc(id) + '" ' + _phAttr(f)
                 + 'onchange="setVal(\'' + sJs(path) + '\', this.value)">' + esc(val) + '</textarea>';
@@ -1488,7 +1488,7 @@ function renderArrayItem(def, item, path, index, labelField) {
     const on = item.enabled !== false;
     const toggleClass = headerToggle ? ' rt-entry ' + (on ? 'rt-on' : 'rt-off') : '';
     let html = '<div class="array-item' + toggleClass + openClass + '" id="item-' + esc(path) + '">';
-    html += '<div class="array-item-header" onclick="toggleArrayItem(this, \'' + sJs(path) + '\')">';
+    html += '<div role="button" tabindex="0" class="array-item-header" onclick="toggleArrayItem(this, \'' + sJs(path) + '\')">';
     html += '<span class="chevron">▶</span> ';
     html += '<span class="title" style="margin-left:6px;">' + esc(label) + '</span>';
     if (headerToggle) {
@@ -1500,7 +1500,7 @@ function renderArrayItem(def, item, path, index, labelField) {
     }
     if (item.type) html += '<span class="badge">' + esc(item.type || item.api_type || '') + '</span>';
     html += '<button class="btn btn-sm" style="margin-left:8px;" title="Duplicate as a new entry" onclick="event.stopPropagation(); duplicateItem(\'' + sJs(path) + '\')">⧉</button>';
-    html += '<button class="btn btn-sm btn-danger" style="margin-left:4px;" onclick="event.stopPropagation(); removeItem(\'' + sJs(path) + '\')">✕</button>';
+    html += '<button class="btn btn-sm btn-danger" style="margin-left:4px;" title="Delete" onclick="event.stopPropagation(); removeItem(\'' + sJs(path) + '\')">✕</button>';
     html += '</div>';
     html += '<div class="array-item-body">';
     let fields = def.fields;
@@ -1625,7 +1625,7 @@ function renderMasterDetail(def, items, path) {
     html += '</tr></thead><tbody>';
     for (const o of order) {
         const active = (o.itemPath === sel) ? ' active' : '';
-        html += '<tr class="md-row' + active + '" onclick="selectMasterItem(\'' + sJs(path) + '\', \'' + sJs(o.itemPath) + '\')">';
+        html += '<tr tabindex="0" class="md-row' + active + '" onclick="selectMasterItem(\'' + sJs(path) + '\', \'' + sJs(o.itemPath) + '\')">';
         for (const c of cols) html += '<td>' + renderMdCell(c, o.item) + '</td>';
         html += '</tr>';
     }
@@ -2151,7 +2151,7 @@ async function validateConfig() {
                 html += '<div class="validate-issue ' + esc(issue.level) + '">';
                 html += '<span class="badge">' + (issue.level === 'error' ? 'ERROR' : 'WARN') + '</span>';
                 html += '<span>' + esc(issue.message) + '</span>';
-                html += '<span class="section-link" onclick="activateSection(\'' + sJs(issue.section) + '\')">' + esc(issue.section) + '</span>';
+                html += '<span role="button" tabindex="0" class="section-link" onclick="activateSection(\'' + sJs(issue.section) + '\')">' + esc(issue.section) + '</span>';
                 html += '</div>';
             }
         }

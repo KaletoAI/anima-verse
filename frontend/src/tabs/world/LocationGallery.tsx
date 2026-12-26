@@ -8,7 +8,7 @@ import { IMAGE_TYPES, isBuildingType, roomLabel, type GalleryResponse, type Loca
 import { ImageSetDialog } from './ImageSetDialog'
 import { openLightbox } from '../../components/Lightbox'
 import { useEnlarge } from '../../components/ZoomButton'
-import { thumbUrl, thumbWidth, Modal } from '@anima/player-ui'
+import { Loading, thumbUrl, thumbWidth, Modal } from '@anima/player-ui'
 import { useConfirm } from '../../lib/useConfirm'
 import { useDropGoneFields, useRecordDraft } from '../../lib/useDraft'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -764,7 +764,7 @@ export function LocationGallery({
     />
   ) : null
 
-  if (!data) return <div className="ga-loading">{t('Loading…')}</div>
+  if (!data) return <Loading />
   if (!images.length) {
     return (
       <>

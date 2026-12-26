@@ -66,7 +66,7 @@
 import { cpuProgressText } from '../../lib/cpuProgress'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { ConfirmDialog, Modal } from '@anima/player-ui'
+import { Loading, ConfirmDialog, Modal } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiGet, apiPost, apiUpload, setPieceState } from '../../lib/api'
@@ -635,7 +635,7 @@ export function WearersLine({ itemId, version }: {
   }, [url])
   useEffect(() => { void load() }, [load, version])
   if (error) return <div className="ga-hint" style={{ ...WARN_STYLE, fontSize: '0.72em' }}>{error}</div>
-  if (!data) return <div className="ga-hint" style={{ fontSize: '0.72em' }}>{t('Loading…')}</div>
+  if (!data) return <Loading small />
   const line = wearersLine(data.wearers.length, data.cost.hub_jobs)
   const build = async () => {
     setBusy(true)
@@ -998,7 +998,7 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
 
   let body: ReactNode
   if (!info) {
-    body = <div className="ga-hint">{t('Loading…')}</div>
+    body = <Loading small />
   } else if (!info.pipeline) {
     body = <div className="ga-hint">{t('Own meshes are for humanoid characters')}</div>
   } else if (footwear) {

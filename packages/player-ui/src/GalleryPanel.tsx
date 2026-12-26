@@ -27,6 +27,7 @@ import { clockSettings, useClockSettings } from './clockSettings'
 import { thumbUrl, thumbWidth } from './thumbs'
 import { VideoSources } from './VideoSources'
 import { ShowPhotoButton } from './ShowPhotoButton'
+import { Loading } from './Loading'
 
 /** Tile width the grid below targets: `minmax(72px, 1fr)` in a panel column,
  *  so a tile is ~72-110 CSS px wide. One bucket for the whole grid — the
@@ -281,7 +282,7 @@ export function GalleryPanel({ regenDialog }: GalleryPanelProps = {}) {
   ) : null
 
   if (!data) {
-    return <div>{picker}<div style={{ opacity: 0.5, fontSize: '0.85em' }}>{t('Loading…')}</div></div>
+    return <div>{picker}<Loading /></div>
   }
   if (!data.images.length) {
     return <div>{picker}<EmptyState icon="gallery" title={t('No images yet')} /></div>

@@ -4,7 +4,7 @@ import { SettingsLink } from '../../components/SettingsLink'
 import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { useUnsavedGuard } from '../../lib/useDraft'
-import { Field } from '@anima/player-ui'
+import { Loading, Field } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 
 /**
@@ -87,7 +87,7 @@ export function StorytellerTab() {
       : prev)
   }, [])
 
-  if (loading || !config) return <div className="ga-loading">{t('Loading…')}</div>
+  if (loading || !config) return <Loading />
 
   return (
     <div className="ga-page-scroll">

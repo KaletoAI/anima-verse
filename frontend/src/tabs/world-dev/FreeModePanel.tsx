@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { syncHub, ConfirmDialog } from '@anima/player-ui'
+import { pressableRow, syncHub, ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { debounced } from '../../lib/guardedPoll'
@@ -1152,7 +1152,8 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
             <tbody>
               {runs.map((r) => (
                 <tr key={r.id} className={r.id === runId ? 'ga-wd-free-current' : undefined}
-                  onClick={() => { if (r.id !== runId) void attach(r.id) }}>
+                  aria-current={r.id === runId ? 'true' : undefined}
+                  {...pressableRow(() => { if (r.id !== runId) void attach(r.id) })}>
                   <td className="ga-wd-free-task" title={r.task || ''}>{r.task}</td>
                   <td>{r.model}</td>
                   <td>{r.status}</td>

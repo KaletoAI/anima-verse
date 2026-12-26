@@ -59,7 +59,7 @@
  * NO_BASE_BODY_NOTE_MANUAL under it. Polls GET
  * …/figure while a Build runs (useFigure); the tab re-reads on the push topic `generation`.
  */
-import { SubTabs } from '@anima/player-ui'
+import { Loading, SubTabs } from '@anima/player-ui'
 import { AccessoryPieceControls } from './WardrobeAccessory'
 import { ModeSwitchButton } from './WardrobeGarment'
 import { cpuProgressText } from '../../lib/cpuProgress'
@@ -200,7 +200,7 @@ export function FieldFigure({ character, onOpenWardrobe, onOpenBaseBody,
 
   if (!data) {
     return error ? <div className="ga-hint" style={ERROR_STYLE}>{error}</div>
-      : <div className="ga-hint">{t('Loading…')}</div>
+      : <Loading small />
   }
   // Every humanoid is on the pipeline (Rulings A13, A13b — temporary NPCs too).
   if (!data.humanoid) return <div className="ga-hint">{t('The figure is for humanoid characters only.')}</div>

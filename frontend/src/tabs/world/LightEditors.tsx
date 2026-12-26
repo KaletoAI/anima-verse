@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Field } from '@anima/player-ui'
+import { Loading, Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -209,7 +209,7 @@ export function WorldLightsPanel() {
     </div>
     <LightFields light={w.light} onChange={(light) => onEdit({ ...w, light })} />
   </>
-  if (!rows) return <div>{t('Loading…')}</div>
+  if (!rows) return <Loading />
   return <section>
     <div className="ga-form-section-label">{t('World lights')} ({rows.length})</div>
     <p className="ga-hint">{t('Lights on the world map without a model (world metres; height above the ground). Every light has its own Save.')}</p>

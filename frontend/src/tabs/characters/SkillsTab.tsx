@@ -4,7 +4,7 @@ import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
 import { useUnsavedScope } from '../../lib/useDraft'
-import { Field } from '@anima/player-ui'
+import { pressable, Loading, Field } from '@anima/player-ui'
 import { PackagePanel } from './PackagePanel'
 import { numberOnLeave } from './pendingFields'
 import type { FieldPatch } from './pendingFields'
@@ -176,7 +176,7 @@ export function SkillsTab({
   )
 
   if (loading && !skills.length) {
-    return <div className="ga-loading">{t('Loading…')}</div>
+    return <Loading />
   }
   if (!skills.length) {
     return <div className="ga-placeholder">{t('No skills available.')}</div>
@@ -237,9 +237,9 @@ export function SkillsTab({
         {visible.map((s) => {
           const active = current?.skill_id === s.skill_id
           return (
-            <div key={s.skill_id} onClick={() => {
+            <div key={s.skill_id} aria-pressed={active} {...pressable(() => {
               if (!active) guard(() => setSelected(s.skill_id))
-            }}
+            })}
               style={{
                 display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px',
                 borderRadius: 6, cursor: 'pointer',

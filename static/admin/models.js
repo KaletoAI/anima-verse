@@ -232,7 +232,7 @@ function renderUnmatched(entries) {
                 oninput="editCap(this, {notes_de: this.value})" /><div class="cap-bar" data-model="${esc(e.pattern)}"></div></td>
             <td>
                 <button class="btn-instr${hasInstr}" data-model="${esc(e.pattern)}" title="Tool Instruction" onclick="toggleInstruction('${instrId}')">&#9881;</button>
-                <button class="btn btn-danger" style="font-size:11px;padding:2px 8px;margin-left:4px;" onclick="armDeletePattern(this, '${escJs(e.pattern)}')">X</button>
+                <button class="btn btn-danger" style="font-size:11px;padding:2px 8px;margin-left:4px;" title="Delete pattern" onclick="armDeletePattern(this, '${escJs(e.pattern)}')">X</button>
             </td>
         `;
         body.appendChild(row);
@@ -358,7 +358,7 @@ function capToggle(modelName, field, value, reported = '', provider = '') {
     else { cls = 'cap-unknown'; label = '?'; }
     const source = reported ? ' cap-reported" title="' + (reported === 'test' ? 'From the last test' : 'Reported by the provider')
         + ' — click to set a value' : '';
-    return `<span class="cap-toggle ${cls}${source}" data-model="${esc(modelName)}" data-provider="${esc(provider)}" data-field="${field}" onclick="toggleCap(this)">${label}</span>`;
+    return `<span role="button" tabindex="0" class="cap-toggle ${cls}${source}" data-model="${esc(modelName)}" data-provider="${esc(provider)}" data-field="${field}" onclick="toggleCap(this)">${label}</span>`;
 }
 
 // ── Drafts: one per pattern, from its first edit until its row is painted clean again ──

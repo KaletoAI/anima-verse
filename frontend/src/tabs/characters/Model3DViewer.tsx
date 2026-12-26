@@ -61,6 +61,7 @@ import { createExtensionGroupOverlay, extensionGroupIds, groupColorCss } from '.
 import type { ExtensionGroupOverlay } from './extensionGroupOverlay'
 import { FreshnessCorner } from './FreshnessBadge'
 import type { Freshness } from './FreshnessBadge'
+import { Loading } from '@anima/player-ui'
 
 const _deg = (v?: number) => ((v || 0) * Math.PI) / 180
 
@@ -3868,7 +3869,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
             textAlign: 'center',
           }}
         >
-          {error ? `${t('Error')}: ${error}` : t('Loading…')}
+          {error ? `${t('Error')}: ${error}` : <Loading inline />}
         </div>
       ) : null}
       </div>

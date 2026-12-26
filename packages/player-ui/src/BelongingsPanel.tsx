@@ -27,6 +27,7 @@ import { useToast } from './Toast'
 import { useEnlarge } from './ZoomButton'
 import { thumbUrl, thumbWidth } from './thumbs'
 import { ReadingModal } from './ReadingModal'
+import { pressable } from './pressable'
 
 /** Item picture in the detail modal — 110 CSS px; the magnifier opens the
  *  ORIGINAL file. */
@@ -423,7 +424,7 @@ export function BelongingsPanel({ onClose }: { onClose?: () => void } = {}) {
             const rarityColor = RARITY_COLOR[it.rarity] || RARITY_COLOR.common
             return (
               <div key={it.item_id} title={t('Open item details')}
-                onClick={() => setDetailId(it.item_id)} style={{
+                {...pressable(() => setDetailId(it.item_id))} style={{
                 display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px',
                 borderRadius: 6, borderLeft: `3px solid ${rarityColor}`, cursor: 'pointer',
                 background: it.equipped ? 'rgba(120,170,255,0.14)' : 'rgba(255,255,255,0.04)',

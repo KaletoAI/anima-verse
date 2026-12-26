@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ConfirmDialog } from '@anima/player-ui'
+import { Loading, ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPut } from '../../lib/api'
@@ -125,7 +125,7 @@ export function LinkedCharacterPanel({
 
   if (!state) {
     return error ? <div className="ga-form"><div className="ga-pp-error">{error}</div></div>
-      : <div className="ga-loading">{t('Loading…')}</div>
+      : <Loading />
   }
 
   const isLeader = state.bodies.length > 0

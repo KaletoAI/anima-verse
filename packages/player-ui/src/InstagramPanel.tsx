@@ -24,6 +24,8 @@ import { thumbUrl, thumbWidth, transparentPortraitUrl } from './thumbs'
 import { Icon } from './icons'
 import { formatDateTime } from './clockFormat'
 import { clockSettings, useClockSettings } from './clockSettings'
+import { Loading } from './Loading'
+import { pressable } from './pressable'
 
 /** Post-header avatar: 28 CSS px (.ig-avatar in panels.css). */
 const AVATAR_W = thumbWidth(28)
@@ -400,7 +402,7 @@ export function InstagramPanel({ imageGenDialog, animateDialog }: InstagramPanel
     [animatePost, pollTrack, clearAnimate, t, toast],
   )
 
-  if (posts === null) return <div style={{ opacity: 0.5, fontSize: '0.85em' }}>{t('Loading…')}</div>
+  if (posts === null) return <Loading />
   if (posts.length === 0)
     return <div style={{ opacity: 0.5, fontSize: '0.85em' }}>{t('No posts yet.')}</div>
 
@@ -453,13 +455,13 @@ export function InstagramPanel({ imageGenDialog, animateDialog }: InstagramPanel
                     src={urls[idx]}
                     alt={t('Picture of the post')}
                     loading="lazy"
-                    onClick={() => openMedia(urls[idx])}
+                    {...pressable(() => openMedia(urls[idx]))}
                   />
                   {hasCarousel ? (
                     <>
                       {idx > 0 ? (
                         <button
-                          className="ig-arrow ig-arrow-l"
+                          className="ig-arrow ig-arrow-l" title={t('Previous image')} aria-label={t('Previous image')}
                           onClick={() => setCarousel((c) => ({ ...c, [p.id]: idx - 1 }))}
                         >
                           ‹
@@ -467,7 +469,7 @@ export function InstagramPanel({ imageGenDialog, animateDialog }: InstagramPanel
                       ) : null}
                       {idx < urls.length - 1 ? (
                         <button
-                          className="ig-arrow ig-arrow-r"
+                          className="ig-arrow ig-arrow-r" title={t('Next image')} aria-label={t('Next image')}
                           onClick={() => setCarousel((c) => ({ ...c, [p.id]: idx + 1 }))}
                         >
                           ›

@@ -1,4 +1,4 @@
-import { SubTabs, type SubTab } from '@anima/player-ui'
+import { Loading, SubTabs, type SubTab } from '@anima/player-ui'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
@@ -58,7 +58,7 @@ export function AtmosphereSetup({ values, loaded, refusal, onChange, onReset }: 
     else if (backdropRefused) show('backdrop')
   }, [zoneRefused, backdropRefused, refusal, show])
   if (error) return <div role="alert">{t('Failed to load')}: {error}</div>
-  if (!cat) return <div>{t('Loading…')}</div>
+  if (!cat) return <Loading />
   const storeZones = (next: Json[]) => {
     const before = getAt(loaded, ZONES_PATH)
     if (next.length) onChange(ZONES_PATH, setAt(values, ZONES_PATH, next))

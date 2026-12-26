@@ -23,7 +23,7 @@ import { openLightbox } from '../../components/Lightbox'
 import { GalleryAccess } from './GalleryAccess'
 import { ImageGenDialog, type ImageGenSubmit } from '../../components/ImageGenDialog'
 import { AnimateDialog, type AnimateSubmit } from '../../components/AnimateDialog'
-import { thumbUrl, thumbWidth } from '@anima/player-ui'
+import { pressable, thumbUrl, thumbWidth } from '@anima/player-ui'
 import { useConfirm } from '../../lib/useConfirm'
 import { trackResult } from '../../lib/trackResult'
 
@@ -248,7 +248,7 @@ export function GalleryTab({ character, viewers, onViewers }: {
                   background: 'var(--bg, #0d1117)',
                   border: isProfile ? '2px solid var(--accent, #6aa9ff)' : '1px solid var(--border, #30363d)',
                 }}>
-                  <img src={withRev(thumbUrl(imgUrl(f), TILE_W))} alt={f} loading="lazy" decoding="async" title={f} onClick={() => openOne(f)}
+                  <img src={withRev(thumbUrl(imgUrl(f), TILE_W))} alt={f} loading="lazy" decoding="async" title={f} {...pressable(() => openOne(f))}
                     style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', cursor: 'zoom-in' }} />
 
                   {isProfile && (

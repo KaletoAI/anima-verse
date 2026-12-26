@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { useUnsavedGuard } from '../../lib/useDraft'
+import { Loading } from '@anima/player-ui'
 
 /**
  * Known-locations editor (Characters → Locations): every placed location as a
@@ -107,7 +108,7 @@ export function KnownLocationsEditor({ character }: { character: string }) {
     )
   }, [items, known, t])
 
-  if (loading) return <div className="ga-loading">{t('Loading…')}</div>
+  if (loading) return <Loading />
 
   const knownCount = items.filter((l) => known.has(l.id)).length
 

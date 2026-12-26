@@ -10,6 +10,7 @@ import type { ReactNode } from 'react'
 import { useI18n } from './I18nProvider'
 import { formatTime } from './clockFormat'
 import { clockSettings, useClockSettings } from './clockSettings'
+import { pressable } from './pressable'
 
 export interface SceneLine {
   /** Perception row id — stable across polls, unique within one history.
@@ -305,7 +306,7 @@ function SceneRow({ line, onOpenImage, highlighted, onRowHover, onSpeakLine, spe
             <img
               src={imageUrl}
               alt={t('Attached image')}
-              onClick={() => (onOpenImage ? onOpenImage(imageUrl) : window.open(imageUrl, '_blank', 'noopener,noreferrer'))}
+              {...pressable(() => { if (onOpenImage) onOpenImage(imageUrl); else window.open(imageUrl, '_blank', 'noopener,noreferrer') })}
               style={{
                 maxWidth: 180, maxHeight: 180, borderRadius: 6, cursor: 'pointer',
                 border: '1px solid var(--border, #30363d)', display: 'block',

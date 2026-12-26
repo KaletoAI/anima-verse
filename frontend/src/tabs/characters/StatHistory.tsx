@@ -1,5 +1,6 @@
 import { useI18n } from '../../i18n/I18nProvider'
 import { useStatHistory } from './statHistoryData'
+import { Loading } from '@anima/player-ui'
 
 /** One compact sparkline per stat over the recorded history. The row-by-row
  *  list lives in the Mind tab. */
@@ -12,7 +13,7 @@ export function StatHistory({ character, revision, label }: {
   const keys = [...new Set(chronological.flatMap(row => Object.keys(row.changes)))]
   return <section className="ga-section">
     <h3>{t('History')}</h3>
-    {loading ? <div className="ga-loading">{t('Loading…')}</div> : error ? <div role="alert">
+    {loading ? <Loading /> : error ? <div role="alert">
       {t('Could not load stat history.')} {error}{' '}
       <button type="button" className="ga-btn ga-btn-sm" onClick={retry}>{t('Retry')}</button>
     </div> : !rows.length ? <p className="ga-hint">{t('No stat changes recorded.')}</p> : <>

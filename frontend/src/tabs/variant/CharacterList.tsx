@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ConfirmDialog } from '@anima/player-ui'
+import { Loading, ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import type { BaseCharacter } from './types'
@@ -100,7 +100,7 @@ export function CharacterList({ state, given, blocked, onStep }: {
     return fill('{name} is deleted in this variant for good, with chats, pictures and memories. This cannot be undone.', one.name)
   }
 
-  if (!rows) return error ? <p role="alert" className="ga-status-danger">{error}</p> : <p>{t('Loading…')}</p>
+  if (!rows) return error ? <p role="alert" className="ga-status-danger">{error}</p> : <Loading />
   return <div className="ga-variant-list">
     <ConfirmDialog open={asking !== null} danger={asking?.step !== 'release' && asking?.step !== 'own'} title={asking ? `${t(titleOf(asking.step, asking.one))}: ${asking.one.name}` : ''}
       confirmLabel={asking ? t(asking.step === 'release' && !asking.one.came && sync ? back(asking.one) ? 'Bring back and sync' : 'Release and sync' : titleOf(asking.step, asking.one)) : ''} message={asking ? message(asking) : ''}

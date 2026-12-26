@@ -15,6 +15,7 @@ import { apiGet, apiPost } from './api'
 import { useLightbox } from './Lightbox'
 import { useEnlarge } from './ZoomButton'
 import { thumbUrl, thumbWidth, transparentPortraitUrl } from './thumbs'
+import { pressable } from './pressable'
 
 interface Conversation {
   partner: string; avatar_url: string; last: string; last_ts: string
@@ -158,8 +159,8 @@ export function PhonePanel() {
             <div key={i} style={{ alignSelf: m.mine ? 'flex-end' : 'flex-start', maxWidth: '78%' }}>
               <div style={{ ...BUBBLE, ...(m.mine ? BUBBLE_MINE : BUBBLE_THEIRS) }}>
                 {m.image ? (
-                  <img src={m.image} alt="" draggable={false}
-                    onClick={() => lightbox.open({ src: m.image! })}
+                  <img src={m.image} alt="" draggable={false} aria-label={t('Click to enlarge')}
+                    {...pressable(() => lightbox.open({ src: m.image! }))}
                     style={{ display: 'block', maxWidth: '100%', maxHeight: 220,
                              borderRadius: 8, cursor: 'zoom-in',
                              marginBottom: m.content ? 6 : 0 }} />
@@ -203,7 +204,7 @@ export function PhonePanel() {
         <div style={{ flex: '0 0 auto', maxHeight: 160, overflow: 'auto', borderBottom: '1px solid var(--border, #30363d)' }}>
           {available.length === 0 && <div style={{ padding: 10, opacity: 0.5 }}>{t('No characters')}</div>}
           {available.map((name) => (
-            <div key={name} onClick={() => openConv(name)} style={CONTACT_ROW}>{name}</div>
+            <div key={name} {...pressable(() => openConv(name))} style={CONTACT_ROW}>{name}</div>
           ))}
         </div>
       )}
@@ -212,7 +213,7 @@ export function PhonePanel() {
           <div style={EMPTY}>{t('No conversations yet — tap + New')}</div>
         )}
         {convs.map((c) => (
-          <div key={c.partner} onClick={() => openConv(c.partner)} style={CONTACT_ROW}>
+          <div key={c.partner} {...pressable(() => openConv(c.partner))} style={CONTACT_ROW}>
             {c.avatar_url
               ? <img src={thumbUrl(transparentPortraitUrl(c.avatar_url), AVATAR_W)} alt="" loading="lazy" decoding="async" style={AVATAR} />
               : <span style={AVATAR_FB}>{c.partner[0]}</span>}

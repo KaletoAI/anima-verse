@@ -6,6 +6,7 @@ import { useToast } from '../../lib/Toast'
 import { useConfirm } from '../../lib/useConfirm'
 import { useRecordDraft, useUnsavedGuard } from '../../lib/useDraft'
 import { loadLocations, type LocationRef } from '../../lib/refs'
+import { Loading } from '@anima/player-ui'
 
 /**
  * Game-Admin "Events" tab — replaces the legacy "Events" drawer of the old UI.
@@ -214,7 +215,7 @@ export function EventsTab() {
             ) : events === null ? (
               <tr>
                 <td colSpan={6} className="ga-sched-muted">
-                  {t('Loading…')}
+                  <Loading inline />
                 </td>
               </tr>
             ) : events.length === 0 ? (

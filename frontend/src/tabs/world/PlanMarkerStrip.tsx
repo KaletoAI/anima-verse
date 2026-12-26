@@ -207,12 +207,12 @@ export function PlanMarkerStrip({
         <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}
           title={t('Which pose of this place type the preview figures play — view only, nothing is stored. Every slot shows it; a pair pose seats both halves around the marker.')}>
           <span className="ga-hint">{t('Preview pose')}</span>
-          <button type="button" className="ga-btn ga-btn-sm"
+          <button type="button" className="ga-btn ga-btn-sm" title={t('Previous pose')} aria-label={t('Previous pose')}
             onClick={() => setPreview(poses[(poseIdx + poses.length - 1) % poses.length])}>
             ◀
           </button>
           <span className="ga-hint">{poses[poseIdx]} ({poseIdx + 1}/{poses.length})</span>
-          <button type="button" className="ga-btn ga-btn-sm"
+          <button type="button" className="ga-btn ga-btn-sm" title={t('Next pose')} aria-label={t('Next pose')}
             onClick={() => setPreview(poses[(poseIdx + 1) % poses.length])}>
             ▶
           </button>

@@ -32,7 +32,7 @@ import {
 } from './WardrobeGarment'
 import { closableDisabled, hairstyleLabel, isOwnMeshMode, meshModeOf } from './figureModel'
 import { useWardrobeGarments } from './useGarment'
-import { ConfirmDialog, PromptPreview } from '@anima/player-ui'
+import { Loading, ConfirmDialog, PromptPreview } from '@anima/player-ui'
 import { thumbUrl, thumbWidth } from '@anima/player-ui'
 import { useConfirm } from '../../lib/useConfirm'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
@@ -631,7 +631,7 @@ export function WardrobeTab({ character, onOpenFigure }: {
                 <span className="ga-form-hint">
                   {t('Preview only. Clothes change when you click Apply.')}
                 </span>
-                {previewLoading && <span className="ga-form-hint">{t('Loading…')}</span>}
+                {previewLoading && <Loading inline />}
                 {previewError && <span role="alert">{previewError}</span>}
                 {outfitPreview?.id === selectedOutfit.id && (
                   <div style={{ maxHeight: 160, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>

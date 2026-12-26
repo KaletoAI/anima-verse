@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { useDiscardGuard } from '../../lib/useDraft'
-import { Field, Modal } from '@anima/player-ui'
+import { Loading, Field, Modal } from '@anima/player-ui'
 
 /**
  * Game-Admin "New character" dialog. A real in-app modal (no window.prompt) with
@@ -116,7 +116,7 @@ export function NewCharacterDialog({ existing, onClose, onCreated }: Props) {
         </Field>
         <Field label={t('Template')}>
           {templates == null ? (
-            <div className="ga-loading">{t('Loading…')}</div>
+            <Loading />
           ) : templates.length === 0 ? (
             <span className="ga-img-nomatch">{t('No templates available.')}</span>
           ) : (

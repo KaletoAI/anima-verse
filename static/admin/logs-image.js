@@ -65,7 +65,7 @@ function renderEntries(entries, searchTerm) {
         const div = document.createElement('div');
         div.className = e.error ? 'entry entry-error' : 'entry';
         div.innerHTML = `
-            <div class="entry-header" onclick="toggleEntry(this)">
+            <div role="button" tabindex="0" class="entry-header" onclick="toggleEntry(this)">
                 <span class="badge badge-number">#${entryNum}</span>
                 <span class="badge badge-time">${esc(e.starttime || '')}</span>
                 ${charBadge}
@@ -149,7 +149,7 @@ function buildSections(e, st) {
 function buildSection(title, content, startOpen) {
     const openCls = startOpen ? ' open' : '';
     return `<div class="section">
-        <div class="section-header" onclick="toggleSection(this)">
+        <div role="button" tabindex="0" class="section-header" onclick="toggleSection(this)">
             <span class="arrow${openCls}">&#9654;</span> ${title}
         </div>
         <div class="section-content${openCls}">${content}</div>

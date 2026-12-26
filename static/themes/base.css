@@ -7,9 +7,6 @@
 /* Layout */
 body { font-family: var(--font); margin: 0; background: var(--bg); color: var(--text); background-size: auto 100%; background-position: center; background-attachment: fixed; background-repeat: no-repeat; transition: background-image 0.5s ease; }
 
-/* Tool Status Indicator */
-.tool-status-spinner { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: toolSpin 0.8s linear infinite; flex-shrink: 0; }
-
 /* Tagesablauf */
 .tagesablauf-grid { overflow-x: auto; overflow-y: auto; max-height: 60vh; }
 .tagesablauf-table { border-collapse: collapse; font-size: 12px; user-select: none; }
@@ -49,6 +46,3 @@ body { font-family: var(--font); margin: 0; background: var(--bg); color: var(--
 .soul-body { font-size: 12px; line-height: 1.5; color: var(--text); white-space: pre-wrap; word-wrap: break-word; }
 .soul-empty { font-style: italic; color: var(--text-light); }
 .soul-editor { flex: 1; resize: vertical; min-height: 480px; max-height: 600px; padding: 10px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; background: var(--input-bg, rgba(255,255,255,0.02)); color: var(--text); border: 1px solid var(--border); border-radius: 6px; }
-
-/* Keyframes */
-@keyframes toolSpin { to { transform: rotate(360deg); } }

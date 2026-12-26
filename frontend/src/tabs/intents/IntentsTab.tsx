@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CleanupDialog } from './CleanupDialog'
 import { cleanupCounts } from './cleanup'
-import { ConfirmDialog } from '@anima/player-ui'
+import { Loading, ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../lib/api'
@@ -584,7 +584,7 @@ export function IntentsTab() {
             ) : intents === null ? (
               <tr>
                 <td colSpan={11} className="ga-sched-muted">
-                  {t('Loading…')}
+                  <Loading inline />
                 </td>
               </tr>
             ) : intents.length === 0 ? (

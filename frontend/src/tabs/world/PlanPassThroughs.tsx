@@ -52,7 +52,7 @@ export function PlanPassThroughs({
           onMap3d('boundary_openings', (map3d?.boundary_openings || [])
             .map((b, j) => (j === i ? { ...b, ...patch } : b)))
         return (
-          <div key={i} onClick={() => onSelectBoundary(i)}
+          <div key={i} onClick={() => onSelectBoundary(i)} onFocus={() => onSelectBoundary(i)}
             style={{ display: 'flex', gap: 4, alignItems: 'center',
               flexWrap: 'wrap',
               fontSize: '0.82em', padding: '2px 4px', borderRadius: 4,

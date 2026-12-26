@@ -16,13 +16,13 @@ import { staleModelText } from './figureModel'
 import { useBaseBody } from './useBaseBody'
 import type { BaseOutfitInfo } from './useBaseBody'
 import { useModel3DStatus } from './useModel3DStatus'
+import { Loading } from '@anima/player-ui'
 
 export function FigureOutfitModel({ character, refresh }: {
   character: string
   /** Changes when the Figure tab's Build starts or ends: both reads start again. */
   refresh: string
 }) {
-  const { t } = useI18n()
   const { st, startPoll } = useModel3DStatus(character)
   const { info, startPoll: startBasePoll } = useBaseBody(character)
   useEffect(() => {
@@ -30,7 +30,7 @@ export function FigureOutfitModel({ character, refresh }: {
     startBasePoll(500)
     startPoll(800)
   }, [refresh, startBasePoll, startPoll])
-  if (!st || !info) return <div className="ga-hint">{t('Loading…')}</div>
+  if (!st || !info) return <Loading small />
   return <OutfitModelRows outfit={info.pipeline ? info.outfit : null} steps={st.model?.steps ?? []} />
 }
 

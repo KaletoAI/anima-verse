@@ -18,6 +18,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiGet } from '../../lib/api'
 import { loadCharacters } from '../../lib/refs'
 import type { CharacterRef } from '../../lib/refs'
+import { Loading } from '@anima/player-ui'
 
 export interface PartnerProbeSettings {
   source: 'self' | 'other'
@@ -120,7 +121,7 @@ export function PartnerProbeControls({ value, onChange, onOtherCapsules, contact
             {(characters || []).map(c => <option key={c.name} value={c.name}>{c.display_name || c.name}</option>)}
           </select>
           <span className="ga-hint" style={{ fontSize: 10 }}>
-            {otherState.state === 'loading' ? t('Loading…')
+            {otherState.state === 'loading' ? <Loading inline />
               : otherState.state === 'ready' ? t('{n} capsules of the served model').replace('{n}', String(otherState.n))
                 : otherState.state === 'none' ? t('This character’s model has no collision capsules — the probe is hidden.')
                   : otherState.state === 'error' ? `${t('Error')}: ${otherState.error}`

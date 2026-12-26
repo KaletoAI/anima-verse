@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ConfirmDialog, Field, SubTabs } from '@anima/player-ui'
+import { Loading, ConfirmDialog, Field, SubTabs } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { formatDateTime, useClockSettings } from '../../lib/clockFormat'
@@ -9,6 +9,7 @@ import { CharacterList, type CharacterStep } from './CharacterList'
 import { ParkedList } from './ParkedList'
 import { Overrides } from './OwnMedia'
 import { VariantLists } from './VariantList'
+import { guardedInterval } from '../../lib/guardedPoll'
 import { countOf, fieldOf, keyOf, nameOf, type BaseCharacter, type Decidable, type Decision, type Look, type Named, type Parked, type Preview, type Row, type Spot, type Take, type Value,
   type VariantState } from './types'
 
@@ -116,8 +117,7 @@ export function VariantTab() {
 
   useEffect(() => {
     void load()
-    const again = setInterval(() => { if (!document.hidden) void load() }, POLL_MS)
-    return () => clearInterval(again)
+    return guardedInterval(load, POLL_MS)
   }, [load])
 
   // Another export, or a sync that was not started here: the shown comparison is no longer the right one.
@@ -272,7 +272,7 @@ export function VariantTab() {
 
   if (!state) return <div className="ga-page-scroll">{loadError
     ? <><span role="alert" className="ga-status-danger">{t('Failed to load')}: {loadError}</span> <button type="button" className="ga-btn ga-btn-sm" onClick={() => void load()}>{t('Reload')}</button></>
-    : t('Loading…')}</div>
+    : <Loading inline />}</div>
 
   const given = new Set([...decisions.values()].filter((one) => one.take === 'base').map((one) => JSON.stringify([one.kind, one.id]))).size
   const subs: Array<{ id: Sub; label: string; count?: number }> = [

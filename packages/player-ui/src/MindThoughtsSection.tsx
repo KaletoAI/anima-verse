@@ -18,6 +18,7 @@ import { useI18n } from './I18nProvider'
 import { apiGet } from './api'
 import { formatDate, formatTime } from './clockFormat'
 import { clockSettings, useClockSettings } from './clockSettings'
+import { Loading } from './Loading'
 
 export interface ThoughtEntry {
   ts: string
@@ -182,7 +183,7 @@ export function MindThoughtsSection({ character }: { character: string }) {
         })}
       </div>
 
-      {loading ? <div className="ga-loading">{t('Loading…')}</div> : null}
+      {loading ? <Loading /> : null}
 
       {hasMore && !loading ? (
         <button type="button" className="ga-btn ga-btn-sm" style={{ alignSelf: 'flex-start' }}

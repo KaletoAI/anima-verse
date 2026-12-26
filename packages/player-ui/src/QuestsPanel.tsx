@@ -22,6 +22,7 @@ import { usePoll } from './usePolling'
 import { EmptyState } from './EmptyState'
 import { Icon } from './icons'
 import { SYNC_ENDPOINTS } from './syncEndpoints'
+import { Loading } from './Loading'
 
 export interface QuestBookStep {
   text: string
@@ -135,13 +136,12 @@ export function QuestBook({ data }: { data: QuestBookResp }) {
 }
 
 export function QuestsPanel({ pollIntervalMs = SYNC_ENDPOINTS.quests.intervalMs }: { pollIntervalMs?: number } = {}) {
-  const { t } = useI18n()
   const { data } = usePoll<QuestBookResp>(
     'play-quests', () => apiGet<QuestBookResp>('/play/quests'),
     { ...SYNC_ENDPOINTS.quests, intervalMs: pollIntervalMs })
   // No answer yet (first open, or the poll is backing off after failures) is
   // NOT "no quests" — a player with open quests would be told the opposite of
   // the truth. Same distinction the Others panel makes.
-  if (!data) return <EmptyState small title={t('Loading…')} />
+  if (!data) return <Loading />
   return <QuestBook data={data} />
 }

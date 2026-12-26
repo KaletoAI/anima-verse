@@ -29,7 +29,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Loading, Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { useClockSettings } from '../../lib/clockFormat'
@@ -190,7 +190,7 @@ function MeshTile({ source, onOpen, onUse, useDisabled, onDelete, deleteBlock = 
           border: `1px solid ${colour}`, background: 'rgba(255,255,255,0.04)', display: 'flex',
           alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative' }}>
         {shot ? <img src={shot} alt={source.label} style={{ width: TILE_W, height: TILE_H, objectFit: 'contain' }} />
-          : <span className="ga-hint" style={{ fontSize: '0.7em' }}>{failed ? t('No preview') : t('Loading…')}</span>}
+          : <span className="ga-hint" style={{ fontSize: '0.7em' }}>{failed ? t('No preview') : <Loading inline />}</span>}
         <span aria-hidden style={{ position: 'absolute', top: 2, right: 3, fontSize: 10, opacity: 0.8 }}>3D</span>
       </button>
       <span className="ga-hint" style={{ fontSize: '0.7em', textAlign: 'center', lineHeight: 1.2 }} title={title}>
@@ -628,14 +628,14 @@ export function GarmentMeshViewer({ sources, initial, pieceName, onClose, initia
         <label style={SWITCH_ROW} title={t('The base body as a translucent ghost, placed as the fit places the piece')}>
           <input type="checkbox" checked={bodyOn} disabled={!view} onChange={(e) => setBodyOn(e.target.checked)} />
           {t('Body')}
-          {bodyOn && ghostState === 'loading' ? <span className="ga-hint">{t('Loading…')}</span> : null}
+          {bodyOn && ghostState === 'loading' ? <Loading inline /> : null}
         </label>
         <label style={SWITCH_ROW} title={t('Faces whose centres lie inside the base body, in red')}>
           <input type="checkbox" checked={insideOn} disabled={!view?.inside_url}
             onChange={(e) => setInsideOn(e.target.checked)} />
           <span style={{ color: 'var(--danger, #f85149)' }}>■</span>
           {t('Inside the body')}
-          {insideOn && insideState === 'loading' ? <span className="ga-hint">{t('Loading…')}</span> : null}
+          {insideOn && insideState === 'loading' ? <Loading inline /> : null}
         </label>
         {view ? (
           <div title={shareTitle}>

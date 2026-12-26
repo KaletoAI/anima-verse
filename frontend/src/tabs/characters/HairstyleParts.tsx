@@ -13,6 +13,7 @@ import { useToast } from '../../lib/Toast'
 import { WARN_STYLE } from './garmentStyle'
 import { BuildSteps } from './WardrobeGarment'
 import { BUILD_STATUS, figureBuildLine } from './figureModel'
+import { Loading } from '@anima/player-ui'
 
 export function Swatch({ hex }: { hex: string }) {
   return (
@@ -53,7 +54,7 @@ export function FigureBuildLine({ character, version }: { character: string; ver
   }, [enc])
   useEffect(() => { void load() }, [load, version])
   if (error) return <div className="ga-hint" style={WARN_STYLE}>{error}</div>
-  if (!data) return <div className="ga-hint">{t('Loading…')}</div>
+  if (!data) return <Loading small />
   const changes = data.changes.length
   const line = figureBuildLine(changes, data.cost.hub_jobs)
   const jobs = data.cost.hub_jobs === null ? t('cost unknown')

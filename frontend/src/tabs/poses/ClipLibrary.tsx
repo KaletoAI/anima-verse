@@ -49,7 +49,7 @@
  *   DELETE /assets/animation-clips/{library}/{rel}
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ConfirmDialog, SubTabs, type SubTab } from '@anima/player-ui'
+import { pressable, ConfirmDialog, SubTabs, type SubTab } from '@anima/player-ui'
 import { bendLimitsOf, clipHeightGroup, ALIGN_TURN_DEG_DEFAULT, type ClipHeightOffsetsCm } from '@anima/scene-render'
 import { targetWordOf } from './contactWords'
 import { BendLimitsEditor, ContactRelations, RootAngleEditor } from './ContactRelations'
@@ -1194,7 +1194,7 @@ export function ClipLibrary({
       <span key={col || 'neutral'} className={`ga-tag${cell.licensed.length ? ' ga-tag-tier' : ''}`}
         style={{ padding: '0 4px', fontSize: 11, cursor: 'pointer' }}
         title={`${col || t('neutral')}: ${libs.join(', ')}${n > 1 ? ` ×${n}` : ''}`}
-        onClick={(e) => { e.stopPropagation(); guardSwitch(() => pick(r.kind, col)) }}>
+        {...pressable((e) => { e.stopPropagation(); guardSwitch(() => pick(r.kind, col)) })}>
         {setLetter(col)}{n > 1 ? <sup>{n}</sup> : null}
       </span>
     )
@@ -1523,7 +1523,8 @@ export function ClipLibrary({
         <div className="ga-form-hint" style={{ margin: 0, display: 'flex', flexWrap: 'wrap', gap: '0 8px' }} data-testid="clip-status-counts"
           data-counts={JSON.stringify(statusCounts)}>
           {STATUS_KEYS.filter((k) => statusCounts[k]).map((k) => (
-            <span key={k} style={{ color: STATE_COLOR[k], cursor: 'pointer' }} onClick={() => setStatusFilter(statusFilter === k ? '' : k)}>
+            <span key={k} style={{ color: STATE_COLOR[k], cursor: 'pointer' }} aria-pressed={statusFilter === k}
+              {...pressable(() => setStatusFilter(statusFilter === k ? '' : k))}>
               {`${stateWord(t, k)} ${statusCounts[k]}`}</span>
           ))}
         </div>
@@ -1538,7 +1539,8 @@ export function ClipLibrary({
             <div
               key={r.kind}
               data-kind={r.kind}
-              onClick={() => guardSwitch(() => pick(r.kind))}
+              aria-pressed={r.kind === selected}
+              {...pressable(() => guardSwitch(() => pick(r.kind)))}
               style={{
                 display: 'flex', gap: 6, alignItems: 'center', padding: '3px 4px', cursor: 'pointer',
                 borderBottom: '1px solid var(--border, #21262d)',

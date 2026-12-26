@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Loading, Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { cleanupCounts, ACTION_LABELS, type CleanupResult } from './cleanup'
@@ -85,7 +85,7 @@ export function CleanupDialog({ owners, ownerLabel, expiryLabel, onClose, onAppl
           {t('End all open plans of this character')}
         </label>
       </fieldset>
-      {error ? <p role="alert">{t('Error')}: {error}</p> : !result ? <p>{t('Loading…')}</p> : <>
+      {error ? <p role="alert">{t('Error')}: {error}</p> : !result ? <Loading /> : <>
         <p role="status">{cleanupCounts(result, t)}</p>
         {result.items.length === 0 ? <p>{t('No plans need cleaning up.')}</p> :
           <div style={{ maxHeight: '40vh', overflow: 'auto' }}>

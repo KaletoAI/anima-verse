@@ -1,6 +1,6 @@
 import { isGeneratorBackend } from '../lib/imageBackends'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Loading, Modal } from '@anima/player-ui'
 import { useI18n } from '../i18n/I18nProvider'
 import { useDiscardGuard } from '../lib/useDraft'
 import { SettingsLink } from './SettingsLink'
@@ -722,7 +722,7 @@ export function ImageGenDialog({
           </div>
         ) : null}
         {!options ? (
-          <div className="ga-loading">{t('Loading…')}</div>
+          <Loading />
         ) : !options.length ? (
           <div className="ga-form-hint">{t('No image generation backends available.')}</div>
         ) : (

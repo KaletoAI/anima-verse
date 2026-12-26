@@ -39,6 +39,7 @@ import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { RootMotionField } from './RootMotionField'
 import { rootMotionBlocksLoop, type RootMotionMode } from './rootMotion'
+import { Loading } from '@anima/player-ui'
 
 const PAGE_SIZE = 50
 
@@ -548,7 +549,7 @@ export function ClipCatalog({ onCreatePose, rootDropOf }: {
 
   const activeCount = (Object.keys(sel) as FacetId[]).reduce((n, id) => n + sel[id].length, 0)
 
-  if (loading) return <div className="ga-placeholder">{t('Loading…')}</div>
+  if (loading) return <Loading />
   if (!catalog) {
     return (
       <div className="ga-placeholder">

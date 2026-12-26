@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useToast } from '../../lib/Toast'
 import { useRecordDraft } from '../../lib/useDraft'
-import { usePoll } from '@anima/player-ui'
+import { Loading, usePoll } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { FilterChipRow } from '../../components/FilterChipRow'
 import { clockSettings, formatDateTime, formatTime,
@@ -170,7 +170,7 @@ export function QueueView() {
       ? <div className="ga-imp-error">
           {t('Error')}: {errorText(pollError)}
         </div>
-      : <div className="ga-loading">{t('Loading…')}</div>
+      : <Loading />
   }
 
   const gate = (() => {

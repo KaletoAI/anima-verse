@@ -4,7 +4,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { useStoredSubTab } from '../../lib/useStoredSubTab'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { Field, SubTabs } from '@anima/player-ui'
+import { Loading, Field, SubTabs } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
@@ -259,7 +259,7 @@ function StatesPane() {
     [draft, loadDraft, reload, t, toast],
   )
 
-  if (loading || !data) return <div className="ga-loading">{t('Loading…')}</div>
+  if (loading || !data) return <Loading />
 
   return (
     <div className="ga-twocol">

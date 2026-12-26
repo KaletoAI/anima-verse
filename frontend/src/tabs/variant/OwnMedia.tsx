@@ -3,6 +3,8 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { VariantLists } from './VariantList'
 import { KINDS, keyOf, nameOf, type Named } from './types'
+import { Loading } from '@anima/player-ui'
+import { guardedInterval } from '../../lib/guardedPoll'
 
 const ASK_AGAIN_MS = 5_000
 
@@ -81,18 +83,14 @@ function OwnMedia({ media, blocked }: { media: ReturnType<typeof useOwnMedia>; b
 
   useEffect(() => {
     if (!runs.size) return
-    let there = true, busy = false
+    let there = true
     const look = async () => {
       const now = await askRunning([...runs])
       const over = now ? [...runs].filter((job) => !now.running.includes(job)) : []
       if (there && over.length && await load()) setEnded((all) => new Set([...all, ...over]))
     }
-    const again = setInterval(() => {
-      if (document.hidden || busy) return
-      busy = true
-      void look().finally(() => { busy = false })
-    }, ASK_AGAIN_MS)
-    return () => { there = false; clearInterval(again) }
+    const stop = guardedInterval(look, ASK_AGAIN_MS)
+    return () => { there = false; stop() }
   }, [runs, askRunning, load])
 
   const make = async ({ job, jobs, make: request }: MediaRow) => {
@@ -115,7 +113,7 @@ function OwnMedia({ media, blocked }: { media: ReturnType<typeof useOwnMedia>; b
   }
 
   const cost = (jobs: number) => jobs === 0 ? t('no job, the server builds it') : jobs === 1 ? t('1 job') : t('{count} jobs').replace('{count}', String(jobs))
-  if (!said) return error ? null : <p>{t('Loading…')}</p>
+  if (!said) return error ? null : <Loading />
   if (!said.rows.length) return <p className="ga-hint">
     {t('The models of props and the pictures and models of items, places and rooms fit what this variant says of them.')}{' '}
     {t('Not checked: the pictures of characters who wear a changed item.')}

@@ -3,6 +3,7 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { useI18n } from '../I18nProvider'
 import { apiGet, apiPost } from '../api'
 import { useToast } from '../Toast'
+import { Loading } from '../Loading'
 
 /**
  * Faithful React port of the legacy SoulEditor: a file bar (one button per
@@ -175,7 +176,7 @@ export function SoulEditor({ character, onDirty }: {
 
   const sections = useMemo(() => parseSections(raw), [raw])
 
-  if (loading) return <div className="ga-loading">{t('Loading…')}</div>
+  if (loading) return <Loading />
   if (files.length === 0)
     return <div className="ga-placeholder">{t('No soul files enabled for this template.')}</div>
 

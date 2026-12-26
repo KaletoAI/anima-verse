@@ -13,6 +13,7 @@ import { BuildAllOpenButton } from './BuildAllOpenButton'
 import { HairstyleCleanupButton } from './HairstyleCleanup'
 import { OpenStepsBadges } from './OpenStepsBadges'
 import { useOpenSteps } from './useOpenSteps'
+import { Loading } from '@anima/player-ui'
 
 interface PooledNpc {
   name: string
@@ -248,7 +249,7 @@ export function CharacterListPanel({
       <HiddenHere kinds={['character']} />
       <ul className="ga-list">
         {regular.length === 0 ? (
-          <li className="ga-list-empty">{loaded ? t('No characters') : t('Loading…')}</li>
+          <li className="ga-list-empty">{loaded ? t('No characters') : <Loading inline />}</li>
         ) : (
           regular.map((c) => row(c))
         )}

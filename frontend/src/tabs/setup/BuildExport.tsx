@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Field } from '@anima/player-ui'
+import { Loading, Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { formatDateTime, useClockSettings } from '../../lib/clockFormat'
@@ -83,7 +83,7 @@ export function BuildExport() {
   })
 
   if (isVariant) return <p>{t('This world is a variant. It follows the build export of its base and writes none itself.')} {t('See the tab “Variant”.')}</p>
-  if (!state && !loadError) return <div>{t('Loading…')}</div>
+  if (!state && !loadError) return <Loading />
 
   const refused = state?.characters.filter((c) => c.refusal) ?? []
   const lost = state?.dropped_conditions ?? []

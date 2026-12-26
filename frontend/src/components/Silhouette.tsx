@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../i18n/I18nProvider'
+import { pressable } from '@anima/player-ui'
 
 /**
  * Body silhouette built around a hand-drawn croquis SVG asset
@@ -185,7 +186,7 @@ export function Silhouette({
           viewBox="240 0 410 1216"
           preserveAspectRatio="xMidYMid meet"
           xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
+          aria-hidden={onCycleSlot ? undefined : true}
         >
           {SLOT_ORDER_PAINT.map((slot) => {
             const fill = colorFor(slot, slotSet, coverSet, partialSet)
@@ -207,7 +208,7 @@ export function Silhouette({
                 strokeWidth={2}
                 strokeLinejoin="round"
                 className={interactive ? 'ga-silhouette-slot-hit' : undefined}
-                onClick={interactive ? () => onCycleSlot(slot) : undefined}
+                {...(interactive ? pressable(() => onCycleSlot(slot)) : {})}
               >
                 <title>
                   {slot}

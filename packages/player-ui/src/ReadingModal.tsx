@@ -7,6 +7,7 @@ import { PlayerPhotoDialog, type BackendOptions } from './PlayerPhotoDialog'
 import type { ScenePhotoSubmit } from './ScenePanel'
 import { useSpeechPlayer } from './SpeechContext'
 import { useEnlarge } from './ZoomButton'
+import { Loading } from './Loading'
 
 interface Reading {
   avatar: string
@@ -500,7 +501,7 @@ export function ReadingModal({ itemId, onClose }: { itemId: string; onClose: () 
             <button className="ga-btn" disabled={pageLocked || reading.index >= reading.total - 1}
               onClick={() => flip(reading.index + 1)}>{t('Next ›')}</button>
           </div>
-        </> : <div>{t('Loading…')}</div>}
+        </> : <Loading />}
       </Modal>
       <style>{`
           @keyframes reading-page-turn {

@@ -19,11 +19,12 @@
  * POST .../outfit-batch/start, POST .../outfit-batch/stop.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Loading, Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { useConfirm } from '../../lib/useConfirm'
+import { guardedInterval } from '../../lib/guardedPoll'
 
 export interface OutfitPieceOption {
   item_id: string
@@ -173,8 +174,7 @@ export function OutfitBatchDialog({
     if (!open) return
     setLoaded(false)
     void refresh()
-    const id = setInterval(() => { void refresh() }, POLL_MS)
-    return () => clearInterval(id)
+    return guardedInterval(refresh, POLL_MS)
   }, [open, refresh])
 
   // Default selection: everything ticked, "(empty)" included — that IS the
@@ -347,7 +347,7 @@ export function OutfitBatchDialog({
         </div>
 
         {!loaded ? (
-          <div className="ga-loading">{t('Loading…')}</div>
+          <Loading />
         ) : !slots.length ? (
           <div className="ga-hint">{t('This inventory has no outfit pieces.')}</div>
         ) : (

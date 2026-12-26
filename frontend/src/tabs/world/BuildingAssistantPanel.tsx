@@ -3,6 +3,7 @@ import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiGet, apiPost } from '../../lib/api'
 import { LayoutDraftPreview, type LayoutDraftNormalized, type LayoutDraftWarning } from './LayoutDraftPreview'
+import { guardedInterval } from '../../lib/guardedPoll'
 
 type Finding = LayoutDraftWarning | string
 type Hull = { style: string; seed: number; overrides?: Record<string, unknown> }
@@ -98,8 +99,8 @@ export function BuildingAssistantPanel({ locationId, unsaved, onReload }: {
       } finally { fetching = false }
     }
     void poll()
-    const timer = running ? setInterval(() => { void poll() }, 2000) : undefined
-    return () => { cancelled = true; if (timer !== undefined) clearInterval(timer) }
+    const stop = running ? guardedInterval(poll, 2000) : undefined
+    return () => { cancelled = true; stop?.() }
   }, [path, running])
 
   const propose = async (revise: boolean) => {

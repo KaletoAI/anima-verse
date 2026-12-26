@@ -41,6 +41,7 @@ import { rootMotionBlocksLoop, type RootMotionMode } from './rootMotion'
 import { inboxLamp } from './clipStatus'
 import { LampDot } from './StatusLamp'
 import { useConfirm } from '../../lib/useConfirm'
+import { Loading } from '@anima/player-ui'
 
 /** The inbox path from the repository root (shared/models/…) — the absolute server path only in the mouse-over. */
 function relativeDir(dir: string): string {
@@ -654,7 +655,7 @@ export function ClipInbox({ onCreatePose, rootDropOf }: {
 
   // Only the FIRST load blanks the view; a refresh keeps the list (and the
   // selection, the form, the preview) in place while the answer is on its way.
-  if (loading && !data) return <div className="ga-placeholder">{t('Loading…')}</div>
+  if (loading && !data) return <Loading />
 
   return (
     <div

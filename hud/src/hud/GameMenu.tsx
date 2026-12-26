@@ -38,7 +38,7 @@
  * comes back without the title gate.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ConfirmDialog, useI18n } from '@anima/player-ui';
+import { Loading, ConfirmDialog, useI18n } from '@anima/player-ui';
 import { gameActions, getGameState, subscribeGameState } from './bus';
 import { isNativeHud } from './bridge';
 import { listPlayableCharacters } from '../api';
@@ -559,7 +559,7 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
           confirmLabel={t('Release avatar')} onClose={() => setConfirmRelease(false)}
           onConfirm={() => { if (!switching) void release(); }} />
         {chars === null && (
-          <p className="hud-menu-hint">{t('Loading…')}</p>
+          <Loading small />
         )}
         {chars !== null && chars.length === 0 && (
           <p className="hud-menu-hint">{t('No playable characters available.')}</p>

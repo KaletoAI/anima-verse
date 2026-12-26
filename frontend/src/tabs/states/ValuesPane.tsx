@@ -6,7 +6,7 @@ import { useToast } from '../../lib/Toast'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { sameValue } from '../../lib/recordDraft'
 import { useRecordDraft } from '../../lib/useDraft'
-import { Field } from '@anima/player-ui'
+import { Loading, Field } from '@anima/player-ui'
 import { useConfirm } from '../../lib/useConfirm'
 
 type Source = 'shared' | 'world'
@@ -242,7 +242,7 @@ export function ValuesPane() {
   }, [attempt])
   if (!payload) return errors.length ? <div role="alert">{errors.join(', ')}{' '}
     <button type="button" className="ga-btn" onClick={() => setAttempt(n => n + 1)}>{t('Retry')}</button>
-  </div> : <div className="ga-loading">{t('Loading…')}</div>
+  </div> : <Loading />
   const settingCard = <K extends keyof SettingValues>(name: K, title: string, render: (value: SettingValues[K], change: (value: SettingValues[K]) => void) => ReactNode) => {
     const setting = payload.settings[name]
     return <ValueCard key={name} title={title} path={`/admin/stat-rules/setting/${name}`} setting

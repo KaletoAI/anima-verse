@@ -15,7 +15,7 @@ import {
   type LocationRef,
   type RoomRef,
 } from '../../lib/refs'
-import { SoulEditor, SubTabs, Modal, ConfirmDialog } from '@anima/player-ui'
+import { Loading, SoulEditor, SubTabs, Modal, ConfirmDialog } from '@anima/player-ui'
 import { ImagegenOverrideFields } from './ImagegenOverrideFields'
 import { type TmplSection } from '@anima/player-ui'
 import { TemplateTab, useExpressionSets } from '@anima/player-ui'
@@ -1007,7 +1007,7 @@ export function CharactersTab() {
         {!selected ? (
           <div className="ga-placeholder">{t('Pick a character to edit their settings.')}</div>
         ) : !current || !draft ? (
-          <div className="ga-loading">{t('Loading…')}</div>
+          <Loading />
         ) : (
           <>
             {/* Toolbar + sub-tab bar stay pinned while the detail pane scrolls. */}
@@ -1125,7 +1125,7 @@ export function CharactersTab() {
             <UnsavedScopeProvider scope={panels}>
             {/* Around the open sub-tab alone: a part that cannot be loaded must not take the sheet's draft with it. */}
             <ErrorBoundary resetKey={`${selected}/${subTab}`}>
-            <Suspense fallback={<div className="ga-loading">{t('Loading…')}</div>}>
+            <Suspense fallback={<Loading />}>
             {subTab.startsWith('tab:') ? (
               (() => {
                 const ft = fieldTabs.find((g) => g.id === subTab)

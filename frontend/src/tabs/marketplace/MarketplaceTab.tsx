@@ -12,6 +12,7 @@ import { PACK_TYPE_ICON } from '../../lib/packTypeIcon'
 import { formatBytes } from '../../lib/formatBytes'
 import { QuestImportDialog } from '../quests/QuestImportDialog'
 import type { PackSource } from '../quests/api'
+import { Loading } from '@anima/player-ui'
 
 /**
  * Marketplace — browse an online catalog of content packs and install them
@@ -254,7 +255,7 @@ export function MarketplaceTab() {
     [activeId, mode, intro, overwrite, t, toast],
   )
 
-  if (loading && !catalog) return <div className="ga-loading">{t('Loading…')}</div>
+  if (loading && !catalog) return <Loading />
 
   // Building a collection is a purely local export — it must stay reachable
   // even when no catalog is configured, which is why the button is repeated

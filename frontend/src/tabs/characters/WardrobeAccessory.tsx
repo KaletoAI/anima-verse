@@ -35,7 +35,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Loading, Modal } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
@@ -295,7 +295,7 @@ export function AccessoryDialog({ character, itemId, onClose }: {
             <button type="button" className="ga-btn" disabled={saving} onClick={close}>{t('Close')}</button>
           </>
         }>
-        {!data && !error ? <div className="ga-hint">{t('Loading…')}</div> : null}
+        {!data && !error ? <Loading small /> : null}
         {error ? <div role="alert">{error}</div> : null}
         {data && draft ? (
           <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>

@@ -11,6 +11,7 @@ import { Model3DViewer } from '../characters/Model3DViewer'
 import { parseItemSize } from './itemSize'
 import type { DraftItem, Item } from './itemsModel'
 import { useConfirm } from '../../lib/useConfirm'
+import { guardedInterval } from '../../lib/guardedPoll'
 
 interface MeshStatus {
   status: 'none' | 'running' | 'done' | 'failed'
@@ -121,10 +122,7 @@ export function ItemMeshTab({ item, placeable, sizeText, onUpdate, onImageMade }
   const isRunning = meshStatus?.status === 'running'
   useEffect(() => {
     if (!isRunning) return
-    const timer = window.setInterval(() => {
-      void loadStatus()
-    }, POLL_INTERVAL_MS)
-    return () => window.clearInterval(timer)
+    return guardedInterval(loadStatus, POLL_INTERVAL_MS)
   }, [isRunning, loadStatus])
 
   // The image step of "Make image and mesh" is over: the list has the picture.

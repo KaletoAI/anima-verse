@@ -4,6 +4,8 @@ import { apiGet, apiPatch, apiPost } from '../../lib/api'
 import { useI18n } from '../../i18n/I18nProvider'
 import type { ModelWater, WaterRegion } from './propTypes'
 import type { WaterValues } from './waterDraft'
+import { guardedInterval } from '../../lib/guardedPoll'
+import { Loading } from '@anima/player-ui'
 
 interface WaterResponse {
   status: 'none' | 'valid' | 'stale'
@@ -50,13 +52,12 @@ export function useModelWater(endpoint: string, revision: string | number,
     if (data.status !== 'stale' || detecting) return
     const gen = generation.current
     const deadline = Date.now() + 600000
-    const ask = setInterval(() => {
-      if (Date.now() >= deadline) { clearInterval(ask); return }
-      apiGet<WaterResponse>(endpoint + query).then(d => {
-        if (generation.current === gen && d.status !== 'stale') setData(d)
-      }).catch(() => { /* asked again */ })
+    const stop = guardedInterval(async () => {
+      if (Date.now() >= deadline) { stop(); return }
+      const d = await apiGet<WaterResponse>(endpoint + query)
+      if (generation.current === gen && d.status !== 'stale') setData(d)
     }, 5000)
-    return () => clearInterval(ask)
+    return stop
   }, [data.status, detecting, endpoint, query])
   const patch = async (body: unknown) => {
     if (busy || detecting) return
@@ -162,7 +163,7 @@ export function WaterPanel({ controller: c, onPlace, edit }: {
       {c.water && <> · {t('Regions')}: {c.water.regions.length}</>}
     </div>
     <button type="button" className="ga-btn ga-btn-sm" disabled={c.busy || c.detecting || blocked} title={blockedWhy} onClick={() => { void c.detect() }}>
-      {c.detecting ? <> <span className="tool-status-spinner" style={{ display: 'inline-block', verticalAlign: 'middle' }} /> {t('Detecting water…')}</> : t('Detect water')}
+      {c.detecting ? <Loading inline text={t('Detecting water…')} /> : t('Detect water')}
     </button>
     {c.error && <div role="alert" className="ga-hint">{t(c.error)}</div>}
     <fieldset disabled={c.busy || c.detecting || !!edit.rests} style={{ border: 0, padding: 0, margin: 0 }}>

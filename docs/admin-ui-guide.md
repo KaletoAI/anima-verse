@@ -29,6 +29,8 @@ Server-Admin-Felder müssen auch außerhalb von `.field` dunkel sein, etwa im Ro
 
 Game-Admin-Eingaben nutzen `.ga-input` beziehungsweise `.ga-textarea`, Buttons `.ga-btn`, Statushinweise `.ga-tag`. Neue Klassen nur für benötigte Anordnung, keine ungestylten Namen wie `.ga-badge`. CSS auf den betroffenen Bereich begrenzen; bestehende Editoren nicht global umgestalten.
 
+Warten zeigt überall `<Loading/>` (`small` im Formular, `inline` im Satz, in einer Zeile oder im Button), wiederholtes Nachfragen läuft über `guardedInterval`. Ein Button nur mit Zeichen oder Icon braucht `title`/`aria-label`; Klickbares, das kein Button sein kann, bekommt `{...pressable(…)}` (Tabellenzeilen `pressableRow`), auf den Server-Seiten `tabindex="0"` am Element mit `onclick`. `scripts/smoke_admin_accessibility.mjs` prüft das.
+
 Tastaturfokus muss sichtbar bleiben. Auswahlbuttons kennzeichnen ihren Zustand mit `aria-pressed`; eine echte ARIA-Tablist benötigt zusätzlich Tabpanels und passende Tastaturnavigation. Aktionen bleiben während des Speicherns deaktiviert.
 
 ## Prüfung vor Abschluss

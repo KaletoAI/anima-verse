@@ -29,6 +29,7 @@ import { guardedInterval } from '../../lib/guardedPoll'
 import { useToast } from '../../lib/Toast'
 import { PictureModal } from './PictureModal'
 import type { TemplateParams } from './figureModel'
+import { Loading } from '@anima/player-ui'
 
 interface CutMetrics {
   iou?: number | null
@@ -380,7 +381,7 @@ export function TemplateCutTextureBox({ path, refreshKey, options, unsaved, onOp
   }
   if (!state) {
     return error ? <div className="ga-hint" style={{ color: 'var(--warning, #d29922)' }}>{error}</div>
-      : <div className="ga-hint">{t('Loading…')}</div>
+      : <Loading small />
   }
   const r = state.record || {}
   const jobs = r.jobs || {}

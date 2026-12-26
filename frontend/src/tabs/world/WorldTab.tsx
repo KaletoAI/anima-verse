@@ -16,6 +16,7 @@ import { DANGER_LEVELS, GROUND_ROOM_ID, floorRoomLevel, isFloorRoom, roomLabel, 
 import { LocationEditor } from './LocationEditor'
 import { RoomEditor } from './RoomEditor'
 import { LocationGallery } from './LocationGallery'
+import { Loading } from '@anima/player-ui'
 
 export function WorldTab() {
   const { t } = useI18n()
@@ -160,7 +161,7 @@ export function WorldTab() {
     return (selectedLocation.rooms || []).find((r) => r.id === selection.roomId) || null
   }, [selectedLocation, selection])
 
-  if (locations === null) return <div className="ga-loading">{t('Loading…')}</div>
+  if (locations === null) return <Loading />
 
   return (
     <div className="ga-world-grid">
