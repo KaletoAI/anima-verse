@@ -82,7 +82,7 @@ collaborator, so no world DB is read.
      sleeping -> straight to _validate), _clock -> (0, 0.0), world not
      frozen, _validate -> "stop", _finish no-op: _validate is reached once
      -> exactly one advance_validate; the failed run returns 0.
-[T4] same run, is_world_frozen -> True: _advance_run saves and returns 0
+[T4] same run, is_world_held -> True: _advance_run saves and returns 0
      before _validate -> no advance_validate (no ticker count at all).
 
 Usage:  ./.venv/bin/python scripts/smoke_client_exec_counters.py
@@ -365,7 +365,7 @@ def _advance_run_case(frozen):
         p.set(pae.store, "get", lambda execution_id: _approaching_run())
         p.set(pae, "_lock", lambda ref: contextlib.nullcontext())
         p.set(pae, "_clock", lambda run, now: (0, 0.0))
-        p.set(pae, "is_world_frozen", lambda: frozen)
+        p.set(pae, "is_world_held", lambda key: frozen)
         p.set(pae, "_validate", lambda run, **kw: "stop")
         p.set(pae, "_finish", lambda run, status, reason, **kw: None)
         p.set(pae, "_save", lambda run: None)

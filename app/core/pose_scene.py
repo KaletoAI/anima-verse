@@ -1143,7 +1143,7 @@ def advance(now: GameTime, *, due_only: bool = False) -> int:
     whose package keeps gauges, at most once per METER_BEAT_REAL_S real
     seconds — the world tick beats every scene. A frozen world beats none.
     Returns the beats fired."""
-    from app.models.world import is_world_frozen
+    from app.models.world import is_world_held
     if _boot["game"] is None:
         _boot["game"] = now
     _settle_ends()
@@ -1157,7 +1157,7 @@ def advance(now: GameTime, *, due_only: bool = False) -> int:
         for gone in set(_beats) - set(scenes):
             _beats.pop(gone, None)
     _prune_clocks(set(scenes))
-    if is_world_frozen():
+    if is_world_held("pose_scene.beats"):
         return 0
     real_now = utc_now()
     fired = 0

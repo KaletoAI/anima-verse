@@ -42,7 +42,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from app.core.game_time import (EPOCH, GameDuration, GameTime,
                                 calendar_to_dict, display_time_format)
-from app.core.log import get_logger
+from app.core.log import get_logger, swallowed
 
 logger = get_logger("timeutils")
 
@@ -161,6 +161,17 @@ _KEY_ANCHORS_FROZEN = "game_time.anchors_frozen"
 _game_cache: Dict[str, Any] = {}
 
 
+def _live_freeze(anchors_frozen: Optional[bool]) -> tuple[bool, bool]:
+    """``(frozen, readable)``: the live world flag. Unreadable, it is the state the anchors were written for, and the
+    caller caches nothing: a clock that took the error for "unfrozen" would run on in a frozen world."""
+    from app.models.world import is_world_frozen
+    try:
+        return bool(is_world_frozen(strict=True)), True
+    except Exception:
+        swallowed(logger, "timeutils._live_freeze")
+        return bool(anchors_frozen), False
+
+
 def _load_game_anchors(*, strict: bool = False) -> Dict[str, Any]:
     """Anchors + factor + frozen from world_kv (cached).
 
@@ -184,7 +195,7 @@ def _load_game_anchors(*, strict: bool = False) -> Dict[str, Any]:
     frozen = False
     anchors_frozen = None
     try:
-        from app.models.world import get_world_setting, is_world_frozen
+        from app.models.world import get_world_setting
         read_options = {"strict": True} if strict else {}
         raw_real = get_world_setting(_KEY_ANCHOR_REAL, "", **read_options)
         raw_game = get_world_setting(_KEY_ANCHOR_GAME, "", **read_options)
@@ -194,7 +205,9 @@ def _load_game_anchors(*, strict: bool = False) -> Dict[str, Any]:
             anchors_frozen = raw_anchors_frozen == "1"
         if raw_factor:
             factor = max(0.0, float(raw_factor))
-        frozen = is_world_frozen(**read_options)
+        frozen, readable = _live_freeze(anchors_frozen)
+        if strict and not readable:
+            raise RuntimeError("the freeze state of the world could not be read")
         source = (raw_real, raw_game, raw_factor, raw_anchors_frozen, frozen)
         if raw_game:
             if not GameTime.is_canonical(raw_game):
@@ -217,6 +230,10 @@ def _load_game_anchors(*, strict: bool = False) -> Dict[str, Any]:
             raise
         # DB not ready (early boot) — start at the epoch, do not cache so the
         # next call retries.
+        return {"anchor_real": anchor_real, "anchor_game": anchor_game,
+                "factor": factor, "frozen": frozen,
+                "anchors_frozen": anchors_frozen, "loaded": False}
+    if not readable:
         return {"anchor_real": anchor_real, "anchor_game": anchor_game,
                 "factor": factor, "frozen": frozen,
                 "anchors_frozen": anchors_frozen, "loaded": False}
@@ -394,23 +411,25 @@ def _load_motion_anchors() -> Dict[str, Any]:
         return _motion_cache
     anchor_real, anchor_s, frozen, anchors_frozen = _MOTION_EPOCH_REAL, 0.0, False, None
     try:
-        from app.models.world import get_world_setting, is_world_frozen
+        from app.models.world import get_world_setting
         raw_real = get_world_setting(_KEY_MOTION_ANCHOR_REAL, "")
         raw_s = get_world_setting(_KEY_MOTION_ANCHOR_S, "")
         raw_frozen = get_world_setting(_KEY_MOTION_ANCHORS_FROZEN, "")
-        frozen = bool(is_world_frozen())
+        if raw_frozen:
+            anchors_frozen = raw_frozen == "1"
+        frozen, readable = _live_freeze(anchors_frozen)
         if raw_real:
             anchor_real = parse_iso(raw_real)
         if raw_s:
             anchor_s = float(raw_s)
-        if raw_frozen:
-            anchors_frozen = raw_frozen == "1"
     except Exception:
         return {"anchor_real": anchor_real, "anchor_s": anchor_s, "frozen": frozen,
                 "anchors_frozen": anchors_frozen, "loaded": False}
-    _motion_cache = {"anchor_real": anchor_real, "anchor_s": anchor_s, "frozen": frozen,
-                     "anchors_frozen": anchors_frozen, "loaded": True}
-    return _motion_cache
+    loaded = {"anchor_real": anchor_real, "anchor_s": anchor_s, "frozen": frozen,
+              "anchors_frozen": anchors_frozen, "loaded": readable}
+    if readable:
+        _motion_cache = loaded
+    return loaded
 
 
 def motion_time() -> float:

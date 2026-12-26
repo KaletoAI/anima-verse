@@ -55,7 +55,7 @@ _frozen = [False]
 _fake_world = types.ModuleType("app.models.world")
 _fake_world.get_world_setting = lambda k, d="": _store.get(k, d)
 _fake_world.set_world_setting = lambda k, v: _store.__setitem__(k, v)
-_fake_world.is_world_frozen = lambda: _frozen[0]
+_fake_world.is_world_frozen = lambda **_kw: _frozen[0]
 sys.modules["app.models.world"] = _fake_world
 
 from app.core import timeutils as T  # noqa: E402

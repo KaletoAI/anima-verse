@@ -45,7 +45,7 @@ from app.core.timeutils import utc_now
 from typing import Callable, Dict, List, Optional
 
 from app.core import write_gate
-from app.core.log import get_logger
+from app.core.log import get_logger, swallowed
 
 logger = get_logger("periodic_jobs")
 
@@ -59,19 +59,17 @@ _MAX_TICK_SECONDS = 3600
 
 
 def _is_paused() -> bool:
-    """Mirror the default task queue's pause flag and persisted world freeze."""
-    try:
-        from app.models.world import is_world_frozen
-        if is_world_frozen():
-            return True
-    except Exception:
-        pass
+    """Mirror the default task queue's pause flag and persisted world freeze. Paused as well when one cannot be read."""
+    from app.models.world import is_world_held
+    if is_world_held("periodic_jobs._is_paused: world freeze"):
+        return True
     try:
         from app.core.task_queue import get_task_queue
         tq = get_task_queue()
         return bool(tq and tq.is_paused("default"))
     except Exception:
-        return False
+        swallowed(logger, "periodic_jobs._is_paused: queue pause")
+        return True
 
 
 def _get_tick_interval() -> int:

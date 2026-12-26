@@ -20,7 +20,7 @@ from app.core.task_queue import get_task_queue
 from app.core.timeutils import parse_iso, utc_now, utc_now_iso
 from app.imagegen.base import (BackendBusyError, HubJobLost, MediaGenerationDisabled,
                                media_generation_enabled)
-from app.models.world import is_world_frozen
+from app.models.world import is_world_frozen, is_world_held
 
 logger = get_logger("improvements.engine")
 
@@ -248,7 +248,7 @@ def automatic_pass_held() -> str:
     freeze or pause by design (``RUN_NOW_OVERRIDES``), so its rescans and validity passes go on; a
     person's explicit "Remove invalid", the check right before a step runs and the scan of a new or
     rescanned entry are on-demand work and are not held either."""
-    if is_world_frozen():
+    if is_world_held("improvements.automatic_pass_held"):
         return "frozen"
     if get_task_queue().is_paused("default"):
         return "paused"
@@ -331,7 +331,7 @@ def submit_allowed(needs_media: bool = True) -> Tuple[bool, str]:
     settings = store.get_settings()
     if not settings["enabled"]:
         return False, "disabled"
-    if is_world_frozen():
+    if is_world_held("improvements.submit_allowed"):
         return False, "frozen"
     # The admin tick runs this engine even while the task queue is paused (a
     # forced entry must go on); everything else stops with the pause as before.

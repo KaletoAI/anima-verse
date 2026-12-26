@@ -563,12 +563,9 @@ def _handle_npc_spawn(payload: Dict[str, Any]) -> Dict[str, Any]:
     # table on every walking report would put a DB read into the one place
     # that must stay arithmetic. A job queued just before the freeze simply
     # answers "frozen" when the worker gets to it.
-    try:
-        from app.models.world import is_world_frozen
-        if is_world_frozen():
-            return {"skipped": "world frozen"}
-    except Exception:  # noqa: BLE001
-        pass
+    from app.models.world import is_world_held
+    if is_world_held("npc_spawn._handle_npc_spawn"):
+        return {"skipped": "world frozen"}
     reason = str(payload.get("reason") or "slot")
     if reason == "wanderer":
         return spawn_wanderer()

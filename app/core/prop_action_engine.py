@@ -26,7 +26,7 @@ from app.core.log import get_logger
 from app.core import pair_reaction, pose_scene
 from app.core.pair_reaction import REACTION_WAIT_S
 from app.models import character as C
-from app.models.world import is_world_frozen
+from app.models.world import is_world_held
 
 _PROCESS = uuid.uuid4().hex
 _locks = WeakValueDictionary()
@@ -725,7 +725,7 @@ def _admission_check(run, planned_state, query, replaces=()):
     write transaction. ``query`` is the admission's own (validate/plan)
     geometry with fresh profiles (``with_fresh_profiles``), so the profile
     comparison is meaningful and no room is composed a second time."""
-    reason = "world_frozen" if is_world_frozen() else _validate(run, _query=query, replaces=replaces)
+    reason = "world_frozen" if is_world_held("prop_action_engine") else _validate(run, _query=query, replaces=replaces)
     if reason:
         return reason
     if _planning_state(run, query) != planned_state:
@@ -824,7 +824,7 @@ def request_with_creation(actor: str, target: dict, action_id: str, revision: st
         return dict(_result(same), already=True), False
     if places.where(actor) != (target["location_id"], target["room_id"]):
         return _refused("target_not_in_actor_room"), False
-    if is_world_frozen():
+    if is_world_held("prop_action_engine"):
         return _refused("world_frozen"), False
     definition, reason = _definition(target, action_id, revision)
     if reason:
@@ -1035,7 +1035,7 @@ def _respond(actor: str, execution_id: str, accept: bool, direct: bool = False) 
             # One "no" ends the invitation for everyone, naming who said it.
             run["data"]["declined_by"] = actor
             return _finish(run, "cancelled", "consent_declined")
-        if is_world_frozen():
+        if is_world_held("prop_action_engine"):
             return _refused("world_frozen")
         if _consent_over(run):
             # The window closed before this "yes" and no tick has noticed yet:
@@ -1123,7 +1123,7 @@ def _start(run):
     from app.core.keyed_lock import keyed_lock
     from app.models.account import is_player_controlled
     data = run["data"]
-    if is_world_frozen():
+    if is_world_held("prop_action_engine"):
         _finish(run, "failed", "world_frozen")
         return
     issued = _motion_now()
@@ -2231,7 +2231,7 @@ def _clock(run, now):
         data["process"] = _PROCESS
     data["last_game"] = now.canonical()
     data["last_motion"] = now_s
-    if restarted or is_world_frozen():
+    if restarted or is_world_held("prop_action_engine"):
         return 0.0, 0.0
     return float(gap), float(motion_gap)
 
@@ -2761,7 +2761,7 @@ def _advance_run(execution_id, now, beats) -> int:
         if not run or run["status"] in store.TERMINAL:
             return 0
         delta, motion_delta = _clock(run, now)
-        if is_world_frozen():
+        if is_world_held("prop_action_engine"):
             _save(run)
             return 0
         if run["status"] == "active" and run["definition"]["ability"] != "sleep":
@@ -2992,7 +2992,7 @@ def check(actor: str, target: dict, action_id: str, revision: str, members=(), *
     # Never build a route for an already refused offer.
     # Their own running actions are ended by the request, not a block.
     replaces = _replaced_runs(actor, invitees, target, action_id)
-    reason = "world_frozen" if is_world_frozen() else _validate(run, _query=query, replaces=replaces,
+    reason = "world_frozen" if is_world_held("prop_action_engine") else _validate(run, _query=query, replaces=replaces,
                                                                  offer=offer)
     if not reason:
         plans, reason = _plan(run, conn=store.db.get_connection(), _query=query, replaces=replaces)
@@ -3189,7 +3189,7 @@ def respond(actor: str, execution_id: str, accept: bool) -> dict:
     run = store.get(execution_id)
     replaces = ()
     if (accept is True and run and actor in run["members"] and run["status"] == "awaiting_consent"
-            and _last_consent(run, actor) and not is_world_frozen()
+            and _last_consent(run, actor) and not is_world_held("prop_action_engine")
             and not _consent_over(run)):   # an expired invitation ends nothing
         replaces = _replaced_runs(run["actor"], run["members"], run["target"], run["action_id"])
         if replaces and _validate(run, replaces=replaces):

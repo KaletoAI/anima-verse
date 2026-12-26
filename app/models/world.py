@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional, Set, Tuple
 
 from app.core.boot_steps import step_failed
-from app.core.log import get_logger
+from app.core.log import get_logger, swallowed
 from app.core.db import get_connection, transaction
 from app.core.play_origin import ORIGIN_KEY, UNITS_KEY, carry_marks
 
@@ -765,6 +765,17 @@ def is_world_frozen(*, strict: bool = False) -> bool:
     if strict:
         return get_world_setting(WORLD_FROZEN_KEY, "0", strict=True) == "1"
     return get_world_setting(WORLD_FROZEN_KEY, "0") == "1"
+
+
+def is_world_held(key: str) -> bool:
+    """Whether whoever writes into the world on its own has to keep still: it is frozen, or that cannot be read — then
+    what was not done comes back with the next beat, while a write into a frozen world stays. ``key`` names the
+    asking place in the log (``log.swallowed``)."""
+    try:
+        return is_world_frozen(strict=True)
+    except Exception:
+        swallowed(logger, key)
+        return True
 
 
 def set_world_frozen(frozen: bool) -> None:

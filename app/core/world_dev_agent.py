@@ -749,7 +749,7 @@ class RunManager:
                     int(max_tokens_total or DEFAULT_MAX_TOKENS_TOTAL), max_tokens, effort,
                     bool(media_enabled), bm)
                 try:
-                    wr.set_was_frozen(run_id, is_world_frozen())
+                    wr.set_was_frozen(run_id, is_world_frozen(strict=True))
                     recorded = True
                     set_world_frozen(True)
                 except Exception as e:  # noqa: BLE001 — the caller closes the run
@@ -902,11 +902,12 @@ class RunManager:
         from app.core import variant_freeze
         from app.models.world import is_world_frozen, set_world_frozen
         with variant_freeze.freeze_order():
+            was_frozen = is_world_frozen(strict=True)
             try:
                 wr.reopen(run_id)
             except wr.RunOpenError as e:
                 raise RunStateError(f"another run is open ({e.run_id}), cannot discard", e.run_id) from e
-            wr.set_was_frozen(run_id, is_world_frozen())
+            wr.set_was_frozen(run_id, was_frozen)
             set_world_frozen(True)
         return self._get(run_id)
 

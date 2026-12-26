@@ -567,12 +567,9 @@ class SchedulerManager:
         # Frozen world = frozen game clock: nothing can become due, and a
         # job that was already due must wait (fires once after unfreeze).
         # Checking here once avoids a per-job skip log every 30s.
-        try:
-            from app.models.world import is_world_frozen
-            if is_world_frozen():
-                return
-        except Exception:
-            pass
+        from app.models.world import is_world_held
+        if is_world_held("scheduler_manager._game_dispatch"):
+            return
         for job_id, job_config in list(self._game_jobs.items()):
             try:
                 if not self._job_due(job_config):
@@ -637,16 +634,13 @@ class SchedulerManager:
 
         # World freeze: scheduled jobs do not fire while the world is
         # frozen (robust for jobs created during the freeze, too).
-        try:
-            from app.models.world import is_world_frozen
-            if is_world_frozen():
-                logger.info("Job %s skipped: world frozen", job_id)
-                self._log_execution(job_id, "skipped", {"reason": "world frozen"},
-                                    manual=manual)
-                return {"status": "skipped", "reason": "world_frozen",
-                        "action": action_type}
-        except Exception:
-            pass
+        from app.models.world import is_world_held
+        if is_world_held("scheduler_manager._execute_job"):
+            logger.info("Job %s skipped: world frozen", job_id)
+            self._log_execution(job_id, "skipped", {"reason": "world frozen"},
+                                manual=manual)
+            return {"status": "skipped", "reason": "world_frozen",
+                    "action": action_type}
 
         # Sleep check: sleeping characters do not execute jobs. The gate used
         # to read ``if agent and user_id`` — and ``user_id`` has been empty on

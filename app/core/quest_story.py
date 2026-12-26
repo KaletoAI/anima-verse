@@ -71,11 +71,8 @@ def max_running() -> int:
 
 
 def _frozen() -> bool:
-    try:
-        from app.models.world import is_world_frozen
-        return bool(is_world_frozen())
-    except Exception:  # noqa: BLE001 - an unreadable flag never stalls the admin
-        return False
+    from app.models.world import is_world_held
+    return is_world_held("quest_story._frozen")
 
 
 def _changed() -> None:

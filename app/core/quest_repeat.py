@@ -25,11 +25,8 @@ _LOGGED_REFUSALS: set = set()
 
 
 def _frozen() -> bool:
-    try:
-        from app.models.world import is_world_frozen
-        return bool(is_world_frozen())
-    except Exception:  # noqa: BLE001
-        return True
+    from app.models.world import is_world_held
+    return is_world_held("quest_repeat._frozen")
 
 
 def due(template: dict, now_total_s: int) -> Dict[str, Any] | None:

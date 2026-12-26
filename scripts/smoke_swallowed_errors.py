@@ -127,6 +127,36 @@ def behaviour() -> None:
     check("[2] it says so", lines.warned(), ["agent_loop._is_paused"])
     check("[2] asleep or not is unknown: paused", agent_loop._is_reaction_paused(), True)
     check("[2] it says so", lines.warned(), ["agent_loop._is_reaction_paused: world sleep"])
+    from app.core import periodic_jobs, timeutils
+    from app.scheduler.scheduler_manager import SchedulerManager
+    check("[2] the world tick: paused", periodic_jobs._is_paused(), True)
+    check("[2] it says so", lines.warned(), ["periodic_jobs._is_paused: world freeze"])
+    real_held, world.is_world_held = world.is_world_held, lambda key: False
+    real_queue, task_queue.get_task_queue = task_queue.get_task_queue, refuse
+    check("[2] the queue's pause is unknown: paused", periodic_jobs._is_paused(), True)
+    check("[2] it says so", lines.warned(), ["periodic_jobs._is_paused: queue pause"])
+    world.is_world_held, task_queue.get_task_queue = real_held, real_queue
+    ran = []
+    scheduler = SchedulerManager.__new__(SchedulerManager)
+    scheduler._game_jobs = {"j": {"id": "j", "trigger": {"type": "date"}}}
+    scheduler._job_due = lambda job: True
+    scheduler._log_execution = lambda *a, **kw: None
+    real_execute, scheduler._execute_job = scheduler._execute_job, lambda job: ran.append(job["id"])
+    scheduler._game_dispatch()
+    check("[2] no due job is dispatched or dropped", (ran, list(scheduler._game_jobs)), ([], ["j"]))
+    check("[2] it says so", lines.warned(), ["scheduler_manager._game_dispatch"])
+    check("[2] nor run", real_execute({"id": "j", "action": {"type": "x"}})["status"], "skipped")
+    lines.warned()
+    # The clocks: the anchors say "written for a frozen world", the live flag cannot be read.
+    real_setting = world.get_world_setting
+    world.get_world_setting = lambda key, default="", **kw: (
+        refuse() if key == world.WORLD_FROZEN_KEY else "1" if key.endswith("anchors_frozen") else default)
+    timeutils._game_cache, timeutils._motion_cache = {}, {}
+    check("[2] both clocks stand, nothing cached",
+          [(a["frozen"], a["loaded"]) for a in (timeutils._load_game_anchors(), timeutils._load_motion_anchors())]
+          + [timeutils._game_cache, timeutils._motion_cache], [(True, False), (True, False), {}, {}])
+    check("[2] it says so", lines.warned(), ["timeutils._live_freeze"])
+    world.get_world_setting = real_setting
     real_sleeping, world.is_world_sleeping = world.is_world_sleeping, lambda **_kw: False
     task_queue.get_task_queue = refuse
     check("[2] the queue's pause is unknown: paused", agent_loop._is_reaction_paused(), True)

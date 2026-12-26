@@ -190,11 +190,11 @@ def _handle(payload: Dict[str, Any]) -> Dict[str, Any]:
         list_available_characters,
         list_character_places,
     )
-    from app.models.world import is_world_frozen
+    from app.models.world import is_world_held
 
     if not auto_enabled():
         return {"skipped": "disabled"}
-    if is_world_frozen():
+    if is_world_held("quest_auto._handle"):
         return {"skipped": "world frozen"}
     if open_auto_count() >= max_open():
         return {"skipped": "cap"}
