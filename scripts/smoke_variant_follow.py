@@ -24,7 +24,8 @@ e) After an ordinary sync (export 2) both sides give R the name "Hill". The next
    That forgotten values are refused is in smoke_variant_crash.py.
 f) carried(): R is; renamed it is not. table is; with a changed variant the variant and the prop are not, lamp is. Own and unknown objects are not.
    An ordinary world carries nothing and is not asked. A full disk (the hashes cannot be saved) and three threads that read at once disturb nobody; a
-   database or file that cannot be read is a yes. status() hashes no file while a sync is unfinished; it goes by what the last attempt found.
+   database or file that cannot be read is a yes. Who asks with a prop in hand while another thread reads (and waits for that prop) is answered at
+   once: yes, or what was read last; both waited for each other for good. status() hashes no file while a sync is unfinished; it goes by what the last attempt found.
 g) The automatics, each with a control. The base has: placeable item "globe" whose mesh job a restart interrupted, an outfit piece "vest" without a back text, no pictures of any
    place, props without a product picture. In the variant nothing is due. Then the admin makes his own of each: item "orb" (interrupted too), piece "cape", renames
    R, describes the lamp anew. Due are exactly those: 1 mesh, 1 back text, R (place and ground: 4 pictures), 1 product picture.
@@ -343,6 +344,25 @@ def disturbed(root):
         variant_base.apply.read_base = read
     fresh()
     out["after"] = variant_base.carried("place", "nowhere")
+
+    def with_the_prop_in_hand(said):
+        """A payload holds a prop and asks, while another thread reads and waits for that prop."""
+        with props._author_mutex("table"):
+            other = threading.Thread(target=variant_base.carried, args=("place", "R"), daemon=True)
+            other.start()
+            until = time.monotonic() + 10
+            while not variant_base._reading.locked() and time.monotonic() < until:
+                time.sleep(0.01)
+            said.append(variant_base._reading.locked())
+            said.append(variant_base.carried("place", "nowhere"))
+        other.join(20)
+        said.append(not other.is_alive())
+    kept = variant_base._kept
+    for name, before in (("nothing read yet", None), ("read a while ago", kept._replace(until=0.0))):
+        variant_base._kept, out[name] = before, []
+        asker = threading.Thread(target=with_the_prop_in_hand, args=(out[name],), daemon=True)
+        asker.start()
+        asker.join(40)
     return out
 
 
@@ -582,7 +602,8 @@ def main():
 
         mine, own = pair("disturbed")
         check("a full disk, three threads, files that cannot be read", run(mine, "disturbed"), {
-            "full": [True, True, True, False], "threads": [24, ["read"], []], "OSError": True, "ValueError": True, "after": False})
+            "full": [True, True, True, False], "threads": [24, ["read"], []], "OSError": True, "ValueError": True, "after": False,
+            "nothing read yet": [True, True, True], "read a while ago": [True, False, True]})
 
         print("g) the automatics")
         rich = worlds.copy_world(first, "rich")

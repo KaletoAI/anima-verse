@@ -150,24 +150,32 @@ _reading = threading.Lock()
 
 def carried(kind: str, object_id: str) -> bool:
     """Whether this one object is as the base built it; up to KEEP_S old, but never from before the last sync. For readers that notice a gap:
-    never waits for a sync. While one is at work, or when the database or a file refuses, the answer is yes, and the next one asks again."""
+    never waits for a sync, nor for another thread that reads just now — that one takes the locks of the props one by one, and whoever asks here may
+    hold one of them. While a sync is at work, or when the database or a file refuses, the answer is yes, and the next one asks again; while another
+    thread reads, it is what was read last since that sync, else yes."""
     global _kept, _told
     if not write_gate.applies():
         return False
-    with _reading:
-        root, syncs = get_storage_dir(), write_gate.syncs()
-        if _kept is None or _kept[:2] != (root, syncs) or time.monotonic() >= _kept.until:
+    root, syncs, kept = get_storage_dir(), write_gate.syncs(), _kept
+    if kept is not None and kept[:2] != (root, syncs):
+        kept = None
+    if kept is None or time.monotonic() >= kept.until:
+        if not _reading.acquire(blocking=False):
+            return kept is None or (kind, object_id) in kept.objects
+        try:
             with write_gate.try_writing() as free:
                 if not free:
                     return True
                 try:
-                    _kept = _Kept(root, syncs, time.monotonic() + KEEP_S, _read())
+                    kept = _kept = _Kept(root, syncs, time.monotonic() + KEEP_S, _read())
                 except (sqlite3.Error, OSError, ValueError) as e:
                     if str(e) != _told:
                         _told = str(e)
                         logger.warning("What the base built could not be read: %s", e)
                     return True
-        return (kind, object_id) in _kept.objects
+        finally:
+            _reading.release()
+    return (kind, object_id) in kept.objects
 
 
 def synced_since(kind: str, object_id: str, since: str, *, inside: bool = False) -> bool:
