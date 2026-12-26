@@ -4879,7 +4879,10 @@ def _rerig_model(character_name: str, signature: Optional[str] = None, *,
     op = (_op_ctx or {}).get("op")
     # A mesh that waits for its rig is what a re-rig is for; a reverted face belongs to the body in use.
     if op is None:
-        waiting = not _revert_face and _take_pending(character_name, signature)
+        # A waiting base from older views than the ones stored now is no source: the body in use is rigged again.
+        from app.core.base_body import is_base_signature, pending_base
+        outdated = is_base_signature(signature or "") and pending_base(character_name, signature) is None
+        waiting = not _revert_face and not outdated and _take_pending(character_name, signature)
     elif op.inputs.get("pending") and not _take_pending(character_name, op.inputs["signature"]):
         return {"ok": False, "error": "The new mesh is gone — generate the model again."}
     if op is None:

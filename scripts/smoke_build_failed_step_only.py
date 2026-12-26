@@ -663,6 +663,23 @@ def main() -> int:
         check("[19] face and rig on the waiting mesh", build(), ["F", "Rp"])
         check("[19] served", (digest(served) != before, body_record()), (True, ("mixamo", None, "applied")))
 
+        refresh_due("fifth")
+        FAIL["rig"] = "rigger refused"
+        build(automatic=False)
+        waits = digest(waiting / "unrigged" / f"{bsig}.glb")
+        front_png = front_json.with_suffix(".png")
+        stored = front_png.read_bytes()
+        front_png.write_bytes(stored + b"edited")
+        figure.invalidate()
+        check("[19] a mesh from older views waits", (bool(waits), base_body.pending_base(name, bsig)), (True, None))
+        FAIL["rig"] = None
+        before = digest(source)
+        result = model3d.rerig_model(name, bsig)
+        check("[19] a re-rig by hand takes the body in use, not that one",
+              (result.get("ok"), digest(source), digest(source) != waits), (True, before, True))
+        front_png.write_bytes(stored)
+        figure.invalidate()
+
         print(f"[15] old code {OLD_COMMIT}")
         old = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_COMMIT}:app/core/base_body.py"],
                              capture_output=True, text=True, check=True).stdout
