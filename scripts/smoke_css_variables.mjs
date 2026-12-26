@@ -43,12 +43,13 @@ assert.deepEqual(one("<i style={{ ['--here' as string]: 1, color: 'var(--here)' 
 assert.deepEqual(one("el.style.setProperty('--here', v); 'var(--here)'"), [])
 assert.deepEqual(one('/* --gone: red; */ p { color: var(--gone) }'), ['a:1 --gone'])
 
-const wanted = name => /\.(css|tsx?|js|py)$/.test(name) && !/(^|\/)(node_modules|dist|__pycache__)\//.test(name) && name !== 'static/themes/base.css'
+const wanted = name => /\.(css|tsx?|js|py)$/.test(name) && !/(^|\/)(node_modules|dist|__pycache__)\//.test(name)
 const walk = dir => readdirSync(join(root, dir), { withFileTypes: true }).flatMap(entry => entry.name === 'node_modules' ? []
   : entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)])
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 })
 
 const before = git('ls-tree', '-r', '--name-only', OLD, ...SURFACES['Game-Admin']).trim().split('\n').filter(wanted)
+  .filter(name => name !== 'static/themes/base.css')   // its dead rules used five more; they are gone (smoke_theme_dead_rules.mjs)
 assert.deepEqual(missing(before.map(name => [name, git('show', OLD + ':' + name)])).map(find => find.split(' ')[1]), ['--error', '--error', '--error'])
 console.log('  ok  ' + OLD + ' used --error, which nobody declared')
 
