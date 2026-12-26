@@ -94,7 +94,7 @@ public sealed class GroundSurfaces
     public ShaderMaterial Material { get; private set; } = null!;
     public GroundStats Stats { get; } = new() { Mode = "layers" };
 
-    private readonly Dictionary<string, (string? Url, double SizeM, string? NormalUrl, string? OrmUrl, bool Ao)> _library = new();
+    private readonly Dictionary<string, SurfaceEntry> _library = new();
     private readonly Dictionary<string, JsonElement> _materials = new();
     /// <summary>The water variant every wet tile wears (null = no water drawn: none loaded, <c>--no-water</c>, or its shader failed).</summary>
     public ShaderMaterial? WaterMaterial { get; private set; }
@@ -107,12 +107,13 @@ public sealed class GroundSurfaces
     /// <param name="water">Build the water variant now when a loaded tile carries water (the boot); false = the caller
     /// makes it when a field with water arrives (<see cref="EnsureWaterMaterial"/>, the streamed reload).</param>
     /// <param name="index">The layer index already fetched (a re-index); null = fetch it.</param>
+    /// <param name="files">The start's surface files, shared with the recipe; null = load them for this ground alone.</param>
     public static async Task<GroundSurfaces> LoadAsync(IWorldSource source, WorldHeight height, double anchorX,
                                                        double anchorZ, Action<string> log, bool water = true,
-                                                       LayerIndex? index = null)
+                                                       LayerIndex? index = null, SurfaceFiles? files = null)
     {
         var g = new GroundSurfaces();
-        await g.Run(source, height, anchorX, anchorZ, log, index);
+        await g.Run(source, files ?? new SurfaceFiles(source, share: false), height, anchorX, anchorZ, log, index);
         if (water) g.BuildWater(height, log);
         return g;
     }
@@ -120,11 +121,11 @@ public sealed class GroundSurfaces
     /// <summary>The <c>sig</c> of the <c>/play/terrain</c> payload the ground was built from (<c>loadedSig</c>).</summary>
     public string TerrainSig => _catalog.Sig;
 
-    private async Task Run(IWorldSource source, WorldHeight height, double anchorX, double anchorZ, Action<string> log,
+    private async Task Run(IWorldSource source, SurfaceFiles files, WorldHeight height, double anchorX, double anchorZ, Action<string> log,
                            LayerIndex? index)
     {
         using (var terrain = await source.GetTerrainAsync()) _catalog = TerrainPayload.Parse(terrain.RootElement);
-        await LoadLibrary(source, log);
+        await LoadLibrary(files, log);
 
         if (index is not null) Index = index;
         else
@@ -156,7 +157,7 @@ public sealed class GroundSurfaces
         Far = Index.Overview is { } ov && ov.Cols > 1 && ov.Rows > 1 && ov.StepM > 0 && ov.Id is { } ids
               && ids.Length >= ov.Cols * ov.Rows * 2 ? ov : null;
 
-        await LoadSurfaceImages(source, log);
+        await LoadSurfaceImages(files, log);
         // The slices (a copy + mipmaps per layer) and the window pack are CPU work on images and arrays: off the main
         // thread, so a ground reload during play (a new terrain_sig, a re-index) does not stall a frame.
         var mapSliceKinds = await Task.Run(() =>
@@ -187,34 +188,15 @@ public sealed class GroundSurfaces
 
     // ── Library + images ────────────────────────────────────────────────────
 
-    private async Task LoadLibrary(IWorldSource source, Action<string> log)
+    private async Task LoadLibrary(SurfaceFiles files, Action<string> log)
     {
         try
         {
-            using var doc = await source.GetSurfaceTexturesAsync();
-            var root = doc.RootElement;
-            var list = root.ValueKind == JsonValueKind.Array ? root.EnumerateArray()
-                : Json.Arr(root, "textures");
-            foreach (var t in list)
+            foreach (var entry in await files.ListingAsync())
             {
-                if (t.ValueKind != JsonValueKind.Object) continue;
-                var kind = Json.Str(t, "kind");
-                var url = Json.Str(t, "url");
-                bool blend = t.TryGetProperty("blend", out var b) && b.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined or JsonValueKind.False);
-                if (kind.Length == 0 || (url.Length == 0 && !blend)) continue;
-                double size = Json.Num(t, "size_m");
-                string? normalUrl = null, ormUrl = null;
-                if (t.TryGetProperty("maps", out var maps) && maps.ValueKind == JsonValueKind.Object)
-                {
-                    var n = Json.Str(maps, "normal");
-                    var o = Json.Str(maps, "orm");
-                    if (n.Length > 0) normalUrl = n;
-                    if (o.Length > 0) ormUrl = o;
-                }
-                bool ao = Json.Str(t, "pbr").Equals("full", StringComparison.OrdinalIgnoreCase);
-                _library[kind.ToLowerInvariant()] = (url.Length > 0 ? url : null, size != 0 ? size : 3, normalUrl, ormUrl, ao);
-                if (t.TryGetProperty("material", out var mat) && mat.ValueKind == JsonValueKind.Object)
-                    _materials[kind.ToLowerInvariant()] = mat.Clone();
+                if (entry.Url is null && !entry.Blend) continue;
+                _library[entry.Kind] = entry;
+                if (entry.Material is { } material) _materials[entry.Kind] = material;
             }
         }
         catch (Exception e)
@@ -224,7 +206,7 @@ public sealed class GroundSurfaces
         }
     }
 
-    private async Task LoadSurfaceImages(IWorldSource source, Action<string> log)
+    private async Task LoadSurfaceImages(SurfaceFiles files, Action<string> log)
     {
         var wanted = Layers.Select(l => (l.Surface ?? "").ToLowerInvariant()).Distinct()
                            .Where(k => _library.TryGetValue(k, out var e) && e.Url is not null).ToList();
@@ -235,12 +217,8 @@ public sealed class GroundSurfaces
             await gate.WaitAsync();
             try
             {
-                var bytes = await source.GetBytesAsync(url);
-                return await Task.Run(() =>
-                {
-                    using var parse = (source as AnimaApi)?.Measurements.Time("texture", "parse");
-                    return DecodeSlice(bytes);
-                });
+                var img = await files.TakeAsync(url);
+                return await Task.Run(() => Slice(img));
             }
             finally { gate.Release(); }
         }
@@ -294,23 +272,10 @@ public sealed class GroundSurfaces
         }
     }
 
-    /// <summary>Decode PNG/JPEG/WebP and draw it onto one 512² RGBA slice (the canvas <c>drawImage</c> of setLayerTable).</summary>
-    public static (Image Image, Vector2I SourceSize) DecodeSlice(byte[] bytes)
+    /// <summary>The image drawn onto one 512² RGBA slice (the canvas <c>drawImage</c> of setLayerTable).</summary>
+    private static (Image Image, Vector2I SourceSize) Slice(Image img)
     {
-        var img = new Image();
-        Error err;
-        if (bytes.Length > 8 && bytes[0] == 0x89 && bytes[1] == (byte)'P' && bytes[2] == (byte)'N' && bytes[3] == (byte)'G')
-            err = img.LoadPngFromBuffer(bytes);
-        else if (bytes.Length > 3 && bytes[0] == 0xFF && bytes[1] == 0xD8)
-            err = img.LoadJpgFromBuffer(bytes);
-        else if (bytes.Length > 12 && bytes[0] == (byte)'R' && bytes[1] == (byte)'I' && bytes[8] == (byte)'W' && bytes[9] == (byte)'E')
-            err = img.LoadWebpFromBuffer(bytes);
-        else
-            throw new FormatException("not a PNG, JPEG or WebP image");
-        if (err != Error.Ok || img.IsEmpty()) throw new FormatException($"image decode failed ({err})");
         var size = img.GetSize();
-        if (img.IsCompressed()) img.Decompress();
-        img.Convert(Image.Format.Rgba8);
         if (size.X != LayerCut.SlicePx || size.Y != LayerCut.SlicePx)
             img.Resize(LayerCut.SlicePx, LayerCut.SlicePx, Image.Interpolation.Bilinear);
         return (img, size);

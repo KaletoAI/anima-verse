@@ -4,15 +4,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
-using AnimaNative.Api;
 using Godot;
 
 namespace AnimaNative.World;
 
-/// <summary>One entry of <c>GET /assets/surface-textures</c> as the recipe materials read it.</summary>
+/// <summary>One entry of <c>GET /assets/surface-textures</c> (<see cref="SurfaceFiles.ListingAsync"/>).</summary>
 public sealed record SurfaceEntry(
     string Kind, string? Url, double SizeM, JsonElement? Material,
-    string? NormalUrl = null, string? OrmUrl = null, bool Ao = false);
+    string? NormalUrl = null, string? OrmUrl = null, bool Ao = false, bool Blend = false);
 
 /// <summary>A loaded library surface and its optional PBR maps (<c>maps.normal</c>, <c>maps.orm</c>, <c>pbr == "full"</c> → <c>Ao</c>).</summary>
 public readonly record struct LoadedSurface(
@@ -41,47 +40,24 @@ public sealed class SurfaceLibrary
     private readonly Dictionary<string, SurfaceEntry> _entries = new();
     private readonly ConcurrentDictionary<string, Task<KindTextures?>> _textures = new();
     private readonly ConcurrentDictionary<string, byte> _loggedFailures = new();
-    private readonly IWorldSource _source;
+    private readonly SurfaceFiles _files;
     private readonly Action<string> _log;
 
     public int Loaded => _textures.Values.Count(t => t.IsCompletedSuccessfully && t.Result is not null);
     public int Failed => _textures.Values.Count(t => t.IsCompleted && (!t.IsCompletedSuccessfully || t.Result is null));
 
-    private SurfaceLibrary(IWorldSource source, Action<string> log)
+    private SurfaceLibrary(SurfaceFiles files, Action<string> log)
     {
-        _source = source;
+        _files = files;
         _log = log;
     }
 
-    public static async Task<SurfaceLibrary> LoadAsync(IWorldSource source, Action<string> log)
+    public static async Task<SurfaceLibrary> LoadAsync(SurfaceFiles files, Action<string> log)
     {
-        var lib = new SurfaceLibrary(source, log);
+        var lib = new SurfaceLibrary(files, log);
         try
         {
-            using var doc = await source.GetSurfaceTexturesAsync();
-            var root = doc.RootElement;
-            var list = root.ValueKind == JsonValueKind.Array ? root.EnumerateArray() : Json.Arr(root, "textures");
-            foreach (var t in list)
-            {
-                if (t.ValueKind != JsonValueKind.Object) continue;
-                var kind = Json.Str(t, "kind").ToLowerInvariant();
-                if (kind.Length == 0) continue;
-                var url = Json.Str(t, "url");
-                double size = Json.Num(t, "size_m");
-                JsonElement? mat = t.TryGetProperty("material", out var m) && m.ValueKind == JsonValueKind.Object
-                    ? m.Clone() : null;
-                string? normalUrl = null, ormUrl = null;
-                if (t.TryGetProperty("maps", out var maps) && maps.ValueKind == JsonValueKind.Object)
-                {
-                    var n = Json.Str(maps, "normal");
-                    var o = Json.Str(maps, "orm");
-                    if (n.Length > 0) normalUrl = n;
-                    if (o.Length > 0) ormUrl = o;
-                }
-                bool ao = Json.Str(t, "pbr").Equals("full", StringComparison.OrdinalIgnoreCase);
-                lib._entries[kind] = new SurfaceEntry(
-                    kind, url.Length > 0 ? url : null, size != 0 ? size : 3, mat, normalUrl, ormUrl, ao);
-            }
+            foreach (var entry in await files.ListingAsync()) lib._entries[entry.Kind] = entry;
         }
         catch (Exception e)
         {
@@ -127,12 +103,8 @@ public sealed class SurfaceLibrary
     {
         try
         {
-            var bytes = await _source.GetBytesAsync(url);
-            var img = await Task.Run(() =>
-            {
-                using var parse = (_source as AnimaApi)?.Measurements.Time("texture", "parse");
-                return Decode(bytes);
-            });
+            var img = await _files.TakeAsync(url);
+            await Task.Run(() => img.GenerateMipmaps());
             return (ImageTexture.CreateFromImage(img), null);
         }
         catch (Exception e)
@@ -144,15 +116,7 @@ public sealed class SurfaceLibrary
     /// <summary>PNG/JPEG/WebP → RGBA8 with mipmaps, at the source size (the browser uploads the image as is).</summary>
     public static Image Decode(byte[] bytes)
     {
-        var img = new Image();
-        Error err;
-        if (bytes.Length > 8 && bytes[0] == 0x89 && bytes[1] == (byte)'P') err = img.LoadPngFromBuffer(bytes);
-        else if (bytes.Length > 3 && bytes[0] == 0xFF && bytes[1] == 0xD8) err = img.LoadJpgFromBuffer(bytes);
-        else if (bytes.Length > 12 && bytes[0] == (byte)'R' && bytes[8] == (byte)'W') err = img.LoadWebpFromBuffer(bytes);
-        else throw new FormatException("not a PNG, JPEG or WebP image");
-        if (err != Error.Ok || img.IsEmpty()) throw new FormatException($"image decode failed ({err})");
-        if (img.IsCompressed()) img.Decompress();
-        img.Convert(Image.Format.Rgba8);
+        var img = SurfaceFiles.Decode(bytes);
         img.GenerateMipmaps();
         return img;
     }

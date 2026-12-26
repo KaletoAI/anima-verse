@@ -273,6 +273,7 @@ public sealed partial class WorldBuilder
     private ModelCache _models = null!;
     private RecipeMaterials _materials = null!;
     private SurfaceLibrary? _library;
+    internal SurfaceLibrary? Surfaces => _library;
 
     public WorldHeight? Height { get; private set; }
     /// <summary>The GLB cache of the build (free its templates when the world goes).</summary>
@@ -424,7 +425,8 @@ public sealed partial class WorldBuilder
         var gate = new SemaphoreSlim(SceneConcurrency);
         var ownRecipes = PrimeScenes(jobs.Where(loc => ownIds.Contains(loc.Id)), gate, stats);
         var otherRecipes = PrimeScenes(jobs.Where(loc => !ownIds.Contains(loc.Id)), gate, stats);
-        var surfaces = SurfaceLibrary.LoadAsync(_source, _log);
+        var files = new SurfaceFiles(_source);
+        var surfaces = SurfaceLibrary.LoadAsync(files, _log);
 
         var keys = height.IndexedTilesNear(stats.Anchor.Position().X, stats.Anchor.Position().Z, TileRadiusM);
         foreach (var batch in HeightTiles.TileBatches(keys))
@@ -436,7 +438,7 @@ public sealed partial class WorldBuilder
         // The ground surfaces first (the material and its water variant), then the CDLOD terrain that wears them: the
         // water lift, the wet program and the water mip cap exist only when the variant does (else every piece is the
         // dry program on its bed — the old "wet tile back to its bed").
-        stats.Ground = await DressGround(null, height, stats.Anchor);
+        stats.Ground = await DressGround(null, height, stats.Anchor, files);
         stats.Tiles = height.Tiles.Count;
         var water = !NoWater && !PlainGround && Ground?.WaterMaterial is not null ? height.WaterRaster() : null;
         using (var generation = (_source as AnimaApi)?.Measurements.Time("terrain", "generate"))
@@ -493,6 +495,7 @@ public sealed partial class WorldBuilder
             CreateWorldProps(root, mapRoot, height);
             return WorldProps!.TickAsync(camera);
         }, stats);
+        files.Release();
         hooks?.Stage?.Invoke("tiles");
         return stats;
 
@@ -505,6 +508,7 @@ public sealed partial class WorldBuilder
                 await FillAsync(() => props, stats);
             }
             catch (Exception e) { _log($"the rest of the start ring failed: {e}"); }
+            finally { files.Release(); }
         }
     }
 
@@ -568,9 +572,9 @@ public sealed partial class WorldBuilder
     /// The ground surfaces. Never fatal: any failure keeps the plain material and is logged (and reported in
     /// <see cref="GroundStats.Reason"/>), online and in <c>--check</c> alike.
     /// </summary>
-    private async Task<GroundStats> DressGround(Node3D? terrain, WorldHeight height, AnchorInfo anchor)
+    private async Task<GroundStats> DressGround(Node3D? terrain, WorldHeight height, AnchorInfo anchor, SurfaceFiles files)
     {
-        var (stats, ground) = await DressGroundAsync(_source, terrain, height, anchor, _log, PlainGround, !NoWater);
+        var (stats, ground) = await DressGroundAsync(_source, terrain, height, anchor, _log, PlainGround, !NoWater, files);
         Ground = ground;
         return stats;
     }
@@ -579,12 +583,12 @@ public sealed partial class WorldBuilder
     /// whose geometry children get the material; the CDLOD terrain takes it through <see cref="TerrainLodNode.SetMaterials"/>).</summary>
     public static async Task<(GroundStats Stats, GroundSurfaces? Ground)> DressGroundAsync(
         IWorldSource source, Node3D? terrain, WorldHeight height, AnchorInfo anchor, Action<string> log, bool plain,
-        bool water = true)
+        bool water = true, SurfaceFiles? files = null)
     {
         if (plain) return (new GroundStats { Reason = "--plain-ground" }, null);
         try
         {
-            var ground = await GroundSurfaces.LoadAsync(source, height, anchor.X, anchor.Z, log, water);
+            var ground = await GroundSurfaces.LoadAsync(source, height, anchor.X, anchor.Z, log, water, files: files);
             if (terrain is not null) ground.ApplyTo(terrain.GetChildren().OfType<GeometryInstance3D>());
             return (ground.Stats, ground);
         }

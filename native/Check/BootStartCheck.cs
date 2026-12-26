@@ -38,6 +38,8 @@ namespace AnimaNative.Check;
 /// B9 the avatar's model is asked for by itself, those of all others in one request, and the figures ask nothing again — also
 /// when they appear while the answer is still under way. Who is missing in the answer is asked for singly, and a server
 /// without the route (null) or a failing one costs one single request each; only the failing one is logged.
+/// B10 the ground and the rooms' floors share one surface listing and one download of an image both wear (grass: a layer of
+/// the ground, here also the floor of loc-open).
 /// </summary>
 public static class BootStartCheck
 {
@@ -56,7 +58,8 @@ public static class BootStartCheck
         await OwnFirst(host, fixtures);
         await FarFigures(host, fixtures);
         foreach (var mode in Enum.GetValues<Together>()) await AskedTogether(host, fixtures, mode);
-        return "boot start B1-B9 ok (indoor models side by side, own place first, figures with the world)";
+        await SurfacesOnce(host, fixtures);
+        return "boot start B1-B10 ok (indoor models side by side, own place first, figures with the world)";
     }
 
     private const int Pieces = 11;
@@ -300,6 +303,57 @@ public static class BootStartCheck
         finally { figures.Free(); }
     }
 
+    private static async Task SurfacesOnce(Node3D host, string fixtures)
+    {
+        const string grass = "/assets/surface-textures/ground_grass.png";
+        foreach (bool live in new[] { false, true })
+        {
+            var source = new HeldSource(new FixtureSource(Path.Combine(fixtures, "s3c"), fixtures)) { Floor = "grass" };
+            var world = new Node3D(); host.AddChild(world);
+            var builder = new WorldBuilder(source, _ => { }, strict: true);
+            try
+            {
+                var build = builder.BuildAsync(world, null, new WorldBuilder.BuildHooks { OwnPlaceFirst = live });
+                await Wait(host, () => build.IsCompleted && builder.Filled.IsCompleted);
+                await build;
+                Need("B10 the ground wears the grass", builder.Ground!.SliceSources.Contains("texture:grass"));
+                Need("B10 the floor wears it too", builder.Surfaces!.SurfaceFor("grass", floor: true) is not null);
+                Need($"B10 one listing: {source.SurfaceListings}", source.SurfaceListings == 1);
+                Need($"B10 the image is asked for once: {source.Asked.Count(u => u == grass)}", source.Asked.Count(u => u == grass) == 1);
+            }
+            finally { await Close(source, builder, world); }
+        }
+
+        // The files by themselves: the first two calls share a load, each with an image of its own; the third loads again, and
+        // so does every call after the release, on a full store (the image has 4 bytes per pixel) and after a failure.
+        var asked = new List<string>();
+        bool down = false;
+        var plain = new FixtureSource(fixtures) { ByteDownload = url =>
+        {
+            asked.Add(url);
+            return down ? Task.FromException<byte[]>(new IOException("down")) : Task.FromResult(File.ReadAllBytes(Path.Combine(fixtures, "ground_grass.png")));
+        } };
+        var files = new SurfaceFiles(plain);
+        var both = await Task.WhenAll(files.TakeAsync(grass), files.TakeAsync(grass));
+        Need("B10 one load for two", asked.Count == 1 && !ReferenceEquals(both[0], both[1]) && both[0].GetData().SequenceEqual(both[1].GetData()));
+        both[0].Fill(Colors.Red);
+        Need("B10 each has its own pixels", !both[0].GetData().SequenceEqual(both[1].GetData()));
+        await files.TakeAsync(grass);
+        Need("B10 the third loads again", asked.Count == 2);
+        files.Release();
+        await files.TakeAsync(grass); await files.TakeAsync(grass);
+        Need("B10 nothing is kept after the release", asked.Count == 4);
+        var small = new SurfaceFiles(plain, heldMax: 4L * both[1].GetWidth() * both[1].GetHeight() - 1);
+        await small.TakeAsync(grass); await small.TakeAsync(grass);
+        Need("B10 nothing is kept above the limit", asked.Count == 6);
+        var again = new SurfaceFiles(plain);
+        down = true;
+        try { await again.TakeAsync(grass); Need("B10 a failure is thrown", false); } catch (IOException) { }
+        down = false;
+        await again.TakeAsync(grass);
+        Need("B10 a failed load is tried again", asked.Count == 8);
+    }
+
     private static async Task LiveMain(Node3D host, string fixtures)
     {
         const BindingFlags own = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -417,7 +471,9 @@ public static class BootStartCheck
             ScenesAsked.Add(id);
             if (HoldScene(id)) await _scenes.Task;
             ScenesAnswered++;
-            return await fixture.GetLocationSceneAsync(id);
+            if (Floor is not { } floor) return await fixture.GetLocationSceneAsync(id);
+            using var scene = await fixture.GetLocationSceneAsync(id);
+            return scene is null ? null : JsonDocument.Parse(scene.RootElement.GetRawText().Replace("\"planks\"", $"\"{floor}\""));
         }
 
         public Task<JsonDocument> GetAnimationClipsAsync() { ClipListings++; return fixture.GetAnimationClipsAsync(); }
@@ -432,7 +488,10 @@ public static class BootStartCheck
         public Task<JsonDocument> GetLocations3dAsync() => fixture.GetLocations3dAsync();
         public Task<JsonDocument> GetTerrainAsync() => fixture.GetTerrainAsync();
         public Task<JsonDocument> GetTerrainLayersAsync(IReadOnlyList<string> keys) => fixture.GetTerrainLayersAsync(keys);
-        public Task<JsonDocument> GetSurfaceTexturesAsync() => fixture.GetSurfaceTexturesAsync();
+        /// <summary>The surface kind of loc-open's floor instead of the fixture's.</summary>
+        public string? Floor;
+        public int SurfaceListings;
+        public Task<JsonDocument> GetSurfaceTexturesAsync() { SurfaceListings++; return fixture.GetSurfaceTexturesAsync(); }
     }
 
     private static void Need(string label, bool ok) { if (!ok) throw new InvalidOperationException(label); }

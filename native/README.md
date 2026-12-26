@@ -1015,7 +1015,8 @@ that is the browser's open-world ground material (the browser scene's `ground.ts
 
 - `GET /play/terrain` — the type catalog: colour (`kindColor`, else `#888888`)
   and library surface per kind (`surfaceOf`);
-- `GET /assets/surface-textures` — the library (`url`, `size_m || 3`; a failure
+- `GET /assets/surface-textures` — the library, one request for the ground and the recipe primitives together
+  (`World/SurfaceFiles.cs`; an image both wear is downloaded and decoded once, and nothing stays held after the start) (`url`, `size_m || 3`; a failure
   is an empty library; `blend` entries have no image and load nothing, the ground
   has not read blends since E4);
 - `GET /play/terrain-layers` — the index (format, layer table, coarse id mask,
