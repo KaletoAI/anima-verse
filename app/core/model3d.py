@@ -3175,7 +3175,10 @@ def match_outfit_body_posture(character_name: str, signature: str, *, force: boo
     is stale (``outfit_body_posture.stale_reason``) or ``force``. The clean
     prerig source is matched first; a body with applied extension bones is
     then rebuilt from it (``rebuild_extension_rig``, so the bones are placed
-    on the turned body), any other body is matched in place. Collision
+    on the turned body), any other body is matched in place. A body whose only
+    extension is the core's mouth channel is one of those: its mouth turns with
+    it (``outfit_body_posture.turn_openings``) — looked for again on the turned
+    face it may be missed or land elsewhere. Collision
     capsules and measurement follow. ``{ok, noop?, posture_match, error}``;
     a failure publishes nothing. The outfit models on the body turn stale by
     its new sha (``base_body.figure_stale``), its garment fits refit."""
@@ -3202,7 +3205,7 @@ def match_outfit_body_posture(character_name: str, signature: str, *, force: boo
             if record.get("error"):
                 raise RuntimeError(record["error"])
             _publish_sidecar(prerig, source_meta)
-        if prerig.is_file() and (state.get("status") == "applied" or state.get("has_applied")):
+        if prerig.is_file() and state.get("has_applied", state.get("status") == "applied"):
             result = rebuild_extension_rig(character_name, signature, force=True)
             if not result.get("ok"):
                 raise RuntimeError(result.get("error") or "Extension rebuild failed")
@@ -3210,9 +3213,11 @@ def match_outfit_body_posture(character_name: str, signature: str, *, force: boo
             if posture.record_of(meta).get("base_sha256") != record.get("base_sha256"):
                 raise RuntimeError("The rebuilt body is missing the posture match")
         else:
+            before = path.read_bytes()
             record = _auto_posture_match(character_name, path, meta)
             if record.get("error"):
                 raise RuntimeError(record["error"])
+            posture.turn_openings(meta, before, path.read_bytes())
             _auto_collision(character_name, path, meta)
         _attach_measurement(meta, path)
         _publish_sidecar(path, meta)

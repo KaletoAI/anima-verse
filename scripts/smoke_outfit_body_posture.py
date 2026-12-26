@@ -73,10 +73,11 @@ atan(tan θ / cos φ).
        force=True, stubbed as the real publish does: prerig bytes + prerig
        ``blender`` block onto the body) — the body's lean 5.0 ± 0.5 and its
        record names the base sha; the in-place path is not taken.
-    c) prerig + ONLY the core's mouth channel built (``has_applied`` False),
-       through the REAL ``rebuild_extension_rig`` (the mouth's Blender run
-       stubbed to "built"): body lean 5.0 ± 0.5, its record names the base
-       sha, not stale any more.
+    c) prerig + ONLY the core's mouth channel built (``has_applied`` False):
+       body and prerig are both turned in place, nothing is rebuilt; the
+       recorded mouth turns with the head: its centre keeps its place in the
+       head's frame (± 1 mm), its axis (0, 0, 1) becomes (0, sin 9°, cos 9°) =
+       (0, 0.1564, 0.9877), its depth stays.
 [7] THE STEP LINE. ``outfit_body_steps`` of [6a]'s sidecar holds the row
     ``posture_match`` "Posture matched to base", status done, detail
     "forward +14.0° → +5.0° (base +5.0°) · sideways +0.0° → +0.0° (base
@@ -93,6 +94,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -362,7 +365,7 @@ def main():
         meta_t["blender"] = model3d._read_sidecar(source).get("blender") or {}
         model3d._publish_sidecar(target, meta_t)
         return {"ok": True, "applied": True}
-    real_rebuild, model3d.rebuild_extension_rig = model3d.rebuild_extension_rig, fake_rebuild
+    model3d.rebuild_extension_rig = fake_rebuild
     in_place = []
     real_auto = model3d._auto_posture_match
 
@@ -390,23 +393,29 @@ def main():
                                                        "metrics": {"mouth_channel": {"status": "applied"}}},
                                      "blender": {"steps": ["normalize"]}})
     model3d._publish_sidecar(prerig3, {"rig": "mixamo", "blender": {"steps": ["normalize"]}})
-    model3d.rebuild_extension_rig = real_rebuild
-    mouths = []
-
-    def fake_mouth(name, staged, groups, state):
-        mouths.append(Path(staged).name)
-        for group in groups:
-            state["metrics"][group["id"]] = {"status": "applied", "reason": ""}
-        return True
-    real_mouth, model3d._run_mouth = model3d._run_mouth, fake_mouth
+    def in_head(glb, point):
+        head = posture._rest_joints(glb, "head")[0]
+        return np.linalg.inv(head) @ np.array([*point, 1.0])
+    centre = [0.0, 1.5, 0.4]
+    model3d._publish_sidecar(body3, {**model3d._read_sidecar(body3), "extension_rig": {
+        "status": "applied", "has_applied": False, "attempted": True, "metrics": {"mouth_channel": {
+            "status": "applied", "opening": {"centre": centre, "axis": [0.0, 0.0, 1.0], "depth": 0.08}}}}})
+    held = in_head(body3.read_bytes(), centre)
+    rebuilt.clear()
     out3 = model3d.match_outfit_body_posture(char, bid3)
-    model3d._run_mouth = real_mouth
     check("c) mouth only: ok", out3.get("ok"), str(out3)[:300])
-    check("c) the mouth was built again", mouths == [f"{bid3}.glb"], str(mouths))
+    check("c) matched in place, nothing rebuilt", rebuilt == [], str(rebuilt))
     check("c) body lean 5.0", near(posture.rest_lean(body3.read_bytes())["forward_deg"], 5.0, 0.5))
-    check("c) body record names the base sha",
-          posture.record_of(model3d._read_sidecar(body3)).get("base_sha256") == base_sha)
+    check("c) its source too", near(posture.rest_lean(prerig3.read_bytes())["forward_deg"], 5.0, 0.5))
+    stored3 = model3d._read_sidecar(body3)
+    check("c) body record names the base sha", posture.record_of(stored3).get("base_sha256") == base_sha)
     check("c) not stale any more", not posture.is_stale(char, bid3))
+    mouth = stored3["extension_rig"]["metrics"]["mouth_channel"]["opening"]
+    check("c) the mouth sits where it sat in the head",
+          float(np.abs(in_head(body3.read_bytes(), mouth["centre"]) - held).max()) < 1e-3, str(mouth))
+    check("c) its axis turned back by 9 degrees",
+          float(np.abs(np.array(mouth["axis"]) - [0.0, 0.1564, 0.9877]).max()) < 1e-3, str(mouth))
+    check("c) its depth is kept", mouth["depth"] == 0.08)
 
     print("[7] the step line")
     from app.core.model_overview import outfit_body_steps

@@ -49,7 +49,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 
@@ -64,12 +64,8 @@ STALE_BASE = "base"
 STALE_FAILED = "failed"
 
 
-def rest_lean(glb: bytes) -> Dict[str, float]:
-    """``{forward_deg, side_deg}`` of a rigged humanoid GLB: the rest
-    hips->head line against the vertical, from the node tree (glTF: +Y up,
-    the figure faces +Z). ``forward_deg`` positive = head in front of the
-    hips, ``side_deg`` positive = head toward +X. ValueError without both
-    joints or with the head not above the hips."""
+def _rest_joints(glb: bytes, *names: str) -> List[np.ndarray]:
+    """The rest matrices (4x4, model space) of the named joints of a rigged GLB; ValueError without one of them."""
     from app.core.glb_mesh import _local_matrix
     from app.core.model_validate import parse_glb
     from app.core.rig_contract import norm_bone_name
@@ -79,7 +75,7 @@ def rest_lean(glb: bytes) -> Dict[str, float]:
     for i, node in enumerate(nodes):
         index.setdefault(norm_bone_name(str(node.get("name") or "")), i)
 
-    def position(name: str) -> np.ndarray:
+    def matrix_of(name: str) -> np.ndarray:
         if name not in index:
             raise ValueError(f"the model has no {name} joint")
         i = index[name]
@@ -91,13 +87,39 @@ def rest_lean(glb: bytes) -> Dict[str, float]:
                 raise ValueError("node hierarchy has a cycle")
             seen.add(i)
             matrix = _local_matrix(nodes[i]) @ matrix
-        return matrix[:3, 3]
+        return matrix
 
-    d = position("head") - position("hips")
+    return [matrix_of(name) for name in names]
+
+
+def rest_lean(glb: bytes) -> Dict[str, float]:
+    """``{forward_deg, side_deg}`` of a rigged humanoid GLB: the rest
+    hips->head line against the vertical, from the node tree (glTF: +Y up,
+    the figure faces +Z). ``forward_deg`` positive = head in front of the
+    hips, ``side_deg`` positive = head toward +X. ValueError without both
+    joints or with the head not above the hips."""
+    head, hips = _rest_joints(glb, "head", "hips")
+    d = head[:3, 3] - hips[:3, 3]
     if d[1] <= 1e-6:
         raise ValueError("the head is not above the hips")
     return {"forward_deg": round(math.degrees(math.atan2(float(d[2]), float(d[1]))), 4),
             "side_deg": round(math.degrees(math.atan2(float(d[0]), float(d[1]))), 4)}
+
+
+def turn_openings(meta: Dict[str, Any], before: bytes, after: bytes) -> None:
+    """Move the openings the extension rig of ``meta`` recorded (``metrics.<group>.opening``: ``centre`` and ``axis`` in
+    the model's rest space) with the body that was turned as one piece from ``before`` to ``after``."""
+    openings = [metric["opening"] for metric in ((meta.get("extension_rig") or {}).get("metrics") or {}).values()
+                if isinstance(metric, dict) and isinstance(metric.get("opening"), dict)]
+    if not openings or before == after:
+        return
+    turn = _rest_joints(after, "hips")[0] @ np.linalg.inv(_rest_joints(before, "hips")[0])
+    for opening in openings:
+        if opening.get("centre"):
+            opening["centre"] = [round(float(v), 5) for v in (turn @ np.array([*opening["centre"], 1.0]))[:3]]
+        if opening.get("axis"):
+            axis = turn[:3, :3] @ np.asarray(opening["axis"], float)
+            opening["axis"] = [round(float(v), 6) for v in axis / np.linalg.norm(axis)]
 
 
 def lean_delta(a: Dict[str, Any], b: Dict[str, Any]) -> float:
